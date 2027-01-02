@@ -57,6 +57,7 @@
         "turn",
         "tool",
         "stream",
+        "source_path",
         "agent"
       ]
     },
@@ -653,6 +654,7 @@
         "gg-app/src/provider-labels.ts",
         "gg-app/src/thinking-display.tsx",
         "gg-app/src/TitleUsageMeter.tsx",
+        "gg-app/src/UsageRings.tsx",
         "gg-app/src/usage-display.ts",
         "gg-app/src/useSetupReady.ts",
         "packages/ggcoder/src/app-sidecar/auth-routes.ts",
@@ -785,28 +787,6 @@
       ]
     },
     {
-      "id": "steroids",
-      "name": "Steroids",
-      "area": "Setup",
-      "say": "Installs a helper that gives the agent up-to-date open-source code to read.",
-      "files": [
-        "gg-app/src/SteroidsPage.tsx",
-        "packages/gg-engine/src/core/steroids.ts",
-        "packages/gg-engine/src/tools/steroids.ts",
-        "packages/gg-engine/src/tools/source-path.ts"
-      ],
-      "links": [
-        "coding-session"
-      ],
-      "commands": [
-        "agent_steroids_status",
-        "agent_steroids_install"
-      ],
-      "logs": [
-        "source_path"
-      ]
-    },
-    {
       "id": "app-settings",
       "name": "General Settings",
       "area": "Setup",
@@ -887,33 +867,6 @@
         "reveal_whatsnew_window",
         "window_tray_intent",
         "set_update_available"
-      ]
-    },
-    {
-      "id": "progress-trophies",
-      "name": "XP & Trophies",
-      "area": "Setup",
-      "say": "Awards XP, ranks and trophies as you ship work and shows them on a scorecard.",
-      "files": [
-        "gg-app/src/Scorecard.tsx",
-        "gg-app/src/TrophiesPanel.tsx",
-        "gg-app/src/TrophyUnlock.tsx",
-        "gg-app/src/useTrophies.ts",
-        "gg-app/src/useProgress.ts",
-        "gg-app/src/trophy-sound.ts",
-        "packages/ggcoder/src/app-sidecar/progress-manager.ts",
-        "packages/ggcoder/src/app-sidecar/trophy-manager.ts",
-        "packages/gg-engine/src/core/progress/",
-        "packages/gg-engine/src/core/trophies/",
-        "packages/gg-protocol/src/progress.ts",
-        "packages/gg-protocol/src/trophies.ts"
-      ],
-      "links": [
-        "git-ship"
-      ],
-      "commands": [
-        "agent_progress",
-        "agent_trophies"
       ]
     },
     {

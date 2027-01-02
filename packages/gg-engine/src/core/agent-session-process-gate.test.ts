@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync } from "node:fs";
+import { appendFileSync, mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Message } from "@kenkaiiii/gg-ai";
@@ -72,6 +72,22 @@ describe("AgentSession background-process completion gate", () => {
 
     expect(await internal.getHookFollowUpMessages()).toBeNull();
     expect(internal.processGateInjected).toBe(1);
+  });
+
+  it("does not force another model turn after a silent watcher was checked", async () => {
+    const { internal } = makeSession();
+    const manager = trackedManager();
+    internal.processManager = manager;
+    internal.runStartedAt = Date.now();
+    const { id, logFile } = await manager.start("read -r signal", process.cwd());
+    expect(await manager.readOutput(id)).toMatchObject({ output: "", isRunning: true });
+    expect(await internal.getHookFollowUpMessages()).toBeNull();
+    expect(internal.processGateInjected).toBe(0);
+
+    appendFileSync(logFile, "first output");
+    expect((await internal.getHookFollowUpMessages())?.[0]?.content).toContain(id);
+    expect((await manager.readOutput(id)).output).toBe("first output");
+    expect(await internal.getHookFollowUpMessages()).toBeNull();
   });
 
   it("never gates a process that predates the run", async () => {

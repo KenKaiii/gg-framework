@@ -154,15 +154,62 @@ describe("session cache diagnostics", () => {
     });
   });
 
-  it("recognizes zero cache reads after earlier reported cache usage", () => {
+  it.each([
+    request(),
+    request({ provider: "openai", route: { baseUrl: "https://custom.example/v1" } }),
+  ])("recognizes sparse zeroes after reported cache usage on $provider", (observation) => {
     const tracker = new CacheDiagnostics();
-    tracker.prepare(context([user("same")]), request());
+    tracker.prepare(context([user("same")]), observation);
     tracker.complete(usage({ cacheRead: 100_000, cacheWrite: 0 }), timing);
-    tracker.prepare(context([user("same")]), request());
+    tracker.prepare(context([user("same")]), observation);
     expect(tracker.complete({ inputTokens: 110_000, outputTokens: 10 }, timing)).toMatchObject({
       comparison: "comparable",
+      cacheRead: 0,
       reprocessedPromptTokensEstimate: 100_000,
     });
+  });
+
+  it("requires this OpenAI response's read counter, even after hits, writes and retries", () => {
+    const tracker = new CacheDiagnostics();
+    const prepare = (accountId?: string) =>
+      tracker.prepare(
+        context([user("same")]),
+        request({ provider: "openai", route: { accountId } }),
+      );
+    const uncached = { inputTokens: 100, outputTokens: 10 };
+    prepare();
+    expect(tracker.complete(uncached, timing)).toMatchObject({
+      comparison: "first_request",
+      cacheRead: null,
+    });
+    prepare();
+    expect(tracker.complete({ ...uncached, cacheRead: 0 }, timing)).toMatchObject({
+      comparison: "comparable",
+      cacheRead: 0,
+      reprocessedPromptTokensEstimate: 100,
+    });
+    prepare();
+    tracker.complete({ ...uncached, cacheRead: 80 }, timing);
+    prepare("other");
+    tracker.discardAttempt();
+    prepare();
+    expect(tracker.complete({ ...uncached, cacheWrite: 50 }, timing)).toMatchObject({
+      comparison: "cache_unreported",
+      promptTokens: 150,
+      cacheRead: null,
+      reprocessedPromptTokensEstimate: null,
+    });
+    prepare();
+    expect(
+      tracker.complete({ ...uncached, inputTokens: 200, cacheRead: 20 }, timing),
+    ).toMatchObject({ comparison: "comparable", reprocessedPromptTokensEstimate: 130 });
+    prepare("other");
+    expect(tracker.complete({ ...uncached, cacheRead: 0 }, timing)).toMatchObject({
+      comparison: "route_changed",
+      reprocessedPromptTokensEstimate: null,
+    });
+    prepare("other");
+    expect(tracker.complete(uncached, timing)?.comparison).toBe("cache_unreported");
   });
 
   it("keeps the successful baseline across failed attempts and resets between conversations", () => {

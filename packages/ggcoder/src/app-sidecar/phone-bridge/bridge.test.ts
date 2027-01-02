@@ -453,7 +453,7 @@ describe("phone bridge", () => {
     expect(await phone.req(3, "POST", "/auth/logout", { session: "s1" })).toMatchObject({
       status: 403,
     });
-    expect(await phone.req(4, "POST", "/steroids/install", { session: "s1" })).toMatchObject({
+    expect(await phone.req(4, "POST", "/mcp/add", { session: "s1" })).toMatchObject({
       status: 403,
     });
     expect(await phone.req(5, "GET", "/state", { session: "someone-elses" })).toMatchObject({
@@ -469,7 +469,7 @@ describe("phone bridge", () => {
     const renamed = await phone.req(8, "PATCH", "/play/channels/web", { body: { name: "site" } });
     expect(renamed.body).toMatchObject({ url: "/play/channels/web" });
     expect(seen.find((s) => s.url === "/play/channels/web")?.method).toBe("PATCH");
-    expect(await phone.req(9, "GET", "/progress")).toMatchObject({ status: 403 });
+    expect(await phone.req(9, "GET", "/checklist")).toMatchObject({ status: 403 });
     // A message to the agent is marked as the phone's, so the desktop window shows its bubble.
     await phone.req(10, "POST", "/prompt", { session: "s1", body: { text: "hey", meta: {} } });
     expect(JSON.parse(seen.find((s) => s.url === "/prompt")!.body)).toEqual({

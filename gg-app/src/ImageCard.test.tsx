@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-vi.mock("./agent", () => ({ saveChatImage: vi.fn() }));
+vi.mock("./agent", () => ({ proofMediaUrl: vi.fn(), saveChatImage: vi.fn() }));
 vi.mock("./toast", () => ({ toast: vi.fn() }));
 vi.mock("./ImageViewer", () => ({ openImage: vi.fn() }));
 
-import { saveChatImage } from "./agent";
+import { proofMediaUrl, saveChatImage } from "./agent";
 import { toast } from "./toast";
 import { ImageCard } from "./ImageCard";
 import { openImage } from "./ImageViewer";
@@ -17,6 +17,7 @@ const onOpen = vi.mocked(openImage);
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   localStorage.clear();
 });
 
@@ -97,4 +98,36 @@ describe("ImageCard", () => {
       ),
     );
   });
+});
+
+it("loads the nearby screenshot once at full resolution and keeps the preview as a fallback", async () => {
+  let visible!: (near: boolean) => void;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(cb: (entries: { isIntersecting: boolean }[]) => void) {
+        visible = (near) => cb([{ isIntersecting: near }]);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.mocked(proofMediaUrl).mockResolvedValue("blob:full");
+  const original = "/p/.gg/browser/shot-42-1.png";
+  const preview = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAeAAAAEsCAIAAAAAAAA=";
+  render(<ImageCard src={preview} original={original} alt="Screenshot" />);
+  const img = screen.getByAltText<HTMLImageElement>("Screenshot");
+  expect(proofMediaUrl).not.toHaveBeenCalled();
+  expect(img.style.getPropertyValue("--iw")).toBe("480");
+  await act(async () => visible(true));
+  expect(proofMediaUrl).toHaveBeenCalledWith(original, "image/png");
+  expect(img.src).toBe("blob:full");
+  expect(img.style.getPropertyValue("--iw")).toBe("480");
+  Object.defineProperties(img, { complete: { value: true }, naturalWidth: { value: 1440 } });
+  fireEvent.click(img);
+  expect(onOpen).toHaveBeenCalledWith("blob:full", img.parentElement, "Screenshot");
+  fireEvent.error(img);
+  expect(img.src).toBe(preview);
+  fireEvent.click(img);
+  expect(onOpen).toHaveBeenLastCalledWith(preview, img.parentElement, "Screenshot", original);
 });

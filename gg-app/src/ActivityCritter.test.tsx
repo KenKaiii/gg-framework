@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { softieContext } from "./softie-test-context";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,6 +19,7 @@ import { ActivityCritter } from "./ActivityCritter";
 import type { PlayCritter } from "./agent";
 
 const ctx = {
+  ...softieContext(),
   setTransform: vi.fn(),
   clearRect: vi.fn(),
   translate: vi.fn(),
@@ -25,6 +27,7 @@ const ctx = {
   beginPath: vi.fn(),
   arc: vi.fn(),
   fill: vi.fn(),
+  stroke: vi.fn(),
   globalAlpha: 1,
   fillStyle: "",
 };
@@ -44,11 +47,12 @@ afterEach(() => {
 });
 
 describe("ActivityCritter", () => {
-  it("is decoration, drawn as dots", () => {
+  it("is decoration, drawn with the shared Softie shell", () => {
     const { container } = render(<ActivityCritter critter={wren} size={28} activity="reading" />);
     const box = container.querySelector(".activity-critter")!;
     expect(box.getAttribute("aria-hidden")).toBe("true");
     expect(box.getAttribute("data-activity")).toBe("reading");
+    expect(ctx.drawImage).toHaveBeenCalled();
     expect(ctx.arc).toHaveBeenCalled();
     expect(motion.ticks.size).toBe(1);
   });

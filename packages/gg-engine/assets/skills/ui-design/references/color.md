@@ -1,6 +1,6 @@
 # Colour
 
-How to build a palette once the hues are chosen. This file never suggests a hue: the hue comes from the subject (see SKILL.md, new-work method).
+How to build a palette once the hues are chosen. This file never suggests a hue: the hue comes from the subject (see SKILL.md, "New screens and redesigns").
 
 ## Contents
 
@@ -17,7 +17,7 @@ How to build a palette once the hues are chosen. This file never suggests a hue:
 
 OKLCH lightness steps mean the same thing across hues; HSL and hex do not, which is why hand-built palettes drift. Write tokens as `oklch(L C H)`.
 
-- High chroma at mid lightness leaves the sRGB gamut. Browsers clamp it silently, so the rendered colour and its real contrast differ from the spec. `node scripts/color.mjs <colour>` prints the clamped hex and warns.
+- High chroma at mid lightness leaves the sRGB gamut. Browsers clamp it silently, so the rendered colour and its real contrast differ from the spec. `node <skill root>/scripts/color.mjs <colour>` prints the clamped hex and warns.
 - Neutrals carry a trace of a palette hue (chroma 0.005–0.02) so warm accents never sit beside cold grey text. Which hue they lean toward is a choice, not a rule.
 - Base surfaces are never pure `#fff` or `#000`.
 
@@ -35,7 +35,7 @@ Each source colour in the plan names where it came from ("clay of the studio flo
 
 ## 3. Paired ink on every fill
 
-Every rule that sets a background sets its text colour in the same rule, measured against that fill, not the page. Inherited ink on a switched surface is the most common shipped contrast bug. `scripts/contrast.mjs --scan` lists rules that set a fill but no colour.
+Every rule that sets a background sets its text colour in the same rule, measured against that fill, not the page. Inherited ink on a switched surface is the most common shipped contrast bug. `contrast.mjs --scan` lists rules that style text and set a fill but no colour; a fill on a wrapper with no text styles is yours to check.
 
 ## 4. How much colour a screen gets
 
@@ -74,7 +74,7 @@ Not an inversion. Keep each hue, move lightness and chroma:
 
 ## 8. Checks
 
-- `node scripts/contrast.mjs <fg> <bg>`: one pair, with normal, large and non-text verdicts.
-- `node scripts/contrast.mjs --scan <files>`: every text-on-fill rule, per theme.
-- `node scripts/color.mjs <colour>`: hex, OKLCH, gamut warning.
+- `node <skill root>/scripts/contrast.mjs <fg> <bg>`: one pair, with normal, large and non-text verdicts.
+- `node <skill root>/scripts/contrast.mjs --scan <files>`: every text-on-fill rule, per theme (files, not folders).
+- `node <skill root>/scripts/color.mjs <colour>`: hex, OKLCH, gamut warning.
 - 4.5:1 normal text, 3:1 large text (24px, or 18.66px bold) and non-text UI. 4.499 fails.

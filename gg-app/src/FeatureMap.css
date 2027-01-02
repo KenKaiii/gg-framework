@@ -2,31 +2,13 @@
    calls for. The popover, its rows and the empty state are the app's own (App.css .pop-panel and
    .health-category, AppPreview.css .pv-*); only the map itself is styled here. */
 
-/* ── Map key, left of Live ── */
-.map-key[aria-expanded="true"] {
-  color: var(--bright);
-}
-
 .fm {
   /* Cascadia's line glyphs are 14.8px tall at 12.5px; rows a hair shorter let them join unbroken. */
   --lh: 14.5px;
 }
+/* The stamp is the tools row's meta (SidePanel.css .sp-meta). */
 .fm-stamp {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-right: var(--space-4);
-  overflow: hidden;
-  font-size: var(--fs-xs);
   line-height: 1.3;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-dim);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-@container pv (max-width: 560px) {
-  .fm-stamp {
-    display: none;
-  }
 }
 @container pv (max-width: 440px) {
   .pv-tools .seg[aria-label="Zoom"] {
@@ -41,10 +23,9 @@
   /* Bottom level with the message box (.deck's bottom margin). */
   margin: 0 var(--space-4) var(--space-5);
   border-radius: var(--radius-card);
-  /* A quiet field that falls off toward the edges, so the eye stays on the wiring. */
   background:
-    radial-gradient(ellipse 80% 70% at 50% 45%, transparent 40%, rgb(0 0 0 / 0.22)),
-    rgb(0 0 0 / 0.2);
+    radial-gradient(ellipse 80% 70% at 50% 45%, transparent 40%, var(--well)), var(--thread-card);
+  color: var(--text);
   overflow: hidden;
   cursor: grab;
   touch-action: none;
@@ -52,11 +33,6 @@
   -webkit-user-select: none;
   user-select: none;
   outline: none;
-}
-:root[data-theme="light"] .fm-stage {
-  background:
-    radial-gradient(ellipse 80% 70% at 50% 45%, transparent 40%, rgb(10 20 40 / 0.06)),
-    rgb(255 255 255 / 0.5);
 }
 .fm-stage:focus-visible {
   box-shadow: inset 0 0 0 2px var(--bright);
@@ -151,7 +127,7 @@
   outline-offset: 2px;
 }
 
-/* The status column inside a box, two cells wide (StatusGlyph): ? keeps the heat when it breaks. */
+/* The status column inside a box, two cells wide (StatusGlyph): the reply bubble keeps the heat when it breaks. */
 .fm-g {
   display: inline-flex;
   align-items: center;

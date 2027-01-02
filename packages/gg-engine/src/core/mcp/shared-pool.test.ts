@@ -437,6 +437,7 @@ describe.skipIf(process.platform === "win32")(
 
       // The dead entry is gone rather than cached forever...
       expect(pool.size).toBe(0);
+      expect(first.hasLostConnection(config.name)).toBe(true);
 
       // ...so a session connecting afterwards gets a working server again.
       const second = session(pool);

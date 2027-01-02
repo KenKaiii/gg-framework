@@ -11,7 +11,7 @@ import type { ThinkingLevel } from "@kenkaiiii/gg-ai";
 
 describe("getLowestThinkingLevel", () => {
   it.each([
-    ["anthropic", "claude-opus-5-5"],
+    ["anthropic", "claude-opus-5-6"],
     ["openai", "gpt-6.2-sol"],
     ["gemini", "gemini-3.8-flash"],
     ["glm", "glm-5.3"],
@@ -31,8 +31,8 @@ describe("getLowestThinkingLevel", () => {
 });
 
 describe("thinking-level helpers", () => {
-  it("cycles GPT-6.2 Astra through the full six-rung ladder up to ultra", () => {
-    expect(getSupportedThinkingLevels("openai", "gpt-6.2-astra")).toEqual([
+  it("cycles GPT-6.3 Astra through the full six-rung ladder up to ultra", () => {
+    expect(getSupportedThinkingLevels("openai", "gpt-6.3-astra")).toEqual([
       "low",
       "medium",
       "high",
@@ -40,9 +40,9 @@ describe("thinking-level helpers", () => {
       "max",
       "ultra",
     ]);
-    expect(getNextThinkingLevel("openai", "gpt-6.2-astra", undefined)).toBe("low");
-    expect(getNextThinkingLevel("openai", "gpt-6.2-astra", "max")).toBe("ultra");
-    expect(getNextThinkingLevel("openai", "gpt-6.2-astra", "ultra")).toBeUndefined();
+    expect(getNextThinkingLevel("openai", "gpt-6.3-astra", undefined)).toBe("low");
+    expect(getNextThinkingLevel("openai", "gpt-6.3-astra", "max")).toBe("ultra");
+    expect(getNextThinkingLevel("openai", "gpt-6.3-astra", "ultra")).toBeUndefined();
   });
 
   it("keeps the legacy medium/high ladder for unregistered custom GPT ids", () => {
@@ -59,29 +59,29 @@ describe("thinking-level helpers", () => {
   });
 
   it("cycles Anthropic adaptive Opus models through max, including xhigh", () => {
-    expect(getSupportedThinkingLevels("anthropic", "claude-opus-5-5")).toEqual([
+    expect(getSupportedThinkingLevels("anthropic", "claude-opus-5-6")).toEqual([
       "low",
       "medium",
       "high",
       "xhigh",
       "max",
     ]);
-    expect(getNextThinkingLevel("anthropic", "claude-opus-5-5", "xhigh")).toBe("max");
-    expect(getNextThinkingLevel("anthropic", "claude-opus-5-5", "max")).toBeUndefined();
+    expect(getNextThinkingLevel("anthropic", "claude-opus-5-6", "xhigh")).toBe("max");
+    expect(getNextThinkingLevel("anthropic", "claude-opus-5-6", "max")).toBe("low");
   });
 
-  it("cycles Sonnet 5.5 through max, including its new xhigh level", () => {
-    expect(getSupportedThinkingLevels("anthropic", "claude-sonnet-5-5")).toEqual([
+  it("cycles Sonnet 5.6 through max, including xhigh", () => {
+    expect(getSupportedThinkingLevels("anthropic", "claude-sonnet-5-6")).toEqual([
       "low",
       "medium",
       "high",
       "xhigh",
       "max",
     ]);
-    expect(getNextThinkingLevel("anthropic", "claude-sonnet-5-5", "high")).toBe("xhigh");
-    expect(getNextThinkingLevel("anthropic", "claude-sonnet-5-5", "xhigh")).toBe("max");
-    expect(getNextThinkingLevel("anthropic", "claude-sonnet-5-5", "max")).toBeUndefined();
-    expect(isThinkingLevelSupported("anthropic", "claude-sonnet-5-5", "xhigh")).toBe(true);
+    expect(getNextThinkingLevel("anthropic", "claude-sonnet-5-6", "high")).toBe("xhigh");
+    expect(getNextThinkingLevel("anthropic", "claude-sonnet-5-6", "xhigh")).toBe("max");
+    expect(getNextThinkingLevel("anthropic", "claude-sonnet-5-6", "max")).toBe("low");
+    expect(isThinkingLevelSupported("anthropic", "claude-sonnet-5-6", "xhigh")).toBe(true);
     expect(isThinkingLevelSupported("anthropic", "claude-sonnet-5", "xhigh")).toBe(false);
   });
 

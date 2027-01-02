@@ -214,6 +214,8 @@ describe("FeatureMapPanel", () => {
     ).toBeDefined();
     expect(screen.getByRole("button", { name: /^Cart: GG is working on it/ })).toBeDefined();
     expect(screen.getByRole("status").textContent).toBe("Updating as GG works");
+    // The stamp is the tools row's meta, on its left.
+    expect(screen.getByRole("status").closest(".sp-tools .sp-meta")).toBeTruthy();
   });
 });
 
@@ -339,7 +341,10 @@ describe("FeatureMapPanel Fix all", () => {
     // Counts only: no finding is listed.
     expect(within(dialog).queryByText("Finish the TODO in pay.ts")).toBeNull();
     // Drawn as a map box; every line the same width so the rules meet.
-    const lines = [...dialog.querySelectorAll(".fixes-box-line")].map((l) => l.textContent ?? "");
+    expect(dialog.querySelector('.fixes-box .fm-g [data-icon="chat-dots"]')).toBeTruthy();
+    const lines = [...dialog.querySelectorAll(".fixes-box-line")].map(
+      (l) => (l.textContent ?? "") + "  ".repeat(l.querySelectorAll(".fm-g").length),
+    );
     expect(new Set(lines.map((l) => l.length)).size).toBe(1);
     expect(lines[0]).toMatch(/^┌─ Fix all ─+┐$/);
     expect(lines[lines.length - 1]).toMatch(/^└─ 4 to fix ─+ gg\/fix-all-20261202-0905 ─┘$/);
@@ -417,7 +422,7 @@ describe("FeatureMapPanel Fix all", () => {
     );
     const dialog = screen.getByRole("dialog", { name: "Fix all" });
     const live = [...dialog.querySelectorAll(".fixes-box-line")].find((l) =>
-      l.querySelector(".fm-g"),
+      l.querySelector(".fm-g canvas.ring"),
     );
     expect(live?.textContent).toMatch(/check 2 of 3 · pnpm test +4[23]s/);
   });

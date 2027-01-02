@@ -11,7 +11,7 @@ export interface ToolPalette {
 
 export function getToolTone(name: string): ToolTone {
   if (["read", "ls"].includes(name)) return "read";
-  if (["grep", "find", "steroids"].includes(name)) return "search";
+  if (["grep", "find"].includes(name)) return "search";
   if (["write", "edit"].includes(name)) return "write";
   if (["bash", "task_output", "task_stop"].includes(name)) return "run";
   if (["web_fetch", "web_search"].includes(name)) return "web";

@@ -4,8 +4,8 @@ import { FadeText } from "./FadeText";
 import { keepInputFocus, menuOptionId } from "./menu-rows";
 import { useScrollEdges } from "./popover";
 import { shellSuggestionNote } from "./shell-menu";
-import { SolarIcon } from "./SolarIcon";
-import type { SolarIconName } from "./solar-icons";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 
 interface Props {
   suggestions: readonly ShellSuggestion[];
@@ -63,7 +63,7 @@ export function ShellCommandMenu({
         {suggestions.map((s, i) => {
           const active = i === activeIndex;
           const note = shellSuggestionNote(s);
-          const icon: SolarIconName = s.count > 0 ? "history" : "prompt";
+          const icon: IconName = s.count > 0 ? "history" : "prompt";
           return (
             <button
               key={s.command}
@@ -80,7 +80,7 @@ export function ShellCommandMenu({
               onClick={() => onSelect(s)}
             >
               <span className="menu-lead">
-                <SolarIcon name={icon} size={16} />
+                <Icon name={icon} size={16} />
               </span>
               <FadeText className="shell-menu-command">{s.command}</FadeText>
               {note && <FadeText className="shell-menu-note">{note}</FadeText>}

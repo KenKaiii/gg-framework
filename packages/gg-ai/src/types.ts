@@ -51,6 +51,12 @@ export interface ImageContent {
   data: string; // base64
 }
 
+export interface AudioContent {
+  type: "audio";
+  mediaType: string;
+  data: string; // base64
+}
+
 export interface VideoContent {
   type: "video";
   mediaType: string; // e.g. "video/mp4"
@@ -71,7 +77,8 @@ export interface ToolCall {
   thoughtSignature?: string;
 }
 
-export type ToolResultContent = string | (TextContent | ImageContent | VideoContent)[];
+export type ToolResultContent =
+  string | (TextContent | ImageContent | AudioContent | VideoContent)[];
 
 export interface ToolResult {
   type: "tool_result";
@@ -132,6 +139,7 @@ export type ContentPart =
   | TextContent
   | ThinkingContent
   | ImageContent
+  | AudioContent
   | VideoContent
   | ToolCall
   | ServerToolCall
@@ -184,7 +192,7 @@ export interface SystemMessage extends MessageMetadata {
 
 export interface UserMessage extends MessageMetadata {
   role: "user";
-  content: string | (TextContent | ImageContent | VideoContent)[];
+  content: string | (TextContent | ImageContent | AudioContent | VideoContent)[];
 }
 
 export interface AssistantMessage extends MessageMetadata {
@@ -301,6 +309,7 @@ export interface StreamResponse {
   message: AssistantMessage;
   stopReason: StopReason;
   usage: Usage;
+  webSearchSources?: { title: string; url: string }[];
 }
 
 export interface Usage {
@@ -377,7 +386,7 @@ export interface StreamOptions {
    *  - Anthropic: server tool `web_search_20250305`
    *  - Moonshot: `builtin_function` `$web_search`
    *  - GLM: web search via MCP servers (not inline — this flag is a no-op)
-   *  - OpenAI/Codex: not supported (Chat Completions / Codex APIs lack web search) */
+   *  - OpenAI: replace a live web_search function on the first-party ChatGPT plan */
   webSearch?: boolean;
   /** Enable server-side compaction (Anthropic only, beta). Automatically
    *  summarizes earlier context when approaching the context window limit. */

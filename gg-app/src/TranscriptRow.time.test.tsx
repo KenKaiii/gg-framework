@@ -14,6 +14,7 @@ vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ label: "main", listen: vi.fn(() => Promise.resolve(() => {})) }),
 }));
 
+import { createLiveTextStore, LiveTextContext } from "./live-text";
 import { TranscriptRow } from "./TranscriptRow";
 
 type RowProps = Parameters<typeof TranscriptRow>[0];
@@ -30,6 +31,28 @@ const AT = new Date(2026, 11, 3, 9, 41).getTime();
 afterEach(cleanup);
 
 describe("message times", () => {
+  it("uses the timestamp rules for model changes and keeps both names when narrow", () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600);
+    try {
+      const props = row({ id: 1, kind: "model_switch", from: "Astra", to: "Sol" });
+      const view = render(<TranscriptRow {...props} />);
+      const divider = view.getByRole("separator", { name: "Switched from Astra to Sol" });
+      const rules = divider.querySelectorAll(".time-rule");
+      expect(rules).toHaveLength(2);
+      expect(rules[0].textContent).toMatch(/^╶─+ {2}$/);
+      expect(rules[1].textContent).toMatch(/^ {2}─+╴$/);
+      expect(divider.querySelector(".lbl")?.textContent).toBe("Switched from Astra to Sol");
+      width.mockReturnValue(180);
+      view.rerender(
+        <TranscriptRow {...row({ id: 1, kind: "model_switch", from: "Astra", to: "Opus" })} />,
+      );
+      expect(divider.querySelector(".lbl")?.textContent).toBe("Astra → Opus");
+      expect(divider.getAttribute("aria-label")).toBe("Switched from Astra to Opus");
+    } finally {
+      width.mockRestore();
+    }
+  });
+
   it("put the marker inside the user row, above the bubble and its time", () => {
     const label = { long: "Started 9:41 AM", short: "9:41 AM" };
     const { container } = render(
@@ -86,7 +109,39 @@ describe("message times", () => {
   });
 });
 
-describe("a reply that ends in plan step rows", () => {
+describe("a reply with plan step rows", () => {
+  it.each(["streaming", "restored"])("keeps the %s summary bold after the step", (mode) => {
+    const text = "**[DONE:2] Advanced input is implemented.** The 14 targeted tests passed.";
+    const live = createLiveTextStore();
+    if (mode === "streaming") live.begin(2, text);
+    const { container } = render(
+      <LiveTextContext.Provider value={live}>
+        <TranscriptRow
+          {...row({ id: 2, kind: "assistant", text: mode === "restored" ? text : "" })}
+        />
+      </LiveTextContext.Provider>,
+    );
+    expect(container.querySelector(".plan-step-label")?.textContent).toBe("Step 2 completed");
+    expect(container.querySelector("strong")?.textContent).toBe("Advanced input is implemented.");
+    expect(container.querySelector(".assistant-text")?.textContent).toBe(
+      "Advanced input is implemented. The 14 targeted tests passed.",
+    );
+  });
+
+  it.each([
+    ["##", "h2"],
+    ["-", "ul li"],
+    ["1.", "ol li"],
+    [">", "blockquote"],
+  ])("keeps the %s block around a step summary", (prefix, tag) => {
+    const text = `${prefix} **[DONE:3] Screen tools passed 28 tests.**`;
+    const { container } = render(<TranscriptRow {...row({ id: 3, kind: "assistant", text })} />);
+    expect(container.querySelector(".plan-step-label")?.textContent).toBe("Step 3 completed");
+    expect(container.querySelector(`${tag} strong`)?.textContent).toBe(
+      "Screen tools passed 28 tests.",
+    );
+  });
+
   // Regression: `…text [DONE:6] [DONE:8]` put the time under the text and the
   // step rows after it, so the steps read as work done after the reply.
   it("keeps its time last, after the step rows", () => {
@@ -126,6 +181,14 @@ describe("a reply that ends in plan step rows", () => {
 
 describe("a turn that ends in a tool block", () => {
   const tools = { id: 6, kind: "tools", tools: [], endedAt: AT, turnMs: 2_000 };
+
+  it("keeps a direct scroll anchor after the animated block is restored from history", () => {
+    const { container, rerender } = render(<TranscriptRow {...row(tools, { animateIn: true })} />);
+    const id = container.firstElementChild?.getAttribute("data-row-id");
+    expect(id).toBe(String(tools.id));
+    rerender(<TranscriptRow key="restored" {...row(tools)} />);
+    expect(container.firstElementChild?.getAttribute("data-row-id")).toBe(id);
+  });
 
   it("shows the turn's time after the block", () => {
     const { container } = render(

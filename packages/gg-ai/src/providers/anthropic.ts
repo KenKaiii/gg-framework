@@ -99,7 +99,7 @@ export function fineGrainedToolStreamingEnabled(): boolean {
 
 /** Beta that enables server-side refusal fallback (`fallbacks` body param). */
 export const SERVER_FALLBACK_BETA = "server-side-fallback-2026-07-01";
-/** Beta that gates `speed: "fast"` (fast mode research preview, Opus 5.5/5/4.8). */
+const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
 export const FAST_MODE_BETA = "fast-mode-2026-02-01";
 
 /**
@@ -276,6 +276,15 @@ export async function prewarmAnthropicCache(options: {
   }
 }
 
+function checkSchemaStop(reason: string | null): void {
+  if (reason === "schema_enforcement_failed") {
+    throw new ProviderError(
+      "anthropic",
+      "Claude could not produce output matching the requested schema.",
+    );
+  }
+}
+
 export function streamAnthropic(options: StreamOptions): StreamResult {
   return new StreamResult(runStream(options), options.signal);
 }
@@ -312,14 +321,28 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
       ? planDeferredTools(options.tools, options.deferredTools, downgradedMessages)
       : undefined;
   const toolReferences = deferredPlan?.loaded;
+  const claude56 =
+    options.provider === "anthropic" && /^claude-(opus|sonnet)-5-6$/.test(options.model);
+  const preserveSignedHistory = claude56 && isDirectAnthropicApi(options.baseUrl);
+  if (
+    claude56 &&
+    options.tools?.length &&
+    options.toolChoice &&
+    options.toolChoice !== "auto" &&
+    options.toolChoice !== "none"
+  ) {
+    throw new ProviderError(options.provider, `${options.model} does not support forced tool use.`);
+  }
   const { system, messages } = toAnthropicMessages(downgradedMessages, cacheControl, {
     fallbackBlocks: useServerFallback,
     toolReferences,
+    preserveSignedHistory,
   });
   // Fast mode (`speed: "fast"` + its beta) is a first-party-API feature; never
   // send it to Anthropic-compatible endpoints (MiniMax, gateways).
   const useFastMode =
     options.speed === "fast" &&
+    !claude56 &&
     options.provider === "anthropic" &&
     isDirectAnthropicApi(options.baseUrl);
 
@@ -334,6 +357,16 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
     if (t.outputConfig) {
       outputConfig = t.outputConfig;
     }
+  }
+
+  // Compaction, tool changes and resumed sessions can invalidate a signed prefix on 5.6.
+  if (preserveSignedHistory) {
+    const adaptive = {
+      type: "adaptive" as const,
+      display: "omitted" as const,
+      block_binding: { prefix_mismatch_behavior: "drop_block" as const },
+    };
+    thinking = adaptive;
   }
 
   if (options.prewarm) {
@@ -427,8 +460,7 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
   // Caller-supplied provider-specific body fields; they only fill unset fields.
   const params = mergeProviderOptions(baseParams, options.providerOptions);
 
-  // Adaptive thinking models (Fable 5.2/5.1, Opus 5.5/5, Opus 4.8/4.7/4.6, Sonnet 5.5/5, Haiku 5.5)
-  // don't need the interleaved-thinking beta — they have it built in.
+  // Adaptive models have interleaved thinking built in.
   const hasAdaptiveThinking = isAdaptiveThinkingModel(options.model);
 
   const betaHeaders = [
@@ -445,6 +477,7 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
     // is only "1h" on the first-party endpoint (see toAnthropicCacheControl).
     ...(cacheControl?.ttl === "1h" ? ["extended-cache-ttl-2025-04-11"] : []),
     ...(useServerFallback ? [SERVER_FALLBACK_BETA] : []),
+    ...(preserveSignedHistory ? [THINKING_BINDING_BETA] : []),
     ...(useFastMode ? [FAST_MODE_BETA] : []),
   ];
 
@@ -481,6 +514,7 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
         messages: toAnthropicMessages(downgradedMessages, cacheControl, {
           fallbackBlocks: false,
           toolReferences,
+          preserveSignedHistory,
         }).messages,
       } as Anthropic.MessageCreateParams;
       return create(
@@ -508,6 +542,7 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
           o,
         ),
       )) as Anthropic.Message;
+      checkSchemaStop(message.stop_reason);
       yield* synthesizeEventsFromMessage(message);
       return messageToResponse(message);
     } catch (err) {
@@ -834,6 +869,7 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
     });
   }
 
+  checkSchemaStop(stopReason);
   const normalizedStop = normalizeAnthropicStopReason(stopReason);
 
   const response: StreamResponse = {

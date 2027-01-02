@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { PlayCritter, PlayTint } from "./agent";
 import { ActivityPlayer, drawActivity, stillFrame, type CritterActivity } from "./critter-activity";
 import { FILL_SCALE } from "./DotCritter";
@@ -40,7 +40,7 @@ export function ActivityCritter({
 
   useLayoutEffect(() => player.set(activity, now.current), [player, activity]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const cv = ref.current;
     const g = cv?.getContext("2d");
     if (!cv || !g) return;

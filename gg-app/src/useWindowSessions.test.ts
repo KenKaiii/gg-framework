@@ -226,7 +226,7 @@ describe("mergeSidebar", () => {
 
   // Regression: reopening a session still working in the background flashed
   // its saved ✓ until the window's first status came in.
-  it("keeps a reopened working session's spinner while its window still says idle", () => {
+  it("keeps a reopened working session's spinner and caption while its window still says idle", () => {
     const path = session("a", "1").path;
     const reopenedWin = win("main", { cwd: "/Users/me/aurora-store", sessionPath: path });
     const bg = [
@@ -237,13 +237,19 @@ describe("mergeSidebar", () => {
         mode: "code" as const,
         chatAgent: "general" as const,
         title: null,
+        caption: "Checking the layout",
       },
     ];
     const row = (bgList: typeof bg) =>
       mergeSidebar(projects, sessions, [reopenedWin], "main", undefined, bgList)[0]!.sessions.find(
         (s) => s.path === path,
       );
-    expect(row(bg)?.status).toBe("run");
+    expect(row(bg)).toMatchObject({ status: "run", caption: "Checking the layout" });
+    const live = { ...reopenedWin, status: "run" as const, caption: "Checking the tests" };
+    expect(
+      mergeSidebar(projects, sessions, [live], "main", undefined, bg)[0]!.sessions[0]!.caption,
+    ).toBe(live.caption);
+    expect(handedOff([live], [])[0]?.caption).toBe(live.caption);
     expect(row([])?.status).toBe("ok");
     expect(reopened(bg, [], [reopenedWin])).toEqual(bg);
     expect(reopened(bg, [reopenedWin], [reopenedWin])).toEqual([]);
@@ -631,9 +637,8 @@ describe("useBackgroundSessions handoff", () => {
 
 describe("pinned rows", () => {
   const marksWith = (pinned: string[], pinnedProjects: string[] = []) => ({
+    ...NO_MARKS,
     pinned: new Set(pinned),
-    archived: new Set<string>(),
-    showArchived: false,
     pinnedProjects,
   });
 
@@ -694,6 +699,40 @@ describe("pinned rows", () => {
 });
 
 describe("useBackgroundSessions tray feed", () => {
+  it("does not put a finished run back in the tray after a newer broadcast", async () => {
+    const { renderHook, act } = await import("@testing-library/react");
+    const agent = await import("./agent");
+    const { useBackgroundSessions } = await import("./useWindowSessions");
+    const running = {
+      sessionId: "a",
+      sessionPath: "/s/a.jsonl",
+      cwd: "/a",
+      title: null,
+      mode: "code",
+      chatAgent: "general",
+    } as const;
+    let resolve!: (sessions: [typeof running]) => void;
+    const pending = new Promise<[typeof running]>((r) => (resolve = r));
+    const read = vi.spyOn(agent, "listBackgroundSessions").mockReturnValue(pending);
+    const events = vi.spyOn(agent, "subscribe").mockReturnValue(() => {});
+    const tray = vi.spyOn(agent, "setTrayBackground").mockResolvedValue(undefined);
+    const windows: WindowSession[] = [];
+    const { result, unmount } = renderHook(() => useBackgroundSessions(windows));
+    try {
+      const emit = events.mock.calls[0]![0];
+      act(() => emit({ type: "background_sessions", data: { sessions: [running] } }));
+      act(() => emit({ type: "background_sessions", data: { sessions: [] } }));
+      await act(async () => resolve([running]));
+      expect(result.current).toEqual([]);
+      expect(tray.mock.calls).toEqual([[[running]], [[]]]);
+    } finally {
+      unmount();
+      tray.mockRestore();
+      events.mockRestore();
+      read.mockRestore();
+    }
+  });
+
   it("tells the tray the daemon's list once it has read it", async () => {
     const { renderHook, waitFor } = await import("@testing-library/react");
     const { invoke } = await import("@tauri-apps/api/core");
@@ -821,6 +860,20 @@ describe("sessions waiting on you in the background", () => {
 
 // Regression: Accept swapped the row's file, so it re-entered and briefly doubled.
 describe("continuedSidebar", () => {
+  it("distinguishes a pending project from an empty one without hiding live rows", () => {
+    const projects = [project("pending"), project("empty"), project("live")];
+    const lists = { projects, sessions: new Map([[projects[1]!.path, []]]) };
+    const rows = continuedSidebar(
+      lists,
+      [win("main", { cwd: projects[2]!.path, sessionPath: "/s/live.jsonl" })],
+      NO_MARKS,
+      [],
+      new Map(),
+    );
+    expect(rows.map((row) => row.name)).toEqual(["empty", "live"]);
+    expect(rows[1]!.sessions[0]?.path).toBe("/s/live.jsonl");
+  });
+
   it("keeps one row with one key while the window still reports the plan's file", () => {
     const p = project("app");
     const plan = session("app", "plan", "so yeah");
@@ -946,14 +999,15 @@ describe("withPendingOpen (a clicked session lights up before it has opened)", (
   });
 
   it("keeps a clicked working session working while it attaches here", () => {
-    const clicked = { ...row("/s/b"), status: "run" as const };
+    const clicked = { ...row("/s/b"), status: "run" as const, caption: "Testing" };
     // Gone from the background list, not yet reported by this window: its saved ✓.
     const between = withPendingOpen([project("/p", [row("/s/b")])], pending(clicked));
-    expect(between[0]!.sessions[0]!.status).toBe("run");
+    expect(between[0]!.sessions[0]).toMatchObject({ status: "run", caption: "Testing" });
     // Once the window reports it, the window's word wins.
     const reported = { ...row("/s/b"), windowLabel: "main", status: "ok" as const };
     const landed = withPendingOpen([project("/p", [reported])], pending(clicked));
     expect(landed[0]!.sessions[0]!.status).toBe("ok");
+    expect(landed[0]!.sessions[0]!.caption).toBeUndefined();
   });
 
   it("lists a session this window left unsent at the top of its project, until a list or window has it", () => {
@@ -970,6 +1024,15 @@ describe("withPendingOpen (a clicked session lights up before it has opened)", (
     expect(pendingOpenLanded([project("/p", [back])], [], pend)).toBe(true);
     // Its folder no longer listed: it gets a group of its own.
     expect(withParkedNew([], [{ cwd: "/q", sessionPath: "/s/q" }])[0]!.path).toBe("/q");
+  });
+
+  it("does not add a second row when leaving the original file of a continued session", () => {
+    const moved = { ...row("/s/current"), key: "/s/original" };
+    const out = withParkedNew(
+      [project("/p", [moved])],
+      [{ cwd: "/p", sessionPath: "/s/original" }],
+    );
+    expect(out[0]!.sessions).toEqual([moved]);
   });
 
   it("hides an archived parked row unless archived rows are shown, and flags its marks", () => {
@@ -1149,7 +1212,8 @@ describe("useModeList", () => {
       return null;
     });
     const { result, rerender } = renderHook(
-      ({ view }: { view: "chat" | "motion" | "goal" }) => useModeList(view, NO_WINDOWS),
+      ({ view }: { view: "chat" | "motion" | "goal" }) =>
+        useModeList(view, { windows: NO_WINDOWS, background: [], settled: [] }),
       { initialProps: { view: "chat" } },
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -1158,14 +1222,70 @@ describe("useModeList", () => {
       expect(vi.mocked(invoke).mock.calls.filter(([c]) => c === "agent_goals")).toHaveLength(1),
     );
     await waitFor(() =>
-      expect(vi.mocked(invoke).mock.calls.filter(([c]) => c === "agent_sessions")).toHaveLength(3),
+      expect(vi.mocked(invoke).mock.calls.filter(([c]) => c === "agent_sessions")).toHaveLength(2),
     );
+    const reads = () => vi.mocked(invoke).mock.calls.filter(([c]) => c === "agent_sessions");
+    expect(reads()[0]?.[1]).not.toEqual(reads()[1]?.[1]);
     rerender({ view: "motion" });
     expect(result.current.loading).toBe(false);
     expect(result.current.rows).toHaveLength(1);
+    await waitFor(() => expect(reads()).toHaveLength(3));
+    expect(reads()[2]?.[1]).toEqual(reads()[1]?.[1]);
     // And back again: the kept rows, still no skeleton.
     rerender({ view: "chat" });
     expect(result.current.loading).toBe(false);
     expect(result.current.rows).toHaveLength(1);
+    await waitFor(() => expect(reads()).toHaveLength(4));
+    expect(reads()[3]?.[1]).toEqual(reads()[0]?.[1]);
+  });
+});
+
+describe("sectioned rows", () => {
+  const inSection = (keys: string[]) => ({
+    ...NO_MARKS,
+    sections: [{ id: "sec-1", name: "Release", keys }],
+  });
+
+  it("keeps a sectioned session past the cut, flagged with its section and created time", () => {
+    const p = project("app");
+    const own = Array.from({ length: SIDEBAR_SESSIONS + 2 }, (_, i) => ({
+      ...session("app", `s${i}`),
+      createdMs: 1_000 + i,
+      lastActiveMs: 5_000 + i,
+    }));
+    const old = own[own.length - 1]!;
+    const merged = mergeSidebar([p], new Map([[p.path, own]]), [], "main", inSection([old.path]));
+    const rows = merged[0]?.sessions ?? [];
+    expect(rows).toHaveLength(SIDEBAR_SESSIONS + 1);
+    expect(rows.find((s) => s.path === old.path)).toMatchObject({
+      section: "sec-1",
+      createdMs: old.createdMs,
+      activeMs: old.lastActiveMs,
+    });
+    expect(rows[0]?.section).toBeUndefined();
+  });
+
+  it("flags sectioned chats and goals too", () => {
+    const chat = { ...session("chat", "c1"), createdMs: 42 };
+    const chats = mergeModeSessions("chat", "/r", [chat], [], "main", inSection([chat.path]));
+    expect(chats[0]?.session).toMatchObject({ section: "sec-1", createdMs: 42 });
+    const goal = {
+      id: "g",
+      name: "g",
+      goal: "",
+      context: [],
+      path: "/g/g",
+      createdAt: "2026-01-02T00:00:00.000Z",
+      lastActiveMs: 9,
+      lastActiveDisplay: "1h",
+      latestSessionPath: null,
+      status: "idle" as const,
+    };
+    const goals = mergeGoals([goal], [], "main", inSection(["goal:g"]));
+    expect(goals[0]?.session).toMatchObject({
+      section: "sec-1",
+      activeMs: 9,
+      createdMs: Date.parse(goal.createdAt),
+    });
   });
 });

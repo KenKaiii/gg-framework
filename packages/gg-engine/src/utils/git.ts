@@ -12,7 +12,7 @@ import path from "node:path";
 // `.gitattributes`) when status re-hashes a stat-dirty file, `textconv` /
 // external diff drivers in `git show`, `gpg.program` via `log.showSignature`,
 // credential/ssh/askpass helpers, pagers and editors. GG runs git on its own
-// (project open, CI chip, XP, verification snapshots, the destructive-git
+// (project open, CI chip, verification snapshots, the destructive-git
 // guard), so merely opening a malicious repo must not execute anything.
 //
 // Every background git call goes through {@link runBackgroundGit}, which

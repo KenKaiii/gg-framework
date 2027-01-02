@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pill } from "./settings-ui";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { getPlayState, type PlayChannelState, type PlayCoderState, type PlayState } from "./agent";
 import { DotCritter, moodFor } from "./DotCritter";
 import { coderCritter } from "./play-faces";
 import { folderName, type PlayPlace } from "./PlaySidebar";
-import { LEAD_CRITTER } from "./play-skin";
+import { HomeView } from "./HomeView";
 import { PlayReadProgress } from "./PlayReadProgress";
 
 /** Which Play thread a window's session is: a channel's captain, one of its coders, or neither. */
@@ -155,29 +155,26 @@ export function PlayView({
   readonly onNewChannel?: () => void;
 }): React.ReactElement {
   return (
-    <div className="play-view">
-      <DotCritter critter={LEAD_CRITTER} size={96} mood={error ? "failed" : "idle"} />
+    <HomeView heading="Play" greeting={!error && onNewChannel ? "play" : undefined}>
       {error ? (
-        <div className="play-view-msg" role="alert">
-          <p>Couldn't open Play: {error}</p>
+        <>
+          <p role="alert">Couldn't open Play: {error}</p>
           <Pill onClick={onRetry}>Try again</Pill>
-        </div>
+        </>
       ) : onNewChannel ? (
-        <div className="play-view-msg">
+        <>
           <p>
             No channels yet. Each channel gets a captain that sends work to a coder per project.
           </p>
           <Pill primary onClick={onNewChannel}>
-            <SolarIcon name="plus" size={18} />
+            <Icon name="plus" size={18} />
             New channel
           </Pill>
-        </div>
+        </>
       ) : (
-        <p className="play-view-msg" role="status">
-          Opening Play…
-        </p>
+        <p role="status">Opening Play…</p>
       )}
-    </div>
+    </HomeView>
   );
 }
 
@@ -213,11 +210,6 @@ function SparkBurst(): React.ReactElement {
   );
 }
 
-/**
- * A channel with no projects yet (its captain and Add projects), or reading the
- * ones it has (a progress bar), or, for a moment once they're all read, ready:
- * the bar flashes, the captain beams and throws sparks, and Open goes in.
- */
 export function PlayChannelEmpty({
   channel,
   onAddProjects,
@@ -230,17 +222,28 @@ export function PlayChannelEmpty({
   readonly done?: boolean;
   readonly onOpen?: () => void;
 }): React.ReactElement {
-  const reading = channel.folders.length > 0;
+  if (!channel.folders.length) {
+    return (
+      <div className="play-page">
+        <HomeView heading={`#${channel.name}`} greeting="play">
+          <p>
+            <b>{channel.lead.name}</b>, captain of #{channel.name}
+          </p>
+          <p>Add the projects this channel works in. Each one gets a coder.</p>
+          <Pill primary onClick={onAddProjects}>
+            <Icon name="add" />
+            Add projects
+          </Pill>
+        </HomeView>
+      </div>
+    );
+  }
   const tint = { "--spark-ink": `var(--play-${channel.lead.critter.tint})` } as React.CSSProperties;
   return (
     <div className="play-page">
       <div className="play-view" data-done={done || undefined} style={tint}>
         <span className="play-view-face">
-          <DotCritter
-            critter={channel.lead.critter}
-            size={96}
-            mood={done ? "done" : reading ? "working" : "idle"}
-          />
+          <DotCritter critter={channel.lead.critter} size={40} mood={done ? "idle" : "working"} />
           {done && <SparkBurst />}
         </span>
         <div className="play-view-msg">
@@ -255,23 +258,11 @@ export function PlayChannelEmpty({
               </>
             )}
           </p>
-          {reading ? (
-            <>
-              <PlayReadProgress channel={channel} done={done} />
-              {done && onOpen && (
-                <button type="button" className="key primary play-view-open" onClick={onOpen}>
-                  Open #{channel.name}
-                </button>
-              )}
-            </>
-          ) : (
-            <>
-              <p>Add the projects this channel works in. Each one gets a coder.</p>
-              <Pill primary onClick={onAddProjects}>
-                <SolarIcon name="add" />
-                Add projects
-              </Pill>
-            </>
+          <PlayReadProgress channel={channel} done={done} />
+          {done && onOpen && (
+            <button type="button" className="key primary play-view-open" onClick={onOpen}>
+              Open #{channel.name}
+            </button>
           )}
         </div>
       </div>

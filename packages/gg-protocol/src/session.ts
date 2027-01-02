@@ -1,9 +1,87 @@
 import type { ChatAgentId } from "./chat.js";
+import type { PrAnswer } from "./pr.js";
+
+export interface ConversationReference {
+  source: string;
+  turn: string;
+}
+
+export interface ConversationTurn extends ConversationReference {
+  role: "user" | "assistant";
+  text: string;
+}
+
+export type ConversationPreview =
+  | { conversations: { source: string; title: string }[] }
+  | { selection: ConversationTurn; previous: string | null; next: string | null };
+
+export interface SendNextModel {
+  model: string;
+  confirmPaid?: boolean;
+}
+
+export interface QueuedNextEdit {
+  // Omit to keep the selection, null to return to the session model.
+  model?: string | null;
+  confirmPaid?: boolean;
+  text?: string;
+}
+
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  // Keep the card answer if the window rejoins while the message is still queued.
+  prAnswer?: PrAnswer;
+  delivering?: boolean;
+  next?: boolean;
+  // Absent on older sidecars and when using the session model.
+  model?: string;
+  // A paused head stays queued until retry, reselection or cancellation.
+  modelError?: string;
+  // Resume snapshots include the bubble media; ordinary queue updates stay small.
+  images?: string[];
+  attachments?: Array<{ kind: "file" | "video"; name: string }>;
+}
+
+export interface StoppedDraft {
+  ids: string[];
+  // Already validated previews for restoring chips; resubmission still checks their identities.
+  conversationTurns?: ConversationTurn[];
+  attachments: Array<{
+    kind: "image" | "file" | "video";
+    name: string;
+    mediaType: string;
+    chunks: string[];
+  }>;
+}
+
+export interface AnsweredQuestion {
+  prompt: {
+    id: string;
+    questions: Array<{
+      id: string;
+      question: string;
+      kind: "text" | "confirm" | "choice" | "multi";
+    }>;
+  };
+  answers: Record<string, string>;
+  answeredBy?: "ken";
+}
+
+// A compaction changes the file, not the conversation, in every window.
+export interface SessionContinuation {
+  from: string;
+  to: string;
+}
 
 export type WorkspaceMode = "code" | "chat" | "motion";
 
 /** A session still working after its window switched away (GET /sessions/background). */
 export interface BackgroundSession {
+  /** When the current question or plan first blocked the run. */
+  requestAt?: number;
+  /** Last reported activity; absent before a working update. */
+  caption?: string;
   sessionId: string;
   sessionPath: string | null;
   cwd: string;
@@ -178,11 +256,48 @@ export interface McpImportSource {
 export type SubscriptionUsageProvider = "anthropic" | "moonshot";
 
 export interface SubscriptionUsageWindow {
+  durationMs?: number;
   kind: "current" | "weekly";
   label: string;
   usedPercent: number;
   /** Unix epoch milliseconds. */
   resetsAt?: number;
+}
+
+// Display only: a preview never enables the session's controls.
+export interface SessionPreviewReadout {
+  provider: string;
+  model: string;
+  /** Friendly name before the picker loads. Older sidecars supply only the id. */
+  modelName?: string;
+  thinkingLevel: string | null;
+  supportedThinkingLevels: readonly string[];
+  planMode: boolean;
+  // Only live previews know which Stop action to show. Older sidecars omit these.
+  running?: boolean;
+  kenRunning?: boolean;
+  reviewPending?: boolean;
+  contextTokens: number;
+  contextWindow: number;
+}
+
+// Optional on history previews: only a live Code session has progress to show.
+export interface SessionPreviewProgress {
+  runProgress: RunProgress;
+  planProgress: { total: number; completed: number[]; steps: string[] };
+}
+
+export interface WorkUpdate {
+  /** When the agent reported this update, in ms since the epoch. */
+  at: number;
+  /** The last confirmed result, if any. */
+  done?: string;
+  /** The activity in progress. */
+  now: string;
+  /** The next action, when known. */
+  next?: string;
+  /** Completed plan steps at reporting time, to retire stale descriptions. */
+  planDone?: number;
 }
 
 /**
@@ -194,10 +309,31 @@ export interface RunProgress {
   startedAt: number;
   /** Output tokens so far. */
   outputTokens: number;
+  /** Recent agent updates, absent on older sidecars and before the first update. */
+  updates?: WorkUpdate[];
   /** What it's doing now: a tool (with a bash command, for its wording), thinking, or writing. */
   step:
     | { kind: "tool"; name: string; command?: string }
     | { kind: "thinking" }
     | { kind: "writing" }
     | null;
+}
+
+/**
+ * A chat's prompt cache keeps missing for no reason GG Coder knows about: the
+ * `cache_warning` event, sent at most once per chat per model.
+ */
+export interface CacheWarning {
+  /** Provider id of the model whose cache is missing. */
+  provider: string;
+  /** Model id. */
+  model: string;
+  /** The model's display name, for the warning text. */
+  modelName: string;
+  /** Share of the last `turns` requests' prompt tokens read from cache, 0-100 (rounded). */
+  reusePercent: number;
+  /** How many requests in a row missed. */
+  turns: number;
+  /** Prompt size of the latest request, in tokens. */
+  promptTokens: number;
 }

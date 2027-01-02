@@ -9,12 +9,12 @@ import {
   type PlayMemorySnapshot,
 } from "./agent";
 import { memoryAge, memoryNeedsCheck } from "./play-memory";
-import { SolarIcon } from "./SolarIcon";
-import type { SolarIconName } from "./solar-icons";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-const KIND_ICON: Record<PlayMemoryKind, SolarIconName> = {
+const KIND_ICON: Record<PlayMemoryKind, IconName> = {
   rule: "shield",
   preference: "star",
   decision: "check",
@@ -52,7 +52,7 @@ function MemoryRow({
     <li className="pp-row">
       <div className="pp-main">
         <span className="pp-lead" title={`Saved or confirmed ${memory.confirmedAt.slice(0, 10)}`}>
-          <SolarIcon name={KIND_ICON[memory.kind]} />
+          <Icon name={KIND_ICON[memory.kind]} />
           <span className="pp-text pm-text">
             <b>{memory.text}</b>
             <span data-check={check || undefined}>{sub}</span>
@@ -68,7 +68,7 @@ function MemoryRow({
             disabled={busy}
             onClick={onDelete}
           >
-            <SolarIcon name="close" size={14} />
+            <Icon name="close" size={14} />
           </button>
         </span>
       </div>
@@ -116,7 +116,7 @@ function MemoryGroup({
   readonly list: readonly PlayMemory[];
   readonly max: number;
   readonly empty: string;
-  readonly emptyIcon: SolarIconName;
+  readonly emptyIcon: IconName;
   readonly now: Date;
   readonly deleting: string | null;
   readonly onDelete: (id: string) => void;
@@ -142,7 +142,7 @@ function MemoryGroup({
           <li className="pp-row">
             <div className="pp-main">
               <span className="pp-lead">
-                <SolarIcon name={emptyIcon} />
+                <Icon name={emptyIcon} />
                 <span className="pp-text">
                   <b>Nothing yet</b>
                   <span>{empty}</span>
@@ -178,7 +178,7 @@ function MemoryGroup({
             disabled={at === 0}
             onClick={() => setPage(at - 1)}
           >
-            <SolarIcon name="back" size={14} />
+            <Icon name="back" size={14} />
           </button>
           <button
             type="button"
@@ -189,7 +189,7 @@ function MemoryGroup({
             disabled={at >= pages - 1}
             onClick={() => setPage(at + 1)}
           >
-            <SolarIcon name="chevr" size={14} />
+            <Icon name="chevr" size={14} />
           </button>
         </div>
       )}

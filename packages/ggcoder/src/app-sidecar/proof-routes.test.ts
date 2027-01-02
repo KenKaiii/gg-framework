@@ -116,3 +116,60 @@ describe("proof routes", () => {
     expect(await checkedMediaFile(video, mediaRoots(cwd))).toBe(video);
   });
 });
+
+it("exports only checked patches and proof media, without active content or local paths", async () => {
+  const { reviewDocument } = await import("./share-review.js");
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), "gg-review-document-"));
+  try {
+    const root = await fs.realpath(base),
+      dir = path.join(root, ".gg", "proof", "proof-one");
+    await fs.mkdir(path.join(dir, "media"), { recursive: true });
+    const image = path.join(dir, "media", "a.png");
+    await fs.writeFile(image, Buffer.from("89504e470d0a1a0a", "hex"));
+    const evidence = [image, path.join(root, "outside.png")].map((file) => ({
+      kind: "image",
+      path: file,
+      mediaType: "image/png",
+    }));
+    await fs.writeFile(
+      path.join(dir, "proof.json"),
+      JSON.stringify({
+        id: "proof-one",
+        title: "<script>invalid</script>",
+        stage: "pass",
+        evidence,
+      }),
+    );
+    const review = {
+      files: [
+        {
+          path: "a.ts",
+          patch: "+<script>bad()</script>\n+secret = privateValue\n+/Users/person/home",
+        },
+        { path: "unchecked.ts", patch: "never export" },
+        { path: ".env", patch: "sensitive" },
+      ],
+      selection: { paths: [], fingerprint: "" },
+    };
+    const list = await reviewDocument(root, review, ["proof-one"]);
+    expect(list.choices.length).toBe(3);
+    expect(list.html).toBeUndefined();
+    const ids = [list.choices[0].id, list.choices[2].id];
+    const { html } = await reviewDocument(root, review, ["proof-one"], ids);
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain("data:image/png;base64,");
+    expect(html).toContain("default-src 'none'");
+    expect(html).not.toMatch(
+      /never export|unchecked|<script|https?:|privateValue|person|sensitive|<button|<a /i,
+    );
+    review.files[0].patch = "changed";
+    await expect(reviewDocument(root, review, ["proof-one"], ids)).rejects.toThrow();
+    await fs.writeFile(image, "<script>");
+    const updated = await reviewDocument(root, review, ["proof-one"]);
+    await expect(
+      reviewDocument(root, review, ["proof-one"], [updated.choices[2].id]),
+    ).rejects.toThrow();
+  } finally {
+    await fs.rm(base, { recursive: true, force: true });
+  }
+});

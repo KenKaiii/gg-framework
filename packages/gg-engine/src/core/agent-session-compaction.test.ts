@@ -249,6 +249,43 @@ describe("AgentSession worker auto-compaction", () => {
 });
 
 describe("AgentSession compaction persistence", () => {
+  it("records a reasoning change on the checkpoint that finishes opening during the change", async () => {
+    shouldCompactMock.mockReturnValue(false);
+    compactMock.mockResolvedValue(
+      compactionResult([
+        { role: "system", content: "worker system prompt" },
+        { role: "user", content: "[session compacted] Summary" },
+      ]),
+    );
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "worker system prompt",
+    });
+    try {
+      await session.initialize();
+      session.getMessages().push({ role: "user", content: "Do the task." });
+      const before = session.getState().sessionPath;
+      const pending = session.compact();
+      (session as unknown as { postTurnCompaction: Promise<void> }).postTurnCompaction = pending;
+      session.setThinkingLevel("high");
+      await Promise.all([pending, session.recordThinkingLevel()]);
+      const after = session.getState().sessionPath;
+      expect(after).not.toBe(before);
+      const rows = (await fs.readFile(after, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(rows).toContainEqual(
+        expect.objectContaining({ type: "thinking_level_change", level: "high" }),
+      );
+    } finally {
+      await session.dispose();
+    }
+  });
+
   it("persists the compaction summary as a new checkpoint in the session log", async () => {
     // "Model-visible means logged" — the compacted history that replaces the
     // conversation is exactly what the next model request will be derived
@@ -287,11 +324,16 @@ describe("AgentSession compaction persistence", () => {
     });
     await session.initialize();
     await session.prompt("Do the task.");
-    const preCompactPath = session.getState().sessionPath;
+    await session.renameSession("Task tracker");
+    const { sessionPath: preCompactPath, conversationId } = session.getState();
+    expect(conversationId).toBeTruthy();
 
     await session.compact();
     expect(compactMock).toHaveBeenCalledTimes(1);
     const postCompactPath = session.getState().sessionPath;
+    expect(session.getState().conversationId).toBe(conversationId);
+    await session.loadSession(postCompactPath);
+    expect(session.getState().sessionLabel).toBe("Task tracker");
     await session.dispose();
 
     // The compacted branch is a NEW session file...
@@ -879,6 +921,148 @@ describe("AgentSession mid-turn compaction", () => {
     expect(compactMock.mock.calls.at(-1)?.[0]).toContainEqual(pendingMessage);
   });
 
+  it("does not compact over a failed steering write and retries it once at run end", async () => {
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "system prompt",
+    });
+    shouldCompactMock.mockReturnValue(false);
+    agentLoopMock.mockImplementation(async function* (
+      messages: Message[],
+      opts: {
+        transformContext: (m: Message[], o: TransformContextOptions) => Promise<Message[]>;
+      },
+    ) {
+      messages.push({ role: "user", content: "retry this follow-up" });
+      shouldCompactMock.mockReturnValueOnce(true);
+      const write = vi.spyOn(fs, "appendFile").mockRejectedValueOnce(new Error("disk full"));
+      try {
+        expect(await opts.transformContext(messages, { pendingMessages: [] })).toBe(messages);
+        expect(write).toHaveBeenCalledOnce();
+        expect(compactMock).not.toHaveBeenCalled();
+      } finally {
+        write.mockRestore();
+      }
+      yield { type: "agent_done" };
+    });
+    await session.initialize();
+    try {
+      await session.prompt("start");
+      const saved = await fs.readFile(session.getState().sessionPath, "utf8");
+      expect(saved.match(/retry this follow-up/g)).toHaveLength(1);
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it("keeps queued steering omitted by a summary, both live and after reopening", async () => {
+    const { AgentSession } = await import("./agent-session.js");
+    const config = {
+      provider: "anthropic" as const,
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "system prompt",
+    };
+    const session = new AgentSession(config);
+    const text = "Use these notes: " + "long follow-up ".repeat(2000);
+    const summary: Message = { role: "user", content: "[Previous conversation summary] earlier" };
+    shouldCompactMock.mockReturnValue(false);
+    compactMock.mockImplementation(async (messages: Message[]) => {
+      const output = compactionResult([messages[0]!, summary]);
+      output.result.originalCount = messages.length;
+      return output;
+    });
+    agentLoopMock.mockImplementation(async function* (
+      messages: Message[],
+      opts: {
+        getSteeringMessages: () => Message[] | null;
+        transformContext: (m: Message[], o: TransformContextOptions) => Promise<Message[]>;
+      },
+    ) {
+      session.queueMessage(text);
+      const [steering] = opts.getSteeringMessages()!;
+      messages.push(steering!);
+      yield { type: "steering_message", content: steering!.content };
+      shouldCompactMock.mockReturnValueOnce(true);
+      const compacted = await opts.transformContext(messages, { pendingMessages: [] });
+      messages.splice(0, messages.length, ...compacted);
+      expect(messages).toEqual([expect.objectContaining({ role: "system" }), summary]);
+      const display = await session.getDisplayHistory();
+      expect(display.getMessages().filter((m) => String(m.content).includes(text))).toHaveLength(1);
+      yield { type: "agent_done" };
+    });
+    await session.initialize();
+    let sessionId: string;
+    try {
+      await session.prompt("start");
+      sessionId = session.getState().sessionPath;
+      expect(sessionId).toBeTruthy();
+    } finally {
+      await session.dispose();
+    }
+    const resumed = new AgentSession({ ...config, sessionId });
+    await resumed.initialize();
+    try {
+      const display = await resumed.getDisplayHistory();
+      expect(display.getMessages().filter((m) => String(m.content).includes(text))).toHaveLength(1);
+    } finally {
+      await resumed.dispose();
+    }
+  });
+
+  it("shows image follow-ups when switching back to a still-running compacted session", async () => {
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "system prompt",
+    });
+    const summary: Message = { role: "user", content: "[Previous conversation summary] earlier" };
+    const followUp: Message = {
+      role: "user",
+      provenance: { source: "human", kind: "steering", visibility: "transcript" },
+      content: [
+        { type: "text", text: "Use this reference" },
+        { type: "image", mediaType: "image/png", data: "aW1hZ2U=" },
+      ],
+    };
+    shouldCompactMock.mockReturnValue(false);
+    compactMock.mockImplementation(async (messages: Message[]) => {
+      const output = compactionResult([messages[0]!, summary]);
+      output.result.originalCount = messages.length;
+      return output;
+    });
+    agentLoopMock.mockImplementation(async function* (
+      messages: Message[],
+      options: {
+        transformContext: (m: Message[], o: TransformContextOptions) => Promise<Message[]>;
+      },
+    ) {
+      shouldCompactMock.mockReturnValueOnce(true);
+      const transformed = await options.transformContext(messages, { pendingMessages: [] });
+      messages.length = 0;
+      messages.push(...transformed, followUp);
+      yield { type: "steering_message", content: followUp.content };
+      const live = await session.getDisplayHistory();
+      expect(live.getMessages()).toEqual([
+        expect.objectContaining({ content: "start" }),
+        summary,
+        followUp,
+      ]);
+      yield { type: "agent_done" };
+    });
+    await session.initialize();
+    try {
+      await session.prompt("start");
+    } finally {
+      await session.dispose();
+    }
+  });
+
   it("keeps the run's post-compaction messages when the run then fails", async () => {
     shouldCompactMock.mockReturnValue(true);
     // A fresh array per call, like the real compactor.
@@ -1388,6 +1572,107 @@ describe("transient sessions never leak to the session store", () => {
     expect(await listSessionFiles()).toEqual([]);
   });
 
+  it("tells the model about TLDR mode again when a mid-run summary drops the note", async () => {
+    shouldCompactMock.mockReturnValue(false);
+    agentLoopMock.mockImplementation(async function* () {
+      yield { type: "agent_done" };
+    });
+    compactMock.mockImplementation(async (messages: Message[]) =>
+      compactionResult([messages[0]!, { role: "user", content: "[compacted]" }]),
+    );
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "system",
+      transient: true,
+    });
+    await session.initialize();
+    const poll = () =>
+      (
+        session as unknown as { getHookSteeringMessages: () => Message[] | null }
+      ).getHookSteeringMessages();
+    try {
+      session.setTldr(true);
+      await session.prompt("go");
+      expect(poll()).toBeNull();
+      await session.compact();
+      expect(JSON.stringify(session.getMessages())).not.toContain("TLDR");
+      expect(poll()?.[0]?.content).toContain("TLDR mode is on");
+      expect(JSON.stringify(poll() ?? [])).not.toContain("TLDR");
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it("still says an unattended run ended when a summary keeps its away note", async () => {
+    shouldCompactMock.mockReturnValue(false);
+    agentLoopMock.mockImplementation(async function* () {
+      yield { type: "agent_done" };
+    });
+    compactMock.mockImplementation(async (messages: Message[]) => compactionResult([...messages]));
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "system",
+      transient: true,
+    });
+    await session.initialize();
+    try {
+      session.setUserAway("fix_all");
+      await session.prompt("go");
+      await session.compact();
+      session.setUserAway(null);
+      await session.prompt("back");
+      expect(session.getMessages().at(-2)?.content).toContain("unattended run has ended");
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  // Connecting an MCP server in the background rebuilds the prompt after the chat is loaded.
+  it.each([{ rebuilt: false }, { rebuilt: true }])(
+    "says TLDR mode is off when a reopened chat still carries the rules (prompt rebuilt: $rebuilt)",
+    async ({ rebuilt }) => {
+      shouldCompactMock.mockReturnValue(false);
+      agentLoopMock.mockImplementation(async function* (messages: Message[]) {
+        messages.push({ role: "assistant", content: "ok" });
+        yield { type: "agent_done" };
+      });
+      const { AgentSession } = await import("./agent-session.js");
+      const base = {
+        provider: "anthropic" as const,
+        model: "claude-test",
+        cwd: tmpProject,
+        projectCustomization: false,
+        loadExtensions: false,
+      };
+      const first = new AgentSession(base);
+      await first.initialize();
+      first.setTldr(true);
+      await first.prompt("go");
+      const { sessionPath } = first.getState();
+      await first.dispose();
+
+      const reopened = new AgentSession({ ...base, sessionId: sessionPath });
+      await reopened.initialize();
+      try {
+        if (rebuilt)
+          await (
+            reopened as unknown as { rebuildSystemPromptInPlace: () => Promise<void> }
+          ).rebuildSystemPromptInPlace();
+        await reopened.prompt("again");
+        const contents = reopened.getMessages().map((m) => m.content);
+        expect(contents[contents.indexOf("again") - 1]).toContain("TLDR mode is off");
+      } finally {
+        await reopened.dispose();
+      }
+    },
+  );
+
   it("newSession() on a transient session creates no file and detaches the DAG leaf", async () => {
     shouldCompactMock.mockReturnValue(false);
     agentLoopMock.mockImplementation(async function* (messages: Message[]) {
@@ -1431,6 +1716,26 @@ describe("AgentSession compaction events", () => {
     session.eventBus.on("compaction_end", (event) => events.push(event));
 
     await session.compact({ accessToken: "token" });
+
+    expect(events).toEqual([{ compacted: false, originalCount: 1, newCount: 1 }]);
+    await session.dispose();
+  });
+
+  it.each([true, false])("ends a failed compaction (transient: %s)", async (transient) => {
+    const { AgentSession } = await import("./agent-session.js");
+    const session = new AgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "system prompt",
+      transient,
+    });
+    await session.initialize();
+    compactMock.mockRejectedValue(new Error("summary unavailable"));
+    const events: unknown[] = [];
+    session.eventBus.on("compaction_end", (event) => events.push(event));
+
+    await expect(session.compact({ accessToken: "token" })).rejects.toThrow("summary unavailable");
 
     expect(events).toEqual([{ compacted: false, originalCount: 1, newCount: 1 }]);
     await session.dispose();
@@ -1796,6 +2101,28 @@ describe("load-time auto-compaction deferral (deferLoadCompaction)", () => {
       ]),
     );
     await Promise.all([creator.dispose(), follower.dispose()]);
+  });
+
+  it("does not spend a ChatGPT summary on resume until the first prompt", async () => {
+    const sessionPath = await persistSession();
+    shouldCompactMock.mockReturnValue(true);
+    compactMock.mockResolvedValue(compactedResult);
+    const { AgentSession } = await import("./agent-session.js");
+    const resumed = new AgentSession({
+      provider: "openai",
+      model: "gpt-6.2-sol",
+      cwd: tmpProject,
+      systemPrompt: "system prompt",
+      sessionId: sessionPath,
+    });
+    try {
+      await resumed.initialize();
+      expect(compactMock).not.toHaveBeenCalled();
+      await resumed.prompt("continue");
+      expect(compactMock).toHaveBeenCalledTimes(1);
+    } finally {
+      await resumed.dispose();
+    }
   });
 
   it("still compacts inline during initialize() without the flag (CLI resume)", async () => {

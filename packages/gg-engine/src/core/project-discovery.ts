@@ -3,8 +3,12 @@ import { createReadStream, realpathSync } from "node:fs";
 import readline from "node:readline";
 import os from "node:os";
 import path from "node:path";
+import type { Message, MessageProvenance } from "@kenkaiiii/gg-ai";
+import { estimateMessageTokens } from "./compaction/token-estimator.js";
+import { SessionModelReader, savedReadout } from "./session-model.js";
 import { getAppPaths } from "../config.js";
 import { encodeCwd, stripExtendedLengthPrefix } from "./encode-cwd.js";
+import { CHECKOUT_RECORD_KIND, parseCheckoutRecord } from "./checkout-record.js";
 import { getUserSessionPrompt } from "./session-preview.js";
 import { isSessionPath, openSessionReadStream, resolveSessionPath } from "./session-storage.js";
 import { parseForeignTranscript } from "./foreign-session-import.js";
@@ -837,14 +841,24 @@ export async function listRecentSessions(
   return kept
     .sort((x, y) => y.lastActiveMs - x.lastActiveMs)
     .slice(0, limit)
-    .map(({ conversationId: _conversationId, ...session }) => ({
-      ...session,
-      lastActiveDisplay: formatRelativeTime(session.lastActiveMs),
-    }));
+    .map(({ recorded, activeContextTokens, ...session }) => {
+      // Re-resolve the catalog on each listing, not when the index was written.
+      const reader = new SessionModelReader();
+      if (recorded) reader.add({ type: "session", ...recorded });
+      const prefs = reader.result();
+      return {
+        ...session,
+        ...(prefs ? { readout: savedReadout(prefs, activeContextTokens) } : {}),
+        lastActiveDisplay: formatRelativeTime(session.lastActiveMs),
+      };
+    });
 }
 
 /** A parsed session as the index keeps it: its time is shown relative to now, so not stored. */
-type RecentSummary = Omit<ParsedRecentSession, "lastActiveDisplay">;
+type RecentSummary = Omit<ParsedRecentSession, "lastActiveDisplay" | "readout"> & {
+  recorded: { provider: string; model: string; thinkingLevel: string | null } | null;
+  activeContextTokens: number;
+};
 
 const recentIndexes = new Map<string, SessionSummaryIndex<RecentSummary>>();
 function recentIndex(dir: string): SessionSummaryIndex<RecentSummary> {
@@ -854,6 +868,8 @@ function recentIndex(dir: string): SessionSummaryIndex<RecentSummary> {
     index = new SessionSummaryIndex<RecentSummary>(key, {
       file: SESSION_RECENT_INDEX_FILE,
       validate: isRecentSummary,
+      // Rebuild cached rows once to include branch and issue metadata.
+      version: 4,
     });
     recentIndexes.set(key, index);
   }
@@ -877,8 +893,25 @@ function isRecentSummary(value: unknown, directory: string): value is RecentSumm
     typeof v.path === "string" &&
     path.dirname(path.resolve(v.path)) === directory &&
     typeof v.preview === "string" &&
+    (v.sessionLabel === undefined || v.sessionLabel === v.preview) &&
     typeof v.lastActiveMs === "number" &&
+    // Required, so entries cached before it existed are parsed again once.
+    typeof v.createdMs === "number" &&
+    Number.isFinite(v.activeContextTokens) &&
+    (v.recorded === null ||
+      (typeof v.recorded === "object" &&
+        "provider" in v.recorded &&
+        typeof v.recorded.provider === "string" &&
+        "model" in v.recorded &&
+        typeof v.recorded.model === "string" &&
+        "thinkingLevel" in v.recorded &&
+        (v.recorded.thinkingLevel === null || typeof v.recorded.thinkingLevel === "string"))) &&
     typeof v.messageCount === "number" &&
+    (v.recordedBranch === undefined || typeof v.recordedBranch === "string") &&
+    (v.references === undefined ||
+      (Array.isArray(v.references) &&
+        v.references.length <= 64 &&
+        v.references.every(Number.isSafeInteger))) &&
     (v.lastRun === undefined || LAST_RUNS.has(v.lastRun))
   );
 }
@@ -1123,6 +1156,8 @@ interface ParsedRecentSession extends RecentSession {
   conversationId: string;
   /** The last message's time (else the header's), for ordering. */
   lastActiveMs: number;
+  /** The header's time: when this file (the conversation's tip) was started. */
+  createdMs: number;
 }
 
 /** Single-pass parse of one session file: identity + count + activity + preview. */
@@ -1134,14 +1169,32 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
     let conversationId = "";
     let messageCount = 0;
     let lastActivity = "";
+    let created = "";
     let headerPreview = "";
     let preview = "";
+    let previewAt = 0;
+    let command: { at: number; text: string } | undefined;
     let label = "";
     let valid = false;
     // The run journal (session-manager's run_started / run_finished): how the
     // last run ended, for the sidebar's mark.
+    let recordedBranch: string | undefined;
+    const references = new Set<number>();
+    const noteReference = (number: unknown) => {
+      if (
+        typeof number === "number" &&
+        Number.isSafeInteger(number) &&
+        number > 0 &&
+        references.size < 64
+      )
+        references.add(number);
+    };
     let lastRun: RecentSession["lastRun"];
     let openRun: number | null = null;
+    const model = new SessionModelReader();
+    let activeContextTokens = 0;
+    let leaf: string | undefined;
+    const branch = new Map<string, { parent?: string | null; tokens: number }>();
 
     try {
       for await (const line of rl) {
@@ -1150,26 +1203,61 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
           const entry = JSON.parse(line) as {
             type?: string;
             id?: string;
+            parentId?: string | null;
+            leafId?: string | null;
             conversationId?: string;
             preview?: unknown;
             timestamp?: string;
             label?: unknown;
-            message?: { role?: string; content?: unknown };
+            message?: { role?: string; content?: unknown; provenance?: MessageProvenance };
             kind?: string;
-            data?: { version?: number; generation?: number; outcome?: unknown };
+            data?: {
+              version?: number;
+              generation?: number;
+              outcome?: unknown;
+              kind?: string;
+              afterMessageCount?: number;
+              data?: { command?: unknown; number?: unknown };
+            };
           };
+          if (!valid || entry.type !== "session") model.add(entry);
           if (!valid) {
             if (entry.type !== "session") return null;
             valid = true;
+            if (typeof entry.leafId === "string" && entry.leafId) leaf = entry.leafId;
             id = entry.id ?? "";
             conversationId = entry.conversationId ?? id;
             if (typeof entry.preview === "string") {
               headerPreview = entry.preview.replace(/\s+/g, " ").trim().slice(0, 80);
             }
-            if (entry.timestamp) lastActivity = entry.timestamp;
+            if (entry.timestamp) {
+              lastActivity = entry.timestamp;
+              created = entry.timestamp;
+            }
             continue;
           }
+          const tokens =
+            entry.type === "message" && entry.message && entry.message.role !== "system"
+              ? estimateMessageTokens(entry.message as Message)
+              : 0;
+          if (!leaf) activeContextTokens += tokens;
+          else if (entry.id) branch.set(entry.id, { parent: entry.parentId, tokens });
+          if (entry.type === "custom" && entry.kind === CHECKOUT_RECORD_KIND) {
+            recordedBranch = parseCheckoutRecord(entry.data)?.branch ?? recordedBranch;
+          }
           if (entry.type === "custom" && entry.data?.version === 1) {
+            if (entry.kind === "app_transcript_marker" && entry.data.kind === "pr_card")
+              noteReference(entry.data.data?.number);
+            // A command hint can be appended before or after the user message it names.
+            if (
+              entry.kind === "app_transcript_marker" &&
+              entry.data.kind === "user_hint" &&
+              typeof entry.data.afterMessageCount === "number" &&
+              typeof entry.data.data?.command === "string" &&
+              (!previewAt || entry.data.afterMessageCount === previewAt)
+            ) {
+              command = { at: entry.data.afterMessageCount, text: entry.data.data.command.trim() };
+            }
             const generation = entry.data.generation;
             if (entry.kind === "run_started" && typeof generation === "number") {
               openRun = generation;
@@ -1187,13 +1275,22 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
             typeof entry.label === "string" &&
             entry.label.trim()
           ) {
-            label = entry.label.replace(/\s+/g, " ").trim().slice(0, 80);
+            label = Array.from(entry.label.replace(/\s+/g, " ").trim()).slice(0, 80).join("");
           } else if (entry.type === "message") {
             messageCount += 1;
             if (entry.timestamp) lastActivity = entry.timestamp;
-            if (!preview && entry.message?.role === "user") {
-              const text = getUserSessionPrompt(entry.message.content);
-              if (text) preview = text.replace(/\s+/g, " ").trim().slice(0, 80);
+            if (entry.message?.role === "user" && (!preview || references.size < 64)) {
+              const text = getUserSessionPrompt(entry.message.content, entry.message.provenance);
+              for (const m of (text ?? "")
+                .slice(0, 8192)
+                .matchAll(
+                  /(?:#|github\.com\/[^/\s]+\/[^/\s]+\/(?:issues|pull)\/)([1-9]\d{0,9})\b/gi,
+                ))
+                noteReference(Number(m[1]));
+              if (text && !preview) {
+                previewAt = messageCount;
+                preview = text.replace(/\s+/g, " ").trim().slice(0, 80);
+              }
             }
           }
         } catch {
@@ -1205,14 +1302,38 @@ async function readSessionSummary(file: string): Promise<RecentSummary | null> {
       rl.close();
       close();
     }
+    // Follow only the active branch, retaining counts rather than whole messages.
+    while (leaf) {
+      const node = branch.get(leaf);
+      if (!node) break;
+      branch.delete(leaf);
+      activeContextTokens += node.tokens;
+      leaf = node.parent ?? undefined;
+    }
+    if (command?.at === previewAt && command.text) {
+      preview = command.text.replace(/\s+/g, " ").slice(0, 80);
+    }
+    const prefs = model.result();
     return valid
       ? {
           id,
+          recorded: prefs
+            ? {
+                provider: prefs.provider,
+                model: prefs.model,
+                thinkingLevel: prefs.thinkingLevel ?? null,
+              }
+            : null,
+          activeContextTokens,
           conversationId: conversationId || id,
           path: resolvedPath,
           preview: label || headerPreview || preview,
+          ...(label ? { sessionLabel: label } : {}),
           lastActiveMs: Date.parse(lastActivity) || 0,
+          createdMs: Date.parse(created) || 0,
           messageCount,
+          ...(recordedBranch ? { recordedBranch } : {}),
+          ...(references.size ? { references: [...references] } : {}),
           ...(lastRun ? { lastRun } : {}),
         }
       : null;

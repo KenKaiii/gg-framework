@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { createPortal } from "react-dom";
 import { FloatingSurface } from "./FloatingSurface";
 import { useAnchoredPopover, useScrollEdges } from "./popover";
@@ -142,7 +142,7 @@ export function RunningSchedulesButton({ schedules, onStop }: Props): React.Reac
                         aria-label={`Stop schedule: ${shortPrompt(s.prompt)}`}
                         onClick={() => onStop(s.id)}
                       >
-                        <SolarIcon name="stop" />
+                        <Icon name="stop" />
                         Stop
                       </button>
                     </li>

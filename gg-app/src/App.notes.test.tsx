@@ -71,15 +71,15 @@ describe("session navigation notes", () => {
       localStorage.setItem("gg-notes:/workspaces/other", "Unrelated notes");
 
       const view = render(<App />);
-      // Notes lives in the deck's ⋯ keypad and opens inside the window, over
-      // the conversation, rather than as a pop-up dialog.
       const openNotes = async (): Promise<void> => {
         fireEvent.click(await screen.findByRole("button", { name: "More" }));
         // Chats and videos are listed in the sidebar, so there's no back key.
         expect(screen.queryByRole("button", { name: "All sessions" })).toBeNull();
         fireEvent.click(screen.getByRole("button", { name: "Notes" }));
-        expect(screen.getByRole("region", { name: "Notes" })).toBeTruthy();
-        expect(screen.queryByRole("dialog")).toBeNull();
+        const panel = screen.getByRole("dialog", { name: "Notes" });
+        expect(panel.matches(".floating-surface > .pop-panel")).toBe(true);
+        expect(panel.closest(".deck")).toBeNull();
+        expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Your notes" }));
       };
       await openNotes();
       await waitFor(() => {
@@ -94,7 +94,7 @@ describe("session navigation notes", () => {
       expect(localStorage.getItem("gg-notes:/workspaces/other")).toBe("Unrelated notes");
 
       fireEvent.click(screen.getByRole("button", { name: "Close Notes" }));
-      expect(screen.queryByRole("region", { name: "Notes" })).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "Notes" })).toBeNull();
       await openNotes();
       expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Your notes" }).value).toBe(
         edited,

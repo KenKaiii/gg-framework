@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
-import { proofMediaUrl, type VisualMedia } from "./agent";
-import { SolarIcon } from "./SolarIcon";
+import { useState } from "react";
+import type { VisualMedia } from "./agent";
+import { useProofMedia } from "./useProofMedia";
+import { Icon } from "./Icon";
 import { clipLength } from "./proof-items";
 
 const basename = (p: string): string => p.split(/[/\\]/).pop() ?? p;
@@ -17,33 +18,13 @@ export function VideoCard({
   video: VisualMedia;
   onLoad?: () => void;
 }): React.ReactElement {
-  const [poster, setPoster] = useState<string | null>(null);
-  const [src, setSrc] = useState<string | null>(null);
-  const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const poster = useProofMedia(video.poster, "image/jpeg");
+  const src = useProofMedia(attempt ? video.path : undefined, video.mediaType, attempt);
+  const loading = attempt > 0 && src === undefined;
   const name = basename(video.path);
   const length = clipLength(video.durationMs);
-
-  useEffect(() => {
-    if (!video.poster) return;
-    let alive = true;
-    proofMediaUrl(video.poster, "image/jpeg").then(
-      (url) => alive && setPoster(url),
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  }, [video.poster]);
-
-  const play = async (): Promise<void> => {
-    setState("loading");
-    try {
-      setSrc(await proofMediaUrl(video.path, video.mediaType));
-      setState("idle");
-    } catch {
-      setState("failed");
-    }
-  };
 
   const shape =
     video.width && video.height
@@ -60,6 +41,10 @@ export function VideoCard({
           autoPlay
           playsInline
           onLoadedMetadata={onLoad}
+          onError={() => {
+            setAttempt(0);
+            setFailed(true);
+          }}
           aria-label={name}
         />
       ) : (
@@ -68,9 +53,12 @@ export function VideoCard({
           className="img-open video-open"
           aria-label={`Play ${name}${length ? `, ${length}` : ""}`}
           title={video.path}
-          aria-busy={state === "loading"}
-          disabled={state === "loading"}
-          onClick={() => void play()}
+          aria-busy={loading}
+          disabled={loading}
+          onClick={() => {
+            setFailed(false);
+            setAttempt((n) => n + 1);
+          }}
         >
           {poster ? (
             <img className="video-poster" src={poster} alt="" onLoad={onLoad} />
@@ -78,12 +66,12 @@ export function VideoCard({
             <span className="video-poster video-poster-blank" aria-hidden="true" />
           )}
           <span className="video-play" aria-hidden="true">
-            <SolarIcon name={state === "loading" ? "reload" : "play"} />
+            <Icon name={loading ? "reload" : "play"} />
           </span>
           {length && <span className="video-length">{length}</span>}
         </button>
       )}
-      {state === "failed" && (
+      {(failed || src === null) && (
         <figcaption className="video-error" role="status">
           Couldn't load this recording.
         </figcaption>

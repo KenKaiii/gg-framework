@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { FileIcon } from "./FileIcon";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import type { PendingAttachment } from "./attachments";
 import { pinSize, usePresenceList } from "./usePresenceList";
 
@@ -17,11 +17,13 @@ const keyOf = (a: PendingAttachment): string => String(a.id);
  */
 export function AttachmentBar({
   attachments,
+  restoring,
   onRemove,
   onOpenImage,
   sendCount = 0,
 }: {
   attachments: PendingAttachment[];
+  restoring?: boolean;
   onRemove: (id: number) => void;
   /** Open an image chip's preview (a data URL) in the default image viewer. */
   onOpenImage: (previewUrl: string, from: HTMLElement) => void;
@@ -34,7 +36,14 @@ export function AttachmentBar({
   const barRef = useRef<HTMLDivElement>(null);
   // Measure on mount (enter grows to this height) and again when the bar starts
   // leaving (exit folds from it).
-  useLayoutEffect(() => pinSize(barRef.current), [barLeaving, empty]);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    pinSize(bar);
+    // Restoring a draft isn't adding a file: don't grow it over the new chat.
+    if (restoring && bar) {
+      for (const animation of bar.getAnimations?.({ subtree: true }) ?? []) animation.finish();
+    }
+  }, [barLeaving, empty, restoring]);
 
   if (empty) return null;
   return (
@@ -70,7 +79,7 @@ export function AttachmentBar({
             aria-label={`Remove ${a.name}`}
             onClick={() => onRemove(a.id)}
           >
-            <SolarIcon name="close" size={14} />
+            <Icon name="close" size={14} />
           </button>
         </div>
       ))}
@@ -94,10 +103,12 @@ const pickedKey = (): string => "picked";
  * look and their grow-in and fold-out.
  */
 export function PickedElementBar({
+  icon = "cursor",
   picked,
   onRemove,
   sendCount = 0,
 }: {
+  icon?: "cursor" | "chat-dots";
   picked: PickedChip | null;
   onRemove: () => void;
   sendCount?: number;
@@ -126,7 +137,7 @@ export function PickedElementBar({
           inert={leaving}
         >
           <span className="attach-icon">
-            <SolarIcon name="cursor" size={16} />
+            <Icon name={icon} size={16} />
           </span>
           <span className="attach-name">{p.label}</span>
           <button
@@ -135,7 +146,7 @@ export function PickedElementBar({
             aria-label={`Remove ${p.label}`}
             onClick={onRemove}
           >
-            <SolarIcon name="close" size={14} />
+            <Icon name="close" size={14} />
           </button>
         </div>
       ))}

@@ -1,4 +1,4 @@
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 import type { ProjectTask } from "./agent";
 import { FormActions, Pill, SetNote, SetRow, Val } from "./settings-ui";
@@ -20,13 +20,10 @@ interface Props {
   onClose: () => void;
 }
 
-const STATUS: Record<
-  ProjectTask["status"],
-  { label: string; glyph?: string; tone?: "ok" | "ask" | "bad" }
-> = {
+const STATUS: Record<ProjectTask["status"], { label: string; tone?: "ok" | "run" }> = {
   pending: { label: "Pending" },
-  "in-progress": { label: "Running", glyph: "?", tone: "ask" },
-  done: { label: "Done", glyph: "✓", tone: "ok" },
+  "in-progress": { label: "Running", tone: "run" },
+  done: { label: "Done", tone: "ok" },
 };
 
 export function TasksModal({
@@ -52,11 +49,7 @@ export function TasksModal({
               <SetRow
                 key={task.id}
                 name={<span title={task.prompt}>{task.title}</span>}
-                desc={
-                  <Val glyph={status.glyph} tone={status.tone}>
-                    {status.label}
-                  </Val>
-                }
+                desc={<Val tone={status.tone}>{status.label}</Val>}
                 on={task.status === "in-progress"}
               >
                 {task.status !== "done" && (
@@ -74,7 +67,7 @@ export function TasksModal({
                   title="Delete task"
                   onClick={() => onDelete(task.id)}
                 >
-                  <SolarIcon name="close" />
+                  <Icon name="close" />
                 </Pill>
               </SetRow>
             );

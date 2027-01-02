@@ -4,10 +4,17 @@ import type { AgentSession } from "@kenkaiiii/gg-engine/internal/core/agent-sess
 import type { ChatAgentId } from "../chat-agents/index.js";
 import type { ChildProcess } from "node:child_process";
 import type { RunOutcome } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
-import type { HfPullState, WorkspaceMode } from "@kenkaiiii/gg-protocol";
+import type {
+  HfPullState,
+  SessionPreviewProgress,
+  SessionPreviewReadout,
+  WorkspaceMode,
+} from "@kenkaiiii/gg-protocol";
 import type { FixAllRunner } from "./fix-all-runner.js";
+import type { LiveShellRun } from "./shell-runs.js";
+import type { UnsavedResults } from "./history-routes.js";
 import type { AskUserBridge } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
-import type { PlayHint } from "./play-mail.js";
+import type { PlayCoderControl, PlayHint } from "./play-mail.js";
 
 export interface SseClient {
   id: number;
@@ -21,7 +28,13 @@ export function parseWorkspaceMode(value: unknown): WorkspaceMode {
   return value === "chat" || value === "motion" ? value : "code";
 }
 
-export interface SessionContext {
+export function hasPendingInput(
+  session: Pick<AgentSession, "getQueuedCount" | "getPendingUserShellRunIds">,
+): boolean {
+  return session.getQueuedCount() > 0 || session.getPendingUserShellRunIds().length > 0;
+}
+
+export interface SessionContext extends PlayCoderControl {
   id: string;
   mode: WorkspaceMode;
   chatAgent: ChatAgentId;
@@ -44,15 +57,23 @@ export interface SessionContext {
   stopBackgroundProcesses: () => void;
   /** Working right now: a run in progress, or a worker still on a task. */
   isBusy: () => boolean;
+  previewProgress: () => SessionPreviewProgress | undefined;
+  /** The user's own `!` commands still running here. */
+  liveShells: () => LiveShellRun[];
+  /** Tool results the transcript doesn't have yet: the rest of their step still runs. */
+  unsavedResults: UnsavedResults;
+  previewReadout: () => SessionPreviewReadout;
   /** How the latest run ended; null before any run, or while one is in progress. */
   lastRunOutcome: () => RunOutcome | null;
   /**
    * Holds state only in memory that closing it would lose: a plan awaiting
    * review, plan mode, an accepted plan in progress, Ken replying, an open
-   * question, or `!` output waiting for the next message.
+   * question, a paused queue, or `!` output waiting for the next message.
    */
   holdsState: () => boolean;
   /** Waiting on the user: a plan to review or an open question. */
+  caption?: () => string | undefined;
+  requestAt?: () => number | undefined;
   awaitsUser: () => boolean;
   /** A plan waits for review and no question is open. */
   planReady: () => boolean;
@@ -65,16 +86,14 @@ export interface SessionContext {
   ggWorktreeOf?: () => string | null;
   /** Its Fix all runner (code windows on a project), or null. */
   fixAll?: () => FixAllRunner | null;
-  /** The Play channel this session belongs to (its captain, or a coder), or null. */
-  playChannelId?: string | null;
-  /** A Play coder's project, or null (the captain, or not Play). */
-  playProject?: string | null;
   /** Its open ask_user questions (Play's requests tray answers them). */
   asks?: AskUserBridge;
   /** Play sessions: run one delivered message, its bubble marked with the sender. */
   playPrompt?: (text: string, hint: PlayHint) => Promise<void>;
   /** Play sessions: the final assistant text of the latest run. */
   lastAnswer?: () => string;
+  /** Apply app-wide TLDR mode; a no-op outside Code sessions (Goals, Play, Chat, Motion). */
+  applyTldr: (on: boolean) => void;
 }
 
 /** The sidecar's running `ollama pull`: the wire state plus its process. */

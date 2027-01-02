@@ -249,9 +249,7 @@ describe("tool tiering in the system prompt", () => {
     // block must stay a rounding error next to a schema per tool. Raised from
     // 1,200 for the `debug` line (~65 chars, against a ~2.5k-char schema it
     // keeps out of every request), then to 1,500 for the `web_search` line
-    // (~120 chars, against a ~1.2k-char schema). Then to 1,700 for the
-    // `steroids` and `subagent` lines (~170 chars, against ~5.4k chars of
-    // schemas moved out of every request).
+    // (~120 chars, against a ~1.2k-char schema), then 1,700 for later deferrals.
     const indexBlockStart = prompt.indexOf("Available on demand");
     const indexBlock = prompt.slice(indexBlockStart, prompt.indexOf("\n\n", indexBlockStart));
     expect(indexBlock.length).toBeLessThan(1_700);
@@ -263,18 +261,14 @@ describe("tool tiering in the system prompt", () => {
     // guardrail additions (git safety, anti-fake-green, reproduce-first,
     // circuit-breaker, question-vs-fix, no-variants, test guidance). Raised
     // again for the alignment guardrails (facts-vs-decisions, batched
-    // questions) — see the size-budget test in system-prompt.test.ts. Raised
-    // once more when `steroids` joined the core tier (its hint + the Research
-    // staple sentence), and again when steroids became the proactive source
-    // of truth (corpus-gap and not-installed fallbacks); the index block cap
-    // is still the tiering guard.
+    // questions) — see the size-budget test in system-prompt.test.ts.
     expect(prompt.length).toBeLessThan(13_100);
   });
 });
 
 describe("parallel tool-call steering", () => {
   it("tells a bash-equipped agent that non-shell calls in one reply run in parallel", () => {
-    const steering = buildToolSteering(["bash", "read", "grep", "steroids"]);
+    const steering = buildToolSteering(["bash", "read", "grep"]);
     expect(steering).toContain(
       "Calls in one reply run in parallel, except shell commands and edits",
     );
@@ -289,11 +283,15 @@ describe("parallel tool-call steering", () => {
 });
 
 describe("visual proof steering", () => {
-  it("tells an agent with browser and proof to look before saying done", () => {
-    const steering = buildToolSteering(["bash", "browser", "proof"]);
-    expect(steering).toContain("look at it before saying done (`browser` screenshot");
-    expect(steering).toContain("end with `proof`");
-    expect(steering).not.toContain("`device`");
+  it.each([false, true])("checks UI without requiring video (device: %s)", (device) => {
+    const steering = buildToolSteering(["browser", "proof", ...(device ? ["device"] : [])]);
+    expect(steering).toContain("Check visible changes");
+    expect(steering).toContain("`browser`");
+    expect(steering).toContain("before saying done");
+    expect(steering).toContain("Use `proof` or record video only on explicit request");
+    expect(steering).toContain("environment note says the message came from the user's phone");
+    expect(steering).not.toMatch(/record a flow|user is away|before a PR/i);
+    if (!device) expect(steering).not.toContain("`device`");
   });
 
   it("names device when the app gives it, and stays silent without proof", () => {
@@ -375,13 +373,12 @@ describe("plan mode steering", () => {
 });
 
 describe("plan mode research tools", () => {
-  it("names steroids and web research only when the session can reach them", async () => {
+  it("names web research only when the session can reach it", async () => {
     const { renderPlanModeSection } = await import("./system-prompt.js");
-    const full = renderPlanModeSection(["read", "bash", "steroids", "web_search"]);
-    expect(full).toContain("`steroids` for how real projects solve it");
+    const full = renderPlanModeSection(["read", "bash", "web_search"]);
     expect(full).toContain("the web for current docs");
     const bare = renderPlanModeSection(["read", "bash"]);
     expect(bare).toContain("Use read/search tools and read-only bash;");
-    expect(bare).not.toContain("steroids");
+    expect(bare).not.toContain("the web for current docs");
   });
 });

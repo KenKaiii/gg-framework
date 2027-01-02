@@ -7,7 +7,14 @@ import {
   isLive,
   nextFinishing,
   nextHeld,
+  nextHomes,
+  nextLeft,
+  oneList,
   placementOf,
+  sectionGroups,
+  sortRows,
+  steadyOf,
+  withoutMoved,
 } from "./sidebar-now";
 import type { SidebarProject, SidebarSession } from "./useWindowSessions";
 import { tileStatus } from "./session-status";
@@ -235,7 +242,7 @@ describe("inProjectOrder", () => {
     const rows = ["a", "b", "c", "d", "e", "f"].map((k) => row(k, { here: k === "e" }));
     const p = project("app", rows);
     const [slice] = arrangeSidebar({ projects: [p], unread: new Set(), nowMs: NOW }).active;
-    expect(slice!.recent.map((s) => s.key)).toEqual(["a", "b", "e"]);
+    expect(slice!.recent.map((s) => s.key)).toEqual(["a", "b", "c", "e"]);
     const shown = inProjectOrder(p, [...slice!.recent, ...slice!.older]);
     expect(shown.map((s) => s.key)).toEqual(["a", "b", "c", "d", "e", "f"]);
   });
@@ -309,5 +316,239 @@ describe("Now's two hours", () => {
       nowMs: NOW,
     });
     expect(keys(out.now)).toEqual(["here"]);
+  });
+});
+
+describe("clicking through sessions", () => {
+  const open = { here: true, windowLabel: "main" };
+  const lists = (out: ReturnType<typeof arrangeSidebar>) => ({
+    now: keys(out.now),
+    projects: out.active.map((s) => s.recent.map((r) => r.key)),
+  });
+
+  // Regression: an unread session from hours ago left Recents as you clicked the next one.
+  it("keeps a session read in Now where it was once you open another", () => {
+    const sessions = ["a", "b", "c"].map((k, i) => row(k, { activeMs: NOW - (3 + i) * HOUR }));
+    let unread = new Set(sessions.map((s) => s.path!));
+    let held: ReturnType<typeof nextHeld> = new Map();
+    let left: ReturnType<typeof nextLeft> = new Map();
+    const click = (key: string | null, nowMs: number) => {
+      const rows = sessions.map((s) => (s.key === key ? { ...s, ...open } : s));
+      const arrange = () => {
+        const next = nextHeld(held, rows, (s) =>
+          placementOf(s, unread, new Set(), new Map(), nowMs, left),
+        );
+        left = nextLeft(left, held, next, nowMs);
+        held = next;
+        return arrangeSidebar({ projects: [project("p", rows)], unread, held, left, nowMs });
+      };
+      arrange();
+      // Opened: its unread mark clears just after.
+      unread = new Set([...unread].filter((p) => p !== `/s/${key}.jsonl`));
+      return arrange();
+    };
+    expect(keys(click("a", NOW).now)).toEqual(["a", "b", "c"]);
+    expect(keys(click("b", NOW + 1).now)).toEqual(["a", "b", "c"]);
+    expect(keys(click("c", NOW + 2).now)).toEqual(["a", "b", "c"]);
+    expect(keys(click("a", NOW + 3).now)).toEqual(["a", "b", "c"]);
+    const out = click("a", NOW + 4);
+    // b was left first: it goes home two hours after that, and the list knows when.
+    expect(out.expiresMs).toBe(NOW + 2 + NOW_KEEP_MS);
+    expect(keys(click("a", NOW + 3 + NOW_KEEP_MS).now)).toEqual(["a"]);
+  });
+
+  it("keeps a pinned or sectioned session in Now as you leave it, for two hours", () => {
+    const rows = [row("pin", { pinned: true }), row("sec", { section: "s" })];
+    const left = nextLeft(
+      new Map(),
+      new Map([
+        ["pin", "now"],
+        ["sec", "now"],
+      ]),
+      new Map(),
+      NOW,
+    );
+    const at = (nowMs: number) =>
+      arrangeSidebar({ projects: [project("p", rows)], unread: new Set(), left, nowMs });
+    expect(keys(at(NOW).now)).toEqual(["pin", "sec"]);
+    const later = at(NOW + NOW_KEEP_MS);
+    expect([keys(later.now), keys(later.pinned), keys(later.sectioned)]).toEqual([
+      [],
+      ["pin"],
+      ["sec"],
+    ]);
+  });
+
+  it("lets go of a session you pin or move, so it goes there at once", () => {
+    const homes = nextHomes(new Map(), [row("a"), row("b")]);
+    expect(nextHomes(homes, [row("a"), row("b", { status: "run" })])).toBe(homes);
+    const pinned = nextHomes(homes, [row("a", { pinned: true }), row("b")]);
+    const left = new Map([
+      ["a", NOW],
+      ["b", NOW],
+      ["unlisted", NOW],
+    ]);
+    expect([...withoutMoved(left, homes, pinned).keys()]).toEqual(["b", "unlisted"]);
+    expect(withoutMoved(left, homes, homes)).toBe(left);
+  });
+
+  it("keeps every session where it was listed while the pointer is in the list", () => {
+    const old = { activeMs: NOW - 3 * RECENT_MS };
+    const alpha = [row("a1"), row("a2"), row("a3"), row("a4")];
+    const quiet = project("quiet", [row("q", old)]);
+    const base = { unread: new Set<string>(), nowMs: NOW };
+    const before = arrangeSidebar({
+      ...base,
+      projects: [project("alpha", [row("live", { status: "run" }), ...alpha]), quiet],
+    });
+    const steady = steadyOf(before);
+    const news = [
+      project("alpha", [
+        row("elsewhere", { status: "run" }),
+        row("live", old),
+        ...alpha.map((s) => (s.key === "a2" || s.key === "a4" ? row(s.key, { status: "ask" }) : s)),
+      ]),
+      project("quiet", [row("q", { status: "run" })]),
+    ];
+    const during = arrangeSidebar({ ...base, projects: news, steady });
+    expect(keys(during.now)).toEqual(["live"]);
+    expect(during.active.map((s) => s.recent.map((r) => r.key))).toEqual([["a1", "a2", "a3"]]);
+    expect(during.active[0]?.older.map((r) => r.key)).toEqual(["a4"]);
+    expect(during.quiet.map((s) => s.project.name)).toEqual(["quiet"]);
+    const after = arrangeSidebar({ ...base, projects: news });
+    expect(keys(after.now)).toEqual(["a2", "a4", "elsewhere", "q"]);
+    // Sending the open one something still moves it.
+    const sent = { ...row("a1"), ...open, status: "run" as const };
+    const mine = arrangeSidebar({
+      ...base,
+      projects: [project("alpha", [sent, ...alpha.slice(1)])],
+      held: new Map([["a1", "now"]]),
+      steady,
+    });
+    expect(keys(mine.now)).toEqual(["a1"]);
+  });
+
+  it("lists an opened older session without pushing a recent one out", () => {
+    const rows = [1, 2, 3, 4, 5].map((n) => row(`s${n}`, { activeMs: NOW - (4 + n) * HOUR }));
+    const at = (sessions: SidebarSession[]) =>
+      lists(arrangeSidebar({ projects: [project("p", sessions)], unread: new Set(), nowMs: NOW }));
+    expect(at(rows).projects).toEqual([["s1", "s2", "s3"]]);
+    const opened = rows.map((r) => (r.key === "s5" ? { ...r, ...open } : r));
+    expect(at(opened).projects).toEqual([["s1", "s2", "s3", "s5"]]);
+    // One the lists don't have (opened from All sessions) has no time yet.
+    const unlisted = row("old", { ...open, activeMs: undefined });
+    expect(at([unlisted, ...rows]).projects).toEqual([["old", "s1", "s2", "s3"]]);
+  });
+
+  it("keeps a project in Quiet when you open a session there", () => {
+    const old = row("old", { ...open, activeMs: NOW - 3 * RECENT_MS });
+    const at = (session: SidebarSession, quietOpen: boolean) =>
+      arrangeSidebar({
+        projects: [project("p", [session])],
+        unread: new Set(),
+        quietOpen,
+        nowMs: NOW,
+      }).quiet.length;
+    expect(at(old, true)).toBe(1);
+    // Folded away it would hide the open session.
+    expect(at(old, false)).toBe(0);
+    expect(at({ ...old, status: "run" }, true)).toBe(0);
+  });
+});
+
+describe("sections and sort", () => {
+  const section = (id: string, keys: string[]) => ({ id, name: id, keys });
+
+  it("places a sectioned row in its section, under Now and Pinned", () => {
+    const p = project("a", [
+      row("s1", { section: "x" }),
+      row("s2", { section: "x", status: "run" }),
+      row("s3", { section: "x", pinned: true }),
+      row("home"),
+    ]);
+    const out = arrangeSidebar({ projects: [p], unread: new Set(), nowMs: NOW });
+    expect(keys(out.now)).toEqual(["s2"]);
+    expect(keys(out.pinned)).toEqual(["s3"]);
+    expect(keys(out.sectioned)).toEqual(["s1"]);
+    expect(out.active[0]?.recent.map((s) => s.key)).toEqual(["home"]);
+    expect(
+      placementOf(row("q", { section: "x", activeMs: NOW }), new Set(), new Set(), new Map(), NOW),
+    ).toBe("section");
+  });
+
+  it("groups rows by section in the order they were made, keeping a fresh empty one", () => {
+    const p = project("a", []);
+    const rows = [
+      { session: row("b", { section: "two" }), project: p },
+      { session: row("a", { section: "one" }), project: p },
+    ];
+    const groups = sectionGroups(
+      rows,
+      [
+        section("one", ["/s/a.jsonl"]),
+        section("two", ["/s/b.jsonl"]),
+        section("new", []),
+        section("elsewhere", ["/s/z.jsonl"]),
+      ],
+      "active",
+    );
+    expect(groups.map((g) => [g.section.id, keys(g.rows)])).toEqual([
+      ["one", ["a"]],
+      ["two", ["b"]],
+      ["new", []],
+    ]);
+  });
+
+  it("sorts by creation, falling back to activity, with unsaved rows first", () => {
+    const rows = [
+      row("old", { createdMs: 1, activeMs: 90 }),
+      row("new", { createdMs: 50, activeMs: 10 }),
+      row("noCreated", { activeMs: 20 }),
+      row("unsaved", { activeMs: undefined, path: null }),
+    ];
+    expect(sortRows(rows, "created").map((s) => s.key)).toEqual([
+      "unsaved",
+      "new",
+      "noCreated",
+      "old",
+    ]);
+    expect(sortRows(rows, "active").map((s) => s.key)).toEqual([
+      "unsaved",
+      "old",
+      "noCreated",
+      "new",
+    ]);
+  });
+
+  it("orders a project's rows by creation when asked, and keeps that order once shown", () => {
+    const p = project("a", [
+      row("a", { createdMs: 1 }),
+      row("b", { createdMs: 3 }),
+      row("c", { createdMs: 2 }),
+    ]);
+    const [slice] = arrangeSidebar({
+      projects: [p],
+      unread: new Set(),
+      sort: "created",
+      nowMs: NOW,
+    }).active;
+    expect(slice?.recent.map((s) => s.key)).toEqual(["b", "c", "a"]);
+    expect(inProjectOrder(p, [...slice!.recent].reverse(), "created").map((s) => s.key)).toEqual([
+      "b",
+      "c",
+      "a",
+    ]);
+  });
+
+  it("lays every project's own rows out as one list for One list", () => {
+    const a = project("a", [
+      row("a1", { activeMs: NOW - HOUR * 5 }),
+      row("a2", { activeMs: NOW - 4 * RECENT_MS }),
+    ]);
+    const b = project("b", [row("b1", { activeMs: NOW - HOUR * 4 }), row("pin", { pinned: true })]);
+    const out = arrangeSidebar({ projects: [a, b], unread: new Set(), nowMs: NOW });
+    const list = oneList(out, "active");
+    expect(keys(list)).toEqual(["b1", "a1", "a2"]);
+    expect(list[0]?.project).toBe(b);
   });
 });

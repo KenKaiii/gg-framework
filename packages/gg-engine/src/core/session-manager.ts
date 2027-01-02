@@ -7,6 +7,7 @@ import {
   redactValue,
   type Message,
   type Provider,
+  type ThinkingLevel,
   type Usage,
 } from "@kenkaiiii/gg-ai";
 import { indeterminateOutcomeText, type AgentTurnTiming } from "@kenkaiiii/gg-agent";
@@ -39,6 +40,8 @@ import {
   plainSessionPath,
   resolveSessionPath,
   sessionAssetDir,
+  retryWindowsReplace,
+  temporarySiblingPath,
   thawSessionArchive,
   type StorageNormalizationMetrics,
 } from "./session-storage.js";
@@ -95,6 +98,26 @@ export interface CompactionEntry extends BaseEntry {
 export interface LabelEntry extends BaseEntry {
   type: "label";
   label: string;
+}
+
+export function latestSessionLabel(entries: readonly SessionEntry[]): string | undefined {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (entry?.type !== "label" || typeof entry.label !== "string") continue;
+    const name = entry.label.replace(/\s+/g, " ").trim();
+    if (name) return Array.from(name).slice(0, 80).join("");
+  }
+  return undefined;
+}
+
+export function labelEntry(title: string): LabelEntry {
+  return {
+    type: "label",
+    id: crypto.randomUUID(),
+    parentId: null,
+    timestamp: new Date().toISOString(),
+    label: title,
+  };
 }
 
 export interface CustomEntry extends BaseEntry {
@@ -182,6 +205,7 @@ interface DisplayItemPayload {
 export const KEN_TURN_CUSTOM_KIND = "ken_turn";
 
 export interface KenTurnPayload {
+  source?: { conversationId: string; runId: string };
   version: 1;
   question: string;
   reply: string;
@@ -258,10 +282,16 @@ export interface AppMarkerPayload extends RecordedPosition {
     | "shell"
     /** The conversation opened somewhere new for its branch; `data` carries { text }. */
     | "checkout"
+    | "completed_reply"
+    // Wait time for a run without a shareable Code reply.
+    | "run_timing"
+    | "turn_review"
     /** A PR card; `data` carries { owner, repo, number, url, after? }. */
     | "pr_card"
     /** The user stopped a run; `data` carries { source } (esc, button, goal_pause, live_preview). */
-    | "run_stopped";
+    | "run_stopped"
+    /** A background sub-agent's turn ended; `data` carries { agentId, outcome }. Not a row: it words the sub-agents' own. */
+    | "agent_end";
   afterMessageCount: number;
   /** Kind-specific display fields (reason/title/headline/kenSent/counts/…). */
   data: Record<string, unknown>;
@@ -358,6 +388,7 @@ export interface SessionHeader {
   cwd: string;
   provider: Provider;
   model: string;
+  thinkingLevel?: ThinkingLevel | null;
   leafId: string | null;
 }
 
@@ -410,6 +441,7 @@ export interface SessionInfo {
  */
 export interface SessionSummary {
   id: string;
+  conversationId: string;
   path: string;
   timestamp: string;
   /** File mtime — the last append, i.e. the last activity. */
@@ -686,6 +718,8 @@ export class SessionManager {
       parentSessionId?: string;
       sourceFingerprint?: string;
       retainedMessageCount?: number;
+      thinkingLevel?: ThinkingLevel | null;
+      initialEntries?: readonly SessionEntry[];
     },
   ): Promise<{
     id: string;
@@ -720,10 +754,29 @@ export class SessionManager {
       cwd,
       provider,
       model,
+      thinkingLevel: options?.thinkingLevel,
       leafId: null,
     };
 
-    await fs.appendFile(filePath, JSON.stringify(header) + "\n", "utf-8");
+    const firstLine = JSON.stringify(header) + "\n";
+    if (options?.initialEntries) {
+      // A partial checkpoint must never supersede its parent during discovery.
+      const temp = temporarySiblingPath(filePath);
+      try {
+        await fs.writeFile(temp, firstLine, { flag: "wx" });
+        for (const entry of options.initialEntries) {
+          const line = await this.serializeEntry(entry, filePath);
+          if (line) await fs.appendFile(temp, line, "utf-8");
+        }
+        await retryWindowsReplace(() => fs.rename(temp, filePath));
+      } catch (error) {
+        await fs.unlink(temp).catch(() => {});
+        this.handlePersistError(error, "create checkpoint");
+        throw error;
+      }
+    } else {
+      await fs.appendFile(filePath, firstLine, "utf-8");
+    }
     return { id, path: filePath, header };
   }
 
@@ -823,21 +876,39 @@ export class SessionManager {
     // Resuming the newest checkpoint is a write operation, so thaw only that
     // generation. Historical parents stay archived and read-only.
     const newest = await this.loadPhysicalCheckpoint(await thawSessionArchive(newestPath));
+    return [...(await this.loadCheckpointParents(newest, summaries)), newest];
+  }
+
+  // A live transcript already has its exact tip, including messages not on disk yet.
+  async loadCheckpointParents(
+    newest: { header: SessionHeader; path: string },
+    summaries?: readonly SessionSummary[],
+  ): Promise<Array<{ header: SessionHeader; entries: SessionEntry[]; path: string }>> {
     const newestConversationId = newest.header.conversationId ?? newest.header.id;
-    const byPhysicalId = new Map(summaries.map((summary) => [summary.id, summary.path]));
+    const byPhysicalId = new Map<string, string>();
+    const index = (rows: readonly (SessionSummary | null)[]) => {
+      for (const row of rows) if (row) byPhysicalId.set(row.id, row.path);
+    };
+    index(summaries ?? (await this.indexedSummaries(path.dirname(newest.path))));
+    let localOnly = !summaries;
     const newestResolvedPath = path.resolve(newest.path);
     const visited = new Set<string>([newest.header.id]);
-    const chain = [newest];
+    const chain: Array<{ header: SessionHeader; entries: SessionEntry[]; path: string }> = [];
     let current = newest;
 
     while (current.header.parentSessionId) {
       const parentId = current.header.parentSessionId;
       if (visited.has(parentId)) break;
+      if (localOnly && !byPhysicalId.has(parentId)) {
+        index(await this.indexedSummariesIn(await this.storageDirectories()));
+        localOnly = false;
+      }
       const parentPath = byPhysicalId.get(parentId);
       if (!parentPath || path.resolve(parentPath) === newestResolvedPath) break;
 
       try {
         const parent = await this.loadPhysicalCheckpoint(parentPath, true);
+        if (parent.header.id !== parentId) break;
         if ((parent.header.conversationId ?? parent.header.id) !== newestConversationId) break;
         visited.add(parentId);
         chain.unshift(parent);
@@ -1102,14 +1173,10 @@ export class SessionManager {
    * A conversation can span several files (compaction forks a fresh one), so
    * without this collapse a resumed thread appears once per checkpoint.
    */
-  private static dedupeByConversation<
-    T extends {
-      path: string;
-      lastActivity: string;
-      timestamp: string;
-    },
-  >(summaries: ((T & { conversationId: string; generation: number }) | null)[]): T[] {
-    const byConversation = new Map<string, T & { conversationId: string; generation: number }>();
+  private static dedupeByConversation<T extends IndexedSessionSummary | IndexedSessionInfo>(
+    summaries: (T | null)[],
+  ): Omit<T, "generation">[] {
+    const byConversation = new Map<string, T>();
     const seenResolvedPaths = new Set<string>();
     for (const summary of summaries) {
       if (!summary || seenResolvedPaths.has(summary.path)) continue;
@@ -1126,10 +1193,7 @@ export class SessionManager {
           b.timestamp.localeCompare(a.timestamp) ||
           b.path.localeCompare(a.path),
       )
-      .map(
-        ({ conversationId: _conversationId, generation: _generation, ...info }) =>
-          info as unknown as T,
-      );
+      .map(({ generation: _generation, ...info }) => info);
   }
 
   private static compareCheckpoints(
@@ -1192,7 +1256,9 @@ export class SessionManager {
     const summaries = await index.summaries(await this.sessionCandidates(resolved), (candidate) =>
       this.readSessionInfo(candidate),
     );
-    return SessionManager.dedupeByConversation(summaries);
+    return SessionManager.dedupeByConversation(summaries).map(
+      ({ conversationId: _conversationId, ...info }) => info,
+    );
   }
 
   async getMostRecent(cwd: string): Promise<string | null> {
@@ -1510,18 +1576,26 @@ export class SessionManager {
     return metrics;
   }
 
-  async appendEntry(sessionPath: string, entry: SessionEntry): Promise<void> {
+  private async serializeEntry(entry: SessionEntry, sessionPath: string): Promise<string | null> {
+    const safeEntry = redactValue(entry, { secrets: environmentSecrets(process.env) });
+    const normalized = await normalizeSessionEntryForStorage(safeEntry, sessionPath);
+    return normalized === null ? null : `${JSON.stringify(normalized)}\n`;
+  }
+
+  async appendEntry(
+    sessionPath: string,
+    entry: SessionEntry,
+    options?: { strict: boolean },
+  ): Promise<void> {
     try {
-      // Persist a sanitized, bounded clone. The live conversation remains
-      // untouched so the current turn keeps full tool output and media.
-      const safeEntry = redactValue(entry, { secrets: environmentSecrets(process.env) });
       const writablePath = await thawSessionArchive(sessionPath);
-      const normalized = await normalizeSessionEntryForStorage(safeEntry, writablePath);
-      if (normalized === null) return;
+      const line = await this.serializeEntry(entry, writablePath);
+      if (!line) return;
       await this.sealTornTail(writablePath);
-      await fs.appendFile(writablePath, `${JSON.stringify(normalized)}\n`, "utf-8");
+      await fs.appendFile(writablePath, line, "utf-8");
     } catch (error) {
       this.handlePersistError(error, "appendEntry");
+      if (options?.strict) throw error;
     }
   }
 
@@ -1736,6 +1810,9 @@ export class SessionManager {
             {
               version: 1,
               question: p.question,
+              ...(typeof p.source?.conversationId === "string" && typeof p.source.runId === "string"
+                ? { source: { conversationId: p.source.conversationId, runId: p.source.runId } }
+                : {}),
               reply: p.reply,
               afterMessageCount: typeof p.afterMessageCount === "number" ? p.afterMessageCount : 0,
               recordedAfterMessageCount,
@@ -1771,8 +1848,12 @@ export class SessionManager {
             kind === "security" ||
             kind === "shell" ||
             kind === "checkout" ||
+            kind === "completed_reply" ||
+            kind === "run_timing" ||
+            kind === "turn_review" ||
             kind === "pr_card" ||
-            kind === "run_stopped")
+            kind === "run_stopped" ||
+            kind === "agent_end")
         ) {
           return [
             {

@@ -8,7 +8,7 @@
 - Play
 - Common questions
 
-The icon rail on the left has a button for each mode: **Play**, **Code**, **Chat**, **Goal** and **Motion**. **Play** opens your channels. **Code** shows its start page, with your projects in the sidebar. **Chat** and **Motion** open a fresh chat or video straight away, and **Goal** opens the **New goal** page. If this window already has a session of that mode open, its own mode button goes back to it. Earlier chats, videos and goals are listed in the sidebar. Code is for working in a project folder. The other three are covered here. Chat and Motion both need a projects folder: set one in **Settings** first. You can switch modes while this window is working: the session you leave keeps working in the background.
+The icon rail on the left has a button for each mode: **Play**, **Code**, **Chat**, **Goal** and **Motion**. **Play** opens your channels. **Code** shows its start page, with your projects in the sidebar. **Chat** and **Motion** open a fresh chat or video straight away, and **Goal** opens the Goals start page. If this window already has a session of that mode open, its own mode button goes back to it. New conversations open with the message box in the center, below a greeting that varies by mode, time of day and weekday. It moves to the bottom after the first message. Earlier chats, videos and goals are listed in the sidebar. Code is for working in a project folder. The other three are covered here. Chat and Motion both need a projects folder: set one in **Settings** first. You can switch modes while this window is working: the session you leave keeps working in the background.
 
 ## Chat
 
@@ -16,7 +16,8 @@ Chat is for talking things through. You don't need a project.
 
 How do I open Chat?
 
-- Click **Chat** on the icon rail, or the **+** (**New chat**) at the top of the icon rail. A fresh chat opens straight away. If this window already has a chat open, the button goes back to it; use **New chat** in the **More** panel to start another.
+- Click **Chat** on the icon rail. After switching to **Code**, click **Chat** again to return to this window's last conversation, even if it changed agents. If there's no chat to return to, a fresh one opens.
+- To start another conversation, click the **New chat** pencil at the top of the Chat sidebar (Cmd/Ctrl+N).
 - Earlier chats are listed in the sidebar while Chat is picked. Click one to pick it up again.
 - If no projects folder is set, you're taken to **Settings** to choose one first.
 
@@ -26,6 +27,7 @@ What are the chat agents?
 - General handles broad, everyday conversation.
 - Therapist handles emotional support, reflection, coping, relationships and wellbeing.
 - Research handles evidence, sources, current information, comparisons and deep analysis.
+- All three can search the web and open pages. General and Research can also draw tables, charts and diagrams in a reply.
 - New chats start with General unless they continue from another agent.
 
 How do I switch agents?
@@ -39,6 +41,7 @@ What does Chat remember?
 
 - All three agents share one memory. The agents save lasting facts about you on their own, without being asked. These include who you are, stable preferences, ongoing projects or goals, important relationships or dates, recurring constraints, and significant health or work context.
 - They don't save one-off task details, conversation summaries, guesses, passwords or secrets, or passing moods.
+- Therapist asks first before saving anything sensitive, such as trauma, abuse, self-harm, sexuality, a diagnosis or someone else's secret, because General and Research read the same memory.
 - Jiwa is a second shared store. It holds lasting instructions about how the chat agents should behave: a name or persona you gave them, tone and formatting, interaction style, boundaries and preferred workflow. It also holds requests to stop doing something that annoys you.
 - To add or remove something, say so in the chat. The agents act on "remember…", "forget…" and "stop doing…".
 - Each entry is at most 600 characters. When a store reaches about 60 entries, the agents merge related ones and remove old ones. 90 is the upper limit.
@@ -46,13 +49,12 @@ What does Chat remember?
 How do I view or delete memories?
 
 - In a chat, open the **More** panel from the window's bottom bar and click **Brain**.
-- The **Brain** window has two tabs, **Memories** and **Jiwa**. Each tab is a table showing the entry, its **Category**, its **Importance** (1 to 5) and when it was last **Updated**.
+- The **Brain** panel has two tabs, **Memories** and **Jiwa**, each with its count. Every entry shows its category, its importance (1 to 5) and when it was last updated under the text.
 - To delete an entry, click the bin icon on its row. An empty tab says **No durable memories yet.** or **No Jiwa instructions yet.**
 - Memories are stored in `~/.gg/chat-memories.json` and Jiwa in `~/.gg/chat-jiwa.json`.
 
 Other chat controls (the **More** panel):
 
-- **New chat** starts a new conversation. It's unavailable while the agent is replying.
 - **Export chat** saves the conversation as a Markdown file. It's greyed out until the chat has messages.
 - **Add folder** lets the chat agents read and work with files in another folder you pick, such as a folder of documents.
 - **Remove folder** (shown once a folder is added) lists the added folders. Click **Remove** next to one to drop it.
@@ -74,14 +76,11 @@ Motion makes short videos and animations from a request: product launches, app w
 
 How do I start a video?
 
-- Click **Motion** on the icon rail, or the **+** (**New video**) at the top of the icon rail. A fresh video session opens straight away (or, if this window already has one open, the button goes back to it). Earlier video sessions are listed in the sidebar.
-- On a fresh video's page, starter cards under the animated title fill in the start of a request, and you finish the sentence before sending (point at one to see what it's for):
+- Click **Motion** on the icon rail, or the **New video** pencil at the top of the sidebar (Cmd/Ctrl+N). A fresh video session opens straight away (or, if this window already has one open, the button goes back to it). Earlier video sessions are listed in the sidebar.
+- On a fresh video's page, up to three shortcuts under the centered message box fill in the start of a request, and you finish the sentence before sending (point at one to see what it's for):
   - **Make a product launch**
   - **Make an app walkthrough**
   - **Make a website video**
-  - **Make a before and after**
-  - **Make a developer tool video**
-  - **Make one like my example**
 - You can also just type what you want and attach a logo, photos, screenshots, footage or an example video.
 
 What will I be asked?
@@ -106,7 +105,7 @@ How is it made and rendered?
 
 Where are videos saved?
 
-- **Motion** sessions are listed like chats. The **More** panel has **New session**, **Notes**, **Radio**, **Export chat** and **Arrange**. Earlier videos are in the sidebar.
+- **Motion** sessions are listed like chats. The **More** panel has **Notes**, **Radio**, **Export chat** and **Arrange**. Earlier videos are in the sidebar.
 
 - Each video gets its own folder inside the `GG Motion` folder in your projects folder.
 - Finished files go in that video's `renders/` folder as versioned `.mp4` files, such as `name-v1.mp4`. Earlier exports are never overwritten.
@@ -125,7 +124,7 @@ A goal is a long-running objective that's too big for one session, for example "
 
 How do I create a goal?
 
-- Click **Goal** on the icon rail, or the **+** (**New goal**) at the top of the icon rail. The **New goal** page opens (if this window already has a goal open, the button goes back to it instead). Fill in:
+- Click **Goal** on the icon rail, then **New goal** in the center. If a goal is already open, the rail takes you back to it. You can always use **New goal** in the Goals sidebar or Cmd/Ctrl+N in Goals. In the dialog, fill in:
   - **Name**: up to 15 characters.
   - **Goal**: the objective, up to 2000 characters.
   - **Context** (optional): click **Add**, then **Add folders** or **Add files**. Up to 20 items, such as repos, specs or mockups. Remove one with its x button.
@@ -144,13 +143,14 @@ Following a goal's work:
 - A goal window is its chat. Each worker GG Goals brings in shows as a critter row in the chat, and walks the lane above the message box while it works.
 - The title row has one readout for the goal. Its mark turns while the goal works, shows a check once its tasks are done, "||" while paused and "×" if a task failed. Next to the mark are the counts that aren't zero: how many workers are working, and how many tasks are done and failed. Before anything has run it reads "Ready", or "Working" while GG Goals starts.
 - The play/pause button at the end of the readout reads **Pause the goal**, **Resume the goal**, or "Not running. Carry the goal on" when the goal has stopped.
+- In a Git repository, click **Commit** with its changed-file count, **Push**, **Pull** or the code brackets when clean in the title row to open **Changes**. The same tab row shows **Branches** and, for a GitHub repository, **Pull requests** and **Issues**.
 - When a stretch of work finishes, GG Goals writes its summary in the chat.
 
 Goal settings:
 
 - In the **More** panel, click **Goal settings** to change the goal's standing instructions and its attached folders and files, then click **Save**.
 - You can't change settings while the goal is working. Pause it first. GG Goals picks up the change on its next step.
-- Goals also have **Radio**, but no **Notes**, **New session** or **Export chat**. Use the sidebar to switch to another goal.
+- Goals also have **Radio**, but no **Notes** or **Export chat**. Use the sidebar to switch to another goal.
 
 Critters model:
 
@@ -167,24 +167,25 @@ Where does goal data live?
 
 ## Play
 
-Play is where you run your projects through **channels**. Each channel has its own **captain**, a little dot-matrix critter with a name of its own: "captain" in one of 21 languages, like Capitano, Taichō or Kapitän. You talk to the captain. It never changes your code itself: it reads, decides what each project needs, and sends the work to a **coder** in that project: a GG Coder session that lives in the project. Every job gets a fresh coder with a new conversation that remembers nothing from earlier jobs, so the captain writes each job with everything the coder needs.
+Play is where you run your projects through **channels**. Each channel has its own **captain**, a little Softie critter with a name of its own: "captain" in one of 21 languages, like Capitano, Taichō or Kapitän. You talk to the captain. It never changes your code itself: it reads, decides what each project needs, and sends the work to a **coder** in that project: a GG Coder session that lives in the project. Every job gets a fresh coder with a new conversation that remembers nothing from earlier jobs, so the captain writes each job with everything the coder needs.
 
 Opening Play:
 
-- Click **Play** at the top of the icon rail. It opens the channel you were last in, or your newest one. With no channels yet, it offers **New channel**.
-- The sidebar shows each channel as its own group (click the group's name to fold it): the captain's row first, then a row for each coder that's working right now, marked **Coder**, with its job's title (or **Needs you**, or "Waiting:" and the title for a job waiting its turn). The captain's line says what it's doing: "Leading 2 coders" while coders run (with a dot in each running coder's colour), "Thinking" while it works alone, or **Idle**. A running row has a turning ring and a moving shine on its line; a `?` marks **Needs you**. A coder never wears its captain's colour, or one close to it. Click the captain to open the channel's conversation; click a coder to open its conversation, watch it work and type to steer it. When its job ends, the coder's row goes away.
+- Click **Play** at the top of the icon rail. It opens the channel you were last in, or your newest one. With no channels yet, click **New channel** in the center.
+- The sidebar shows each channel as its own group (click the group's name to fold it): the captain's row first, then a row for each coder that's working right now, marked **Coder**, with its job's title (or **Needs you**, or "Waiting:" and the title for a job waiting its turn). The captain's line says what it's doing: "Leading 2 coders" while coders run (with a dot in each running coder's colour), "Thinking" while it works alone, or **Idle**. A running row has a turning ring and a moving shine on its line; a reply bubble marks **Needs you**. A coder never wears its captain's colour, or one close to it. Click the captain to open the channel's conversation; click a coder to open its conversation, watch it work and type to steer it. When its job ends, the coder's row goes away.
 - A coral number counts the open questions on that row. **Search** filters by channel, captain or project name.
 
 Starting a channel:
 
-- Click **+** at the top of the icon rail. Type a **Channel name**: one word of letters, digits and dashes, up to 10 characters (like `clients` or `web-app`), then click **Create**. The channel gets its own captain straight away.
-- A new channel has no projects yet. It shows its captain and **Add projects**: pick the folders it works in (up to 20). You can also ask the captain to add one; it asks you to confirm.
+- Click the **New channel** pencil at the top of Play's sidebar (or press Cmd/Ctrl+N). Type a **Channel name**: one word of letters, digits and dashes, up to 10 characters (like `clients` or `web-app`). Click **Add** to pick its project folders (up to 20), then click **Create channel**, which stays greyed out until there's a name and at least one project. The channel gets its own captain straight away.
+- To add a project later, use **Add** on the **Projects** tab of **Space**, or ask the captain; it asks you to confirm.
 - Each project is read once and described in two or three lines. While that happens the channel shows "Reading…" with the projects being read, and it opens by itself when they're done. Reading uses a small model and only looks at files.
 
 Jobs:
 
 - Tell the captain what you need ("fix the video editor"). It picks the project by its description and sends the job to that project's coder.
 - Only one job works in a project at a time, and one more can wait behind it.
+- To stop a coder, tell the captain which project to stop. It stops that coder and cancels any job waiting for that project in this channel. Other channels and projects keep working. This doesn't undo changes already made.
 - A coder's thread opens with a "Message from" the captain line. The job itself isn't shown there; the coder gets the whole job, and the sidebar shows its short title. When the coder finishes, its answer always goes back to the captain's conversation, shown there as a "Reply from" the project line with an Open work link to the coder's thread, and the captain decides what's next: it tells you, sends a follow-up, or starts work in another project.
 - Each reply has an **Open work** link to the conversation of the coder that did it, so a finished job's work stays one click away.
 - The captain checks before it tells you something is done or in place.
@@ -208,16 +209,16 @@ Watching CI and pull requests:
 The channel's menu:
 
 - Right-click the captain's row.
-- **Space** opens the channel's Space in a pane beside the conversation (the **Space** key in the title row opens it too). It has three tabs: **Projects**, **Memory** and **Approvals**.
-- On **Projects**, click a project to edit its description and click **Save**, click the reload key to read it again, or remove it. **Add** adds more; each new one is read before the captain hears about it. With the sidebar hidden, the pane's **Space** and **Add** keys sit in the title row.
+- **Space** opens the channel's Space in a pane beside the conversation (the **Space** key in the title row opens it too). It opens with **Projects** (with how many there are) and **Memory**. Click **+** to open **Approvals** beside them. Arrow keys move between tabs. The panel button on the right closes the pane. A row under the tabs names the channel.
+- On **Projects**, click a project to edit its description and click **Save**, click the reload key to read it again, or remove it. **Add** adds more; each new one is read before the captain hears about it. **Add** stays in the row under the tabs, whether or not the sidebar is hidden.
 - **Rename…** changes the channel's name (same rule: one word, up to 10 characters). **Remove** takes the channel and its captain off the sidebar; their conversations stay saved.
 
 Requests:
 
-- Risky steps stop for your yes, even when the job asked for them: `git push`, `git merge`, `gh pr merge`, deleting a branch, installing packages, and editing dependency files (like `package.json`'s dependencies, `requirements.txt` or `go.mod`) or `.env` files. GG Coder checks each command and edit itself before it runs. Restoring what's already listed (a plain `npm install`) doesn't ask, and neither does text written into a file or a commit message (a README that mentions `npm install`).
-- Each ask offers "Reject", "This job" and "Allow once". "Allow once" runs just this step. "This job" runs it and every step of the same kind (every push, say) until the coder's job ends; the next job asks again. "Reject", or no answer in time, means the step doesn't run, and the coder carries on without it and says so.
-- The **Approvals** tab of **Space** has a switch for each kind: **Pushes**, **Merges**, **Branch deletes**, **Installs**, **Dependency edits** and **.env edits**. Lit means coders ask you first. Turn one off and that kind always goes ahead in this channel without asking; it takes effect from the next step, even mid-job. All are lit for a new channel.
-- Open questions collect in **Requests**, tucked behind the message box. In a captain's conversation it lists every open question in the channel, the captain's and all its coders'; in a coder's conversation, only that coder's. Answer a yes/no or short-choice question in one click (**Approve** / **Reject**, or a risky step's three buttons); click a question to scroll to it, opening the coder's conversation first if it's a coder's.
+- Risky steps stop for your yes, even when the job asked for them: `git push`, `git merge`, `gh pr merge`, deleting a branch, installing or upgrading packages (`npm update`, `pip install -U`, `brew upgrade` and the like), and editing dependency files (like `package.json`'s dependencies, `requirements.txt` or `go.mod`) or `.env` files, whether with the edit tools or a shell command. GG Coder checks each command and edit itself before it runs. A coder's helper agents can't take these steps at all; they hand them back to the coder, which asks you. Restoring what's already listed (a plain `npm install`) or only checking for updates (`npm outdated`) doesn't ask, and neither does text written into a file or a commit message (a README that mentions `npm install`).
+- Each ask offers "Reject", "This job" and "Allow once". A command that does two of these at once (install, then push) asks about both. "Allow once" runs just this step. "This job" runs it and every step of the same kind (every push, say) until the coder's job ends; the next job asks again. "Reject" means the step doesn't run, and the coder carries on without it and says so. With no answer in 5 minutes the coder also carries on, but the question stays open under **Needs you** until that coder asks something else: answer it later and the coder runs the step then, without asking twice, and tells the captain how it went.
+- The **Approvals** tab of **Space** has a switch for each kind: **Pushes**, **Merges**, **Branch deletes**, **Installs**, **Dependency edits** and **.env edits**. **Installs** covers upgrades too. A saved script that does one of these asks as well: GG reads shell, node and python scripts, package scripts and make targets before a coder runs them, and the question names the script. Lit means coders ask you first. Turn one off and that kind always goes ahead in this channel without asking; it takes effect from the next step, even mid-job. All are lit for a new channel.
+- Open questions collect under **Needs you**, at the top of the message box. In a captain's conversation it lists every open question in the channel, the captain's and all its coders'; in a coder's conversation, only that coder's. Answer a yes/no or short-choice question in one click (**Approve** / **Reject**, or a risky step's three buttons); click a question to scroll to it, opening the coder's conversation first if it's a coder's.
 
 While it works:
 
@@ -228,7 +229,7 @@ While it works:
 
 HTML in replies:
 
-- In Play, an HTML block in a reply shows as a live preview. Switch between **Preview** and **Code**, **Copy** it, or **Expand preview** for a large view. The preview runs no scripts and loads nothing from the internet.
+- In Play, an HTML block in a reply shows as a live preview. Below it, switch between **Preview** and **Code**, copy the HTML, or click **Expand preview** for a large view. The preview runs no scripts and loads nothing from the internet.
 
 Where does Play's data live?
 
@@ -237,7 +238,7 @@ Where does Play's data live?
 ## Common questions
 
 Q: How do I start a new chat?
-A: Click **Chat** on the icon rail. Inside a chat, use **New chat** in the **More** panel.
+A: Click **Chat** on the icon rail. Then click the **New chat** pencil at the top of the sidebar, or press Cmd/Ctrl+N.
 Q: How do I go back to an old chat?
 A: Click it in the sidebar. It reopens with the agent that was last active.
 Q: How do I switch to the Therapist or Research agent?
@@ -263,7 +264,7 @@ A: Reopen its session from the sidebar and say what to change. Only that part ch
 Q: Can Motion make up images or facts?
 A: No. It uses your real product, words and assets, asks for missing ones, and only generates images if you ask.
 Q: How do I create a goal?
-A: Click **Goal** on the icon rail. Fill in **Name** and **Goal**, optionally add context and instructions, and click **Create goal**.
+A: Click **Goal** on the icon rail, then **New goal**. Fill in **Name** and **Goal**, optionally add context and instructions, and click **Create goal**.
 Q: Why isn't my goal doing any work?
 A: New goals start in briefing, where GG Goals only asks questions. Choose the start option or type "start the goal now".
 Q: How do I pause a goal?
@@ -286,15 +287,15 @@ A: Yes. Click **Add folder** in the **More** panel (the ⋯ key on the bottom ba
 Q: What is Play?
 A: Channels on the icon rail. Each channel has a captain you talk to, and a coder for each of its projects. The captain sends the coders work and reads their answers; it never writes code itself.
 Q: How do I start a channel?
-A: Click **+** on the icon rail in Play, type a one-word **Channel name** (letters, digits and dashes, up to 10 characters) and click **Create**. Then click **Add projects**.
+A: Click the **New channel** pencil at the top of Play's sidebar, type a one-word **Channel name** (letters, digits and dashes, up to 10 characters), click **Add** to pick its project folders, then click **Create channel**.
 Q: How does the captain know which project I mean?
 A: Each project in a channel has a short description, written when it was added. Check or fix them on the **Projects** tab of **Space** (right-click the captain's row, or the **Space** key in the title row).
 Q: Why is a job waiting?
 A: Another job is already working in that project. The next one starts when it finishes.
 Q: A coder wants to push. Where do I say yes?
-A: In **Requests** behind the message box: click "Allow once", "This job" (every push until the job ends) or "Reject". The push doesn't run until you allow it.
+A: Under **Needs you** at the top of the message box: click "Allow once", "This job" (every push until the job ends) or "Reject". The push doesn't run until you allow it.
 Q: Can coders push without asking me every time?
-A: Yes. Open **Space** and, on the **Approvals** tab, turn off **Pushes**: that channel's coders then push without asking. Turn it back on to be asked again. The other kinds (merges, installs and so on) have their own switches.
+A: Yes. Open **Space**, choose **+** then **Approvals**, and turn off **Pushes**: that channel's coders then push without asking. Turn it back on to be asked again. The other kinds (merges, installs and so on) have their own switches.
 Q: How do I stop a channel watching CI?
 A: Right-click the channel's captain and click **Stop watching CI**. **Stop watching PRs** does the same for pull requests.
 Q: Where is a project's earlier work?

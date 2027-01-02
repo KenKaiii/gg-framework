@@ -454,6 +454,19 @@ describe("live preview in the app's own panel", () => {
 // File watching can lag on a loaded machine.
 const WAIT = { timeout: 5000 };
 
+/** macOS can drop a change made just as the watcher starts: save again until one lands. */
+async function saveUntil(file: string, content: string, landed: () => boolean) {
+  await vi.waitFor(
+    async () => {
+      if (landed()) return;
+      await fs.writeFile(file, content);
+      throw new Error(`No reaction yet to saving ${path.basename(file)}`);
+    },
+    // Spaced past the settle window, so each save gets to land.
+    { ...WAIT, interval: 500 },
+  );
+}
+
 describe("live preview keeps itself current", () => {
   let project: string;
   let statuses: Array<{ windowId: string; status: LivePreviewStatus }>;
@@ -522,11 +535,13 @@ describe("live preview keeps itself current", () => {
 
     const channel = nextReload(port);
     await channel.ready;
-    await fs.writeFile(
+    let reloaded = false;
+    void channel.reloaded().then(() => (reloaded = true));
+    await saveUntil(
       path.join(project, "public", "index.html"),
       "<html><head></head><body>v2</body></html>",
+      () => reloaded,
     );
-    await channel.reloaded();
     channel.stop();
     expect((await get(port, "/", { "sec-fetch-dest": "document" })).body).toContain("v2");
     await vi.waitFor(
@@ -598,16 +613,7 @@ describe("live preview keeps itself current", () => {
     const window = fakeCtx("w1", project, [], { busy: true, notes });
     await live.start(window, { url: devUrl, inApp: true });
     up = false;
-    // macOS can drop a change made just as the watcher starts: save again until one lands.
-    let saves = 0;
-    await vi.waitFor(
-      async () => {
-        await fs.writeFile(path.join(project, "public", "app.css"), `body{${saves++}}`);
-        expect(notes.length).toBeGreaterThan(0);
-      },
-      // Spaced past the settle window, so each save gets to land.
-      { ...WAIT, interval: 500 },
-    );
+    await saveUntil(path.join(project, "public", "app.css"), "body{}", () => notes.length > 0);
     // Told once, however many changes it took to notice.
     expect(notes).toHaveLength(1);
     expect(notes[0]).toContain("stopped answering");
@@ -715,8 +721,11 @@ describe("live preview of apps that aren't web pages", () => {
 
     runs.at(-1)!.finish(0, "hello\n");
     const before = runs.length;
-    await fs.writeFile(path.join(project, "lib", "main.rs"), "fn main() {}");
-    await vi.waitFor(() => expect(runs.length).toBeGreaterThan(before), WAIT);
+    await saveUntil(
+      path.join(project, "lib", "main.rs"),
+      "fn main() {}",
+      () => runs.length > before,
+    );
     // A plain start later shows the same app the same way.
     expect((await live.start(window, {})).url).toBe(status.url);
     await live.stop("w1");
@@ -727,8 +736,7 @@ describe("live preview of apps that aren't web pages", () => {
     const notes: string[] = [];
     const window = fakeCtx("w1", project, [], { busy: true, notes });
     await live.start(window, { rebuild: "swift build", inApp: true });
-    await fs.writeFile(path.join(project, "lib", "App.swift"), "struct A {}");
-    await vi.waitFor(() => expect(runs).toHaveLength(1), WAIT);
+    await saveUntil(path.join(project, "lib", "App.swift"), "struct A {}", () => runs.length > 0);
     expect(live.status("w1").activity?.state).toBe("rebuilding");
     // A late duplicate file event starts a newer build (cancelling this one): fail whichever is current.
     const failed = new Set<number>();
@@ -763,8 +771,11 @@ describe("live preview of apps that aren't web pages", () => {
     const page = await get(port, "/", { "sec-fetch-dest": "document" });
     expect(page.body).toContain("The device's screen");
 
-    await fs.writeFile(path.join(project, "lib", "main.dart"), "void main() {}");
-    await vi.waitFor(() => expect(inputs.length).toBeGreaterThan(0), WAIT);
+    await saveUntil(
+      path.join(project, "lib", "main.dart"),
+      "void main() {}",
+      () => inputs.length > 0,
+    );
     await vi.waitFor(() => expect(live.status("w1").activity?.state).toBe("reloaded"), WAIT);
     // Let any late duplicate event for main.dart land before counting.
     await new Promise((r) => setTimeout(r, 300));

@@ -1,6 +1,6 @@
 [package]
 name = "gg-app"
-version = "0.148.2"
+version = "0.169.0"
 # Shown as the Linux deb/rpm package description and maintainer.
 description = "GG Coder desktop workspace for code, chat and motion agents"
 authors = ["Ken Kai"]
@@ -61,6 +61,12 @@ tauri-plugin-process = "2"
 # exceptions under tao's extern "C" sendEvent: (macos_event_guard.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "=0.6.5", features = ["exception"] }
+# Already in AppKit via tao; wait for the window fade's completion, not a timer.
+block2 = "=0.6.2"
+# Use the locked macOS bindings for window, display link and layer observation.
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSAccessibility", "NSResponder", "NSScreen", "NSView", "NSWindow", "NSWorkspace", "objc2-quartz-core"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["NSGeometry", "NSKeyValueObserving", "NSRunLoop", "NSString", "NSTimer", "NSUserDefaults", "block2"] }
+objc2-quartz-core = { version = "=0.3.2", default-features = false, features = ["CADisplayLink", "CALayer", "objc2-core-foundation"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

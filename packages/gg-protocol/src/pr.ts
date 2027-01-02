@@ -8,7 +8,11 @@ export interface PrRef {
 
 /** A PR card as the sidecar sends and persists it. `after` marks a card that
  *  moved to the end once the user answered it, with what they answered. */
-export type PrCardData = PrRef & { after?: "ship" | "changes" };
+export type PrCardData = PrRef & {
+  after?: "ship" | "changes";
+  // Only cards delivered with the run's reply share its time, never standalone Git actions.
+  afterReply?: true;
+};
 
 /** A user message that answered a PR card, carried in the prompt's meta. */
 export interface PrAnswer {

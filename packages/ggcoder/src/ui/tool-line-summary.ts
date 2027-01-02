@@ -1,4 +1,4 @@
-import { basename, plural, shortenValue, steroidsQuery } from "./tool-group-summary.js";
+import { basename, plural, shortenValue } from "./tool-group-summary.js";
 import { getToolTone, type ToolTone } from "./transcript/tool-presentation.js";
 import { editTargetLabel } from "@kenkaiiii/gg-engine/internal/tools/edit-targets.js";
 
@@ -41,7 +41,6 @@ const VERBS: Record<string, VerbPair> = {
   browser: { running: "Testing in browser", done: "Tested in browser" },
   enter_plan: { running: "Entering plan", done: "Entered plan" },
   exit_plan: { running: "Submitting plan", done: "Submitted plan" },
-  steroids: { running: "Reading real code", done: "Read real code" },
 };
 
 function humanizeName(name: string): VerbPair {
@@ -84,8 +83,6 @@ function toolDetail(name: string, args: Record<string, unknown>): { text: string
       return { text: hostOf(String(args.url ?? "")), quote: false };
     case "web_search":
       return { text: shortenValue(String(args.query ?? ""), MAX_DETAIL), quote: true };
-    case "steroids":
-      return { text: shortenValue(steroidsQuery(args), MAX_DETAIL), quote: true };
     case "subagent":
       return { text: shortenValue(String(args.agent ?? ""), MAX_DETAIL), quote: false };
     case "skill":
@@ -103,14 +100,6 @@ const CHECKLIST_RECORD_VERBS: VerbPair = {
   running: "Recording checklist",
   done: "Recorded checklist",
 };
-
-/** Indexing can take minutes; "Reading real code" would look hung. */
-function steroidsVerbs(args: Record<string, unknown>): { running: string; done: string } | null {
-  if (args.action === "add" || (args.action === "discover" && args.add === true)) {
-    return { running: "Indexing repos", done: "Indexed repos" };
-  }
-  return null;
-}
 
 function countNonEmptyLines(result: string): number {
   return result.split("\n").filter((line) => line.length > 0).length;
@@ -183,7 +172,6 @@ export function buildToolLineParts(
 ): ToolLinePart[] {
   const verbs =
     (name === "checklist" && args.action === "record" ? CHECKLIST_RECORD_VERBS : null) ??
-    steroidsVerbs(args) ??
     VERBS[name] ??
     humanizeName(name);
   const tone: ToolTone = getToolTone(name);

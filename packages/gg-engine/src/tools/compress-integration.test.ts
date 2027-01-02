@@ -77,6 +77,22 @@ describe("compressToolOutput (live tool-output seam)", () => {
     expect(c.content).toContain("shared-pool.ts:11: * The daemon hosts many sessions");
   });
 
+  it("keeps the first error and the final result when errors alone exceed the cap", () => {
+    const lines = Array.from(
+      { length: 4000 },
+      (_, i) => `src/file-${i}.ts(1,1): error TS2304: Cannot find name 'thing${i}'.`,
+    );
+    lines.unshift("$ tsc --noEmit", "src/root.ts(9,1): error TS1005: the cause of the rest");
+    lines.push("Found 4001 errors.");
+    const c = compressToolOutput(lines.join("\n"));
+    expect(Buffer.byteLength(c.content)).toBeLessThanOrEqual(50 * 1024 + 200);
+    expect(c.content).toContain("the cause of the rest");
+    expect(c.content).toContain("src/file-100.ts");
+    expect(c.content).toContain("src/file-3999.ts");
+    expect(c.content).toContain("Found 4001 errors.");
+    expect(c.content).toMatch(/… \d+ middle lines omitted \(byte cap\) …/);
+  });
+
   it("leaves ordinary over-limit output untouched by the byte guard", () => {
     const raw = Array.from({ length: 5000 }, (_, i) => `INFO step ${i} ok`).join("\n");
     const c = compressToolOutput(raw);

@@ -8,6 +8,7 @@ export type SubscriptionUsageProvider = "anthropic" | "moonshot";
 export type FetchedSubscriptionUsageProvider = Exclude<SubscriptionUsageProvider, "anthropic">;
 
 export interface SubscriptionUsageWindow {
+  durationMs?: number;
   kind: "current" | "weekly";
   label: string;
   usedPercent: number;
@@ -154,6 +155,7 @@ async function fetchKimiUsage(
       kind: "weekly",
       label: "Weekly",
       usedPercent: weeklyPercent,
+      durationMs: 7 * 86400000,
       resetsAt: isoTimestamp(data.usage?.resetTime),
     });
   }
@@ -169,6 +171,7 @@ async function fetchKimiUsage(
           kind: "weekly",
           label: "Weekly",
           usedPercent: percent,
+          durationMs: minutes * 60000,
           resetsAt: isoTimestamp(limit?.detail?.resetTime),
         });
       }
@@ -178,6 +181,7 @@ async function fetchKimiUsage(
       kind: "current",
       label: `${Math.max(1, Math.round(minutes / 60))}-hour`,
       usedPercent: percent,
+      durationMs: minutes * 60000,
       resetsAt: isoTimestamp(limit?.detail?.resetTime),
     });
   }

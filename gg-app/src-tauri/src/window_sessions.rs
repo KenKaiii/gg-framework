@@ -43,6 +43,9 @@ pub(crate) struct WindowSessionReport {
     pub cwd: Option<String>,
     pub session_path: Option<String>,
     pub title: Option<String>,
+    pub request_at: Option<u64>,
+    pub caption: Option<String>,
+    pub branch: Option<String>,
     pub status: SessionStatus,
     /// The project it belongs to when it works in a GG-made worktree of it.
     #[serde(default)]
@@ -69,6 +72,9 @@ pub(crate) struct WindowSession {
     pub cwd: Option<String>,
     pub session_path: Option<String>,
     pub title: Option<String>,
+    pub request_at: Option<u64>,
+    pub caption: Option<String>,
+    pub branch: Option<String>,
     pub status: SessionStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gg_worktree_of: Option<String>,
@@ -105,6 +111,9 @@ pub(crate) fn entry_for(label: &str, report: WindowSessionReport) -> Result<Wind
         cwd: clip(report.cwd, MAX_PATH),
         session_path: clip(report.session_path, MAX_PATH),
         title: clip(report.title, MAX_TITLE),
+        request_at: report.request_at,
+        caption: clip(report.caption, 160),
+        branch: clip(report.branch, MAX_TITLE),
         status: report.status,
         gg_worktree_of: clip(report.gg_worktree_of, MAX_PATH),
         unverified: report.unverified && report.status == SessionStatus::Ok,
@@ -239,6 +248,9 @@ mod tests {
             title: Some("  Checkout screens  ".into()),
             status,
             gg_worktree_of: None,
+            request_at: None,
+            caption: None,
+            branch: None,
             unverified: false,
             open: true,
         }

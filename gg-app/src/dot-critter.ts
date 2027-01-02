@@ -1,6 +1,5 @@
-// Play's captains as Dot matrix critters: a body shape quantised onto an LED
-// grid, with eyes cut out of it. Ported from the Room display demo's drawDots.
-
+// Shared critter identities, motion and poses in a 32-unit box.
+import { drawSoftie } from "./softie";
 import type { PlayCritter, PlayTint } from "./agent";
 
 export type CritterMood = "idle" | "working" | "needs" | "done" | "failed" | "asleep";
@@ -63,7 +62,6 @@ export const FAILED_RGB = "109,115,123";
 
 /** Every critter is hand-drawn on one 16 × 16 dot grid, so each dot is placed, not sampled. */
 export const GRID = 16;
-const CELL = 32 / GRID;
 
 interface Body {
   /** Rows of the body, top to bottom: `#` lit, `.` dark. Columns 1 to 14 only, rows 1 to 14. */
@@ -210,35 +208,7 @@ const EARS: Record<
   antenna: { rows: [".....##", ".....##", "....#..", "....#.."], dx: 0 },
 };
 
-function blur(src: Float32Array, n: number, r: number): Float32Array {
-  let a = new Float32Array(src);
-  const b = new Float32Array(n * n);
-  for (let pass = 0; pass < 3; pass++) {
-    for (let y = 0; y < n; y++)
-      for (let x = 0; x < n; x++) {
-        let s = 0;
-        for (let k = -r; k <= r; k++) {
-          const xx = x + k;
-          if (xx >= 0 && xx < n) s += a[y * n + xx] ?? 0;
-        }
-        b[y * n + x] = s / (2 * r + 1);
-      }
-    a = new Float32Array(n * n);
-    for (let x = 0; x < n; x++)
-      for (let y = 0; y < n; y++) {
-        let s = 0;
-        for (let k = -r; k <= r; k++) {
-          const yy = y + k;
-          if (yy >= 0 && yy < n) s += b[yy * n + x] ?? 0;
-        }
-        a[y * n + x] = s / (2 * r + 1);
-      }
-  }
-  return a;
-}
-
 const sprites = new Map<string, Uint8Array>();
-const shades = new Map<string, Float32Array>();
 
 /** The critter's lit dots, row by row (GRID × GRID). */
 export function spriteFor(c: Pick<PlayCritter, "body" | "ears">): Uint8Array {
@@ -296,16 +266,6 @@ export function partsFor(c: Pick<PlayCritter, "body" | "ears">): Uint8Array {
     }
   parts.set(key, out);
   return out;
-}
-
-/** A soft copy of the sprite: dots near its edge draw a little dimmer, so it looks rounded. */
-function shadeFor(c: PlayCritter): Float32Array {
-  const key = `${c.body}/${c.ears}`;
-  const cached = shades.get(key);
-  if (cached) return cached;
-  const h = blur(Float32Array.from(spriteFor(c)), GRID, 1);
-  shades.set(key, h);
-  return h;
 }
 
 /** The lit span of a sprite row, or null when the row is dark. */
@@ -379,9 +339,9 @@ function eyeAnim(
           dy: 0,
           open: seg(p, [
             [0, 1],
-            [0.88, 1],
-            [0.9, 0.08],
-            [0.93, 1],
+            [0.73, 1],
+            [0.83, 0.08],
+            [0.94, 1],
             [1, 1],
           ]),
         };
@@ -393,9 +353,9 @@ function eyeAnim(
           dy: -1.6,
           open: seg(p, [
             [0, 1],
-            [0.78, 1],
+            [0.69, 1],
             [0.8, 0.08],
-            [0.83, 1],
+            [0.91, 1],
             [1, 1],
           ]),
         };
@@ -792,58 +752,10 @@ export function pose(
   }
 }
 
-type Seg = Array<[number, number]>;
-function eyeSegs(L: number, R: number, y: number, st: CritterMood): Seg[] {
-  const out: Seg[] = [];
-  for (const cx of [L, R]) {
-    if (st === "done")
-      out.push([
-        [cx - 1.8, y + 0.8],
-        [cx, y - 1.1],
-        [cx + 1.8, y + 0.8],
-      ]);
-    else if (st === "failed")
-      out.push(
-        [
-          [cx - 1.4, y - 1.4],
-          [cx + 1.4, y + 1.4],
-        ],
-        [
-          [cx + 1.4, y - 1.4],
-          [cx - 1.4, y + 1.4],
-        ],
-      );
-    else if (st === "asleep")
-      out.push([
-        [cx - 1.7, y + 0.6],
-        [cx + 1.7, y + 0.6],
-      ]);
-  }
-  return out;
-}
-
-function nearSegs(u: number, v: number, segs: Seg[], d: number): boolean {
-  for (const s of segs)
-    for (let i = 1; i < s.length; i++) {
-      const [ax, ay] = s[i - 1]!;
-      const [bx, by] = s[i]!;
-      const dx = bx - ax;
-      const dy = by - ay;
-      const q = Math.max(0, Math.min(1, ((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy)));
-      if (Math.hypot(u - ax - q * dx, v - ay - q * dy) < d) return true;
-    }
-  return false;
-}
-
 function hsh(a: number, b: number): number {
   let h = (a * 374761393 + b * 668265263) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-}
-
-/** Grid columns for a box edge: one grid at every size, so the art is the same drawing. */
-export function dotsN(_size: number): number {
-  return GRID;
 }
 
 /**
@@ -884,8 +796,53 @@ export function shine(
   }
 }
 
-/** Paint one frame in viewBox units (0 to 32), the context already scaled. */
-export function drawDots(
+// Two low-pass stages keep both position and velocity continuous across a reversal.
+export class CritterHover {
+  private target = { x: 0, y: 0, weight: 0 };
+  private lead = { ...this.target };
+  x = 0;
+  y = 0;
+  weight = 0;
+
+  aim(x: number, y: number): void {
+    this.target = { x, y, weight: 1 };
+  }
+
+  release(): void {
+    this.target = { x: 0, y: 0, weight: 0 };
+  }
+
+  advance(dt: number): boolean {
+    // The first frame after a quiet interval can be a whole Studio tick late.
+    const k = 1 - Math.exp(-Math.min(0.024, Math.max(0, dt)) / 0.048);
+    let moving = false;
+    for (const key of ["x", "y", "weight"] as const) {
+      const end = this.target[key];
+      this.lead[key] += (end - this.lead[key]) * k;
+      this[key] += (this.lead[key] - this[key]) * k;
+      if (Math.abs(end - this[key]) + Math.abs(end - this.lead[key]) < 0.003) {
+        this[key] = this.lead[key] = end;
+      } else moving = true;
+    }
+    return moving;
+  }
+}
+
+const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
+
+function blendPose(a: Pose, b: Pose, k: number): Pose {
+  return {
+    lift: mix(a.lift, b.lift, k),
+    shift: mix(a.shift, b.shift, k),
+    sx: mix(a.sx, b.sx, k),
+    sy: mix(a.sy, b.sy, k),
+    ears: mix(a.ears, b.ears, k),
+    footL: mix(a.footL, b.footL, k),
+    footR: mix(a.footR, b.footR, k),
+  };
+}
+
+export function drawCritter(
   g: CanvasRenderingContext2D,
   c: PlayCritter,
   size: number,
@@ -894,116 +851,84 @@ export function drawDots(
   rgb: string,
   still: boolean,
   m: CritterMotion = PLAIN_MOTION,
-  /** False: the body holds still (the shine still moves). */
   moving = true,
+  hover?: CritterHover,
 ): void {
-  // Mid-hop on hover it smiles (^ ^), whatever it was doing.
-  const kind = m.reactKind ?? 0;
-  const happy =
-    !still &&
-    reacting(st, m) &&
-    (kind === 0 ? m.react > 0.1 && m.react < REACT_S * 0.75 : kind === 1);
-  const S = spriteFor(c);
-  const H = shadeFor(c);
-  const Pm = partsFor(c);
-  const P = moving ? pose(st, t, still, m) : REST_POSE;
-  const eyes = eyesFor(c);
-  const L = (eyes.left + eyes.w / 2) * CELL;
-  const R = (eyes.left + eyes.w + eyes.gap + eyes.w / 2) * CELL;
-  const eyeY = (eyes.row + eyes.h / 2) * CELL;
-  // Small marks (Code's sidebar, chat lines) use touching dots, so the shape reads solid.
-  const small = size < 32;
-  // Big ones get a bead's highlight per dot, so they read as lit glass rather than flat discs.
-  const bead = size >= 40;
-  const rad = CELL * (small ? 0.5 : 0.42);
-  const e = eyeAnim(st, t, still, m);
-  const open = !happy && st !== "done" && st !== "failed" && st !== "asleep";
-  const segs = eyeSegs(L, R, eyeY, happy ? "done" : st);
-  const sdx = Math.round(e.dx / CELL);
-  const sdy = Math.round(e.dy / CELL);
-  const lit = (x: number, y: number): boolean =>
-    x >= 0 && y >= 0 && x < GRID && y < GRID && S[y * GRID + x] === 1;
-  /** 0: not an eye; 1: the eye's dark; 2: its catchlight, top left. */
-  const eyeCell = (gx: number, gy: number): 0 | 1 | 2 => {
-    const r0 = eyes.row + sdy;
-    if (gy < r0 || gy >= r0 + eyes.h) return 0;
-    for (const base of [eyes.left, eyes.left + eyes.w + eyes.gap]) {
-      // Glancing aside never cuts the eye into the outline.
-      let c0 = base + sdx;
-      while (c0 > base && !lit(c0 + eyes.w, gy)) c0--;
-      while (c0 < base && !lit(c0 - 1, gy)) c0++;
-      if (gx >= c0 && gx < c0 + eyes.w) {
-        if (e.open < 0.5) return gy === r0 + Math.floor(eyes.h / 2) ? 1 : 0;
-        return gx === c0 && gy === r0 ? 2 : 1;
-      }
-    }
-    return 0;
-  };
-  const [r0, g0, b0] = (st === "failed" ? FAILED_RGB : rgb).split(",").map(Number) as [
-    number,
-    number,
-    number,
-  ];
-  // Brightness as colour, not transparency: below 1 it deepens, above it lifts toward white.
-  const tone = (I: number): string => {
-    const k = I <= 1 ? I : 1;
-    const w = I > 1 ? Math.min(0.55, (I - 1) * 1.4) : 0;
-    const ch = (v: number): number => Math.round(v * k + (255 - v * k) * w);
-    return `rgb(${ch(r0)},${ch(g0)},${ch(b0)})`;
-  };
-  // Squash and stretch scale from the feet (y 30); the dots stay round, only their places move.
-  const place = (u: number, v: number, part: number): [number, number] => {
-    const x = 16 + (u - 16) * P.sx;
-    if (part === PART.footL) return [x, v + P.footL];
-    if (part === PART.footR) return [x, v + P.footR];
-    return [x + P.shift, 30 + (v - 30) * P.sy + P.lift + (part === PART.ears ? P.ears : 0)];
-  };
-  if (bead) {
-    // A row of faint dots under its feet: the shadow shrinks and fades as it leaves the ground.
-    const f = Math.max(0.35, 1 + Math.min(0, Math.min(P.footL, P.footR)) / 12);
-    const half = 9 * f;
-    for (let gx = 0; gx < GRID; gx++) {
-      const d = Math.abs((gx + 0.5) * CELL - 16) / half;
-      if (d > 1) continue;
-      g.globalAlpha = 0.2 * f * (1 - 0.6 * d * d);
-      g.fillStyle = tone(0.8);
-      g.beginPath();
-      g.arc(16 + ((gx + 0.5) * CELL - 16) * P.sx, 31.4, rad * 0.75, 0, 7);
-      g.fill();
-    }
-    g.globalAlpha = 1;
+  const active = !still && reacting(st, m);
+  const base = active ? { ...m, react: -1 } : m;
+  let p = moving ? pose(st, t, still, base) : REST_POSE;
+  const e = eyeAnim(st, t, still, base);
+  const time = still ? 0 : t * m.speed + m.phase;
+  let smile = 0;
+  let strength = 0;
+  if (active) {
+    // Blend against the live habit, not a frozen frame or a neutral pose.
+    strength = (hover?.weight ?? 1) * ease(Math.min(1, m.react / 0.14, (REACT_S - m.react) / 0.22));
+    if (moving) p = blendPose(p, pose(st, t, still, m), strength);
+    const reaction = eyeAnim(st, t, still, m);
+    e.dx = mix(e.dx, reaction.dx, strength);
+    e.dy = mix(e.dy, reaction.dy, strength);
+    e.open = mix(e.open, reaction.open, strength);
+    if (m.reactKind === 1) smile = strength;
+    else if (!m.reactKind)
+      smile = strength * ease(Math.min(1, m.react / 0.2, Math.max(0, (0.86 - m.react) / 0.2)));
   }
-  for (let gy = 0; gy < GRID; gy++)
-    for (let gx = 0; gx < GRID; gx++) {
-      if (!lit(gx, gy)) continue;
-      const u0 = (gx + 0.5) * CELL;
-      const v0 = (gy + 0.5) * CELL;
-      const [u, v] = place(u0, v0, Pm[gy * GRID + gx] ?? PART.body);
-      const eye = open ? eyeCell(gx, gy) : 0;
-      if (eye === 2 && bead) {
-        // A catchlight makes the eye look back at you, not a hole cut through.
-        g.fillStyle = tone(1.7);
-        g.beginPath();
-        g.arc(u, v, rad * 0.62, 0, 7);
-        g.fill();
-      }
-      if (eye) continue;
-      if (!open && nearSegs(u0, v0, segs, CELL * 0.62)) continue;
-      if (st === "failed" && hsh(gx, gy) > 0.8) continue;
-      // Rounded: the rim falls off into shade, the top left catches the light.
-      const rim = Math.min(1, (H[gy * GRID + gx] ?? 0) * 1.25);
-      let I = (small ? 0.9 : 0.66) + (small ? 0.1 : 0.34) * rim;
-      I *= shine(st, gx, gy, GRID, t * m.speed + m.phase, still);
-      if (st === "asleep") I *= 0.55;
-      g.fillStyle = tone(I);
+  const expression =
+    st === "done" ? "happy" : st === "asleep" ? "sleep" : st === "failed" ? "x" : "open";
+  const gaze = st === "idle" && !still ? hover : undefined;
+  const dx = e.dx * (1 - (gaze?.weight ?? 0)) + (gaze?.x ?? 0),
+    dy = e.dy * (1 - (gaze?.weight ?? 0)) + (gaze?.y ?? 0);
+  const lean =
+    st === "asleep"
+      ? 0.14
+      : st === "failed"
+        ? 0.18
+        : !still && moving
+          ? 0.034 * Math.cos(time) + dx * 0.024
+          : 0;
+  const ink = st === "failed" ? FAILED_RGB : rgb;
+  g.save();
+  if (st === "asleep") g.globalAlpha *= 0.73;
+  g.translate(bodyShift(st, still, m) * strength, 0);
+  if (size >= 38) {
+    const alpha = g.globalAlpha;
+    g.fillStyle = `rgb(${ink})`;
+    for (let i = -6; i <= 6; i++) {
+      g.globalAlpha = alpha * 0.29 * (1 - Math.abs(i) / 7) * Math.max(0.2, 1 + p.lift / 10);
       g.beginPath();
-      g.arc(u, v, rad, 0, 7);
+      g.arc(16 + i * 1.4, 31.3, 0.32, 0, Math.PI * 2);
       g.fill();
-      if (bead) {
-        g.fillStyle = tone(Math.max(I, 0.9) * 1.32);
-        g.beginPath();
-        g.arc(u - rad * 0.32, v - rad * 0.32, rad * 0.38, 0, 7);
-        g.fill();
-      }
     }
+    g.globalAlpha = alpha;
+  }
+  drawSoftie(g, c, size, ink, p, {
+    expression,
+    dx,
+    dy,
+    open: e.open * (1 - smile),
+    smile,
+    lean,
+    glint: shine(st, 4, 4, GRID, time, still),
+  });
+  if (st === "asleep" && size >= 26) {
+    g.lineCap = "round";
+    g.lineWidth = 1;
+    g.strokeStyle = `rgb(${ink})`;
+    for (let i = 0; i < 2; i++) {
+      const q = (time * 0.32 + i * 0.5 + 0.23) % 1,
+        x = 23 + q * 6,
+        y = 12 - q * 9,
+        d = 1 + q;
+      g.save();
+      g.globalAlpha = Math.sin(q * Math.PI);
+      g.beginPath();
+      g.moveTo(x - d, y - d);
+      g.lineTo(x + d, y - d);
+      g.lineTo(x - d, y + d);
+      g.lineTo(x + d, y + d);
+      g.stroke();
+      g.restore();
+    }
+  }
+  g.restore();
 }

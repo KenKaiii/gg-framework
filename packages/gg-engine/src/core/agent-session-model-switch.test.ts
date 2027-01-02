@@ -10,10 +10,17 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as GgAgentModule from "@kenkaiiii/gg-agent";
 import type * as McpModule from "./mcp/index.js";
+import type { AgentSessionOptions } from "./agent-session.js";
 import { useFakeHome } from "../test-support/fake-home.js";
 import { stream, StreamResult, type StreamEvent, type StreamResponse } from "@kenkaiiii/gg-ai";
-import { getModel, AuthStorage } from "@kenkaiiii/gg-core";
-import { outputCapForRequest } from "./agent-session.js";
+import {
+  AuthStorage,
+  clearRuntimeModels,
+  getModel,
+  registerRuntimeModels,
+  toModelInfo,
+} from "@kenkaiiii/gg-core";
+import { outputCapForRequest } from "./compaction/policy.js";
 import { getAllMcpServers } from "./mcp/index.js";
 
 vi.mock("@kenkaiiii/gg-ai", async (importOriginal) => ({
@@ -88,6 +95,7 @@ beforeEach(async () => {
         clientId: "oaiapp_test",
         baseUrl: "https://api.openai.com/v1",
       },
+      deepseek: { accessToken: "t", refreshToken: "", expiresAt: Date.now() + 3_600_000 },
       moonshot: { accessToken: "t", refreshToken: "", expiresAt: Date.now() + 3_600_000 },
       "glm-coding": {
         accessToken: "glm-plan-key",
@@ -109,7 +117,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function createSession() {
+async function createSession(extra: Partial<AgentSessionOptions> = {}) {
   const { AgentSession } = await import("./agent-session.js");
   const session = new AgentSession({
     provider: "openai",
@@ -122,6 +130,7 @@ async function createSession() {
     thinkingLevel: "ultra",
     transient: true,
     selfCorrectionHooks: false,
+    ...extra,
   });
   await session.initialize();
   // A conversation must already exist for the switch note to have a job.
@@ -141,6 +150,21 @@ function cachedPrefix(content: string): string {
 }
 
 describe("AgentSession model switch", () => {
+  it("shows the plan window before the first request and across switches", async () => {
+    const session = await createSession();
+    try {
+      expect(session.getContextUsage().size).toBe(500_000);
+      session.setThinkingLevel(undefined);
+      await session.switchModel("anthropic", "claude-sonnet-5-6");
+      expect(session.getThinkingLevel()).toBe("medium");
+      expect(session.getState().accountId).toBeUndefined();
+      await session.switchModel("openai", "gpt-6.3-astra");
+      expect(session.getContextUsage().size).toBe(272_000);
+    } finally {
+      await session.dispose();
+    }
+  });
+
   it("connects Z.AI's MCP servers for GLM-5.3 only, never for GLM-5.4", async () => {
     const { AgentSession } = await import("./agent-session.js");
     const session = new AgentSession({
@@ -222,6 +246,89 @@ describe("AgentSession model switch", () => {
     }
   }, 30_000);
 
+  it("does not start a turn stopped during model preparation", async () => {
+    const controller = new AbortController();
+    const session = await createSession({
+      signal: controller.signal,
+      prepareModel: async () => controller.abort(),
+    });
+    try {
+      await session.prompt("go");
+      expect(controller.signal.aborted).toBe(true);
+      expect(agentLoopMock).not.toHaveBeenCalled();
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it("sizes a run by the context learned just before it, not the cold guess (#206)", async () => {
+    const register = (contextWindow: number, contextWindowKnown: boolean): void =>
+      registerRuntimeModels([
+        toModelInfo(
+          {
+            rawId: "qwen4",
+            endpointId: "ollama",
+            contextWindow,
+            contextWindowKnown,
+            supportsTools: true,
+            supportsImages: false,
+            supportsThinking: true,
+          },
+          { id: "ollama", label: "Ollama", baseUrl: "http://127.0.0.1:9/v1", kind: "ollama" },
+        ),
+      ]);
+    register(4096, false);
+    await new AuthStorage().setCredentials("local:ollama", {
+      accessToken: "local",
+      refreshToken: "",
+      expiresAt: Date.now() + 1_000_000,
+      baseUrl: "http://127.0.0.1:9/v1",
+    });
+    const prepareModel = vi.fn(async () => register(131_072, true));
+    const session = await createSession({ prepareModel });
+    try {
+      await session.switchModel("local", "local/ollama/qwen4");
+      agentLoopMock.mockImplementation(async function* () {
+        yield { type: "agent_done" };
+      });
+      await session.prompt("go");
+      expect(prepareModel).toHaveBeenCalledWith("local/ollama/qwen4", undefined);
+      expect(agentLoopMock.mock.lastCall![1].maxTokens).toBe(16_384);
+    } finally {
+      await session.dispose();
+      clearRuntimeModels((m) => m.provider === "local");
+    }
+  }, 30_000);
+
+  it("reserves the configured trigger on the live model after switching", async () => {
+    await fs.writeFile(
+      path.join(tempHome, ".gg", "settings.json"),
+      JSON.stringify({ compactAtTokens: 800_000 }),
+    );
+    const session = await createSession();
+    try {
+      await session.switchModel("deepseek", "deepseek-v4-pro");
+      agentLoopMock.mockImplementation(async function* () {
+        yield { type: "agent_done" };
+      });
+      await session.prompt("go");
+      expect(agentLoopMock.mock.lastCall![1].maxTokens).toBe(200_000);
+      await session.enhancePrompt("test");
+      expect(vi.mocked(stream).mock.lastCall![0].maxTokens).toBe(200_000);
+      const request = {
+        provider: "deepseek",
+        model: "deepseek-v4-pro",
+        maxTokens: 500_000,
+      } as const;
+      expect(outputCapForRequest(request)).toBe(384_000);
+      expect(outputCapForRequest({ ...request, compactAtTokens: 800_000, maxTokens: 500 })).toBe(
+        500,
+      );
+    } finally {
+      await session.dispose();
+    }
+  });
+
   it("caps output against the model's total window, not the Codex route's input budget", () => {
     const threshold = 0.85;
     // Kimi K2.7 Code: its 262,144 ceiling would fill the whole window.
@@ -233,7 +340,7 @@ describe("AgentSession model switch", () => {
         threshold,
       }),
     ).toBe(39_321);
-    // GPT-6 on the ChatGPT/Codex route: 272K is an input budget, so the 128K
+    // Sol on the ChatGPT plan: 500K is an input budget, so the 128K
     // output stays (the total window is 1.05M).
     expect(
       outputCapForRequest({
@@ -248,7 +355,7 @@ describe("AgentSession model switch", () => {
     expect(
       outputCapForRequest({
         provider: "anthropic",
-        model: "claude-opus-5-5",
+        model: "claude-opus-5-6",
         maxTokens: 128_000,
         threshold,
       }),
@@ -348,17 +455,19 @@ describe("AgentSession model switch", () => {
     const session = await createSession();
     try {
       const before = [...session.getMessages()];
-      await expect(session.switchModel("anthropic", "claude-opus-5-5-fast")).rejects.toMatchObject({
-        name: "PaidModelConfirmationError",
-        modelName: "Claude Opus 5.5 Fast",
-      });
+      await expect(session.switchModel("anthropic", "claude-fable-5-2-fast")).rejects.toMatchObject(
+        {
+          name: "PaidModelConfirmationError",
+          modelName: "Claude Fable 5.2 Fast",
+        },
+      );
       // Nothing changed: same model, no switch note, no marker.
       expect(session.getState().model).toBe("gpt-6.2-sol");
       expect(session.getMessages()).toHaveLength(before.length);
       expect(session.getAppMarkers().filter((m) => m.kind === "model_switch")).toHaveLength(0);
 
-      await session.switchModel("anthropic", "claude-opus-5-5-fast", { confirmPaid: true });
-      expect(session.getState().model).toBe("claude-opus-5-5-fast");
+      await session.switchModel("anthropic", "claude-fable-5-2-fast", { confirmPaid: true });
+      expect(session.getState().model).toBe("claude-fable-5-2-fast");
       // A plan-usage fast tier (Codex) needs no confirmation.
       await session.switchModel("openai", "gpt-6-luna-fast");
       expect(session.getState().model).toBe("gpt-6-luna-fast");

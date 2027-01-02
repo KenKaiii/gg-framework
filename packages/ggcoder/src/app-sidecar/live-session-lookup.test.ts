@@ -1,9 +1,10 @@
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { createDetachedSessions, reattachConversation } from "./detached-sessions.js";
+import { describe, expect, it, vi } from "vitest";
+import { createDetachedSessions } from "./detached-sessions.js";
 import { createLiveSessionLookup, type OpeningClient } from "./live-session-lookup.js";
 import { createSessionHolds } from "./phone-bridge/holds.js";
 
+const CHAT = path.resolve("/home/me/GG Chat");
 const CHANNELS = path.resolve("/home/me/.gg/play/channels");
 const CAPTAIN_FILE = path.resolve("/home/me/.gg/sessions/play/captain.jsonl");
 const CODER_FILE = path.resolve("/home/me/.gg/sessions/app/coder.jsonl");
@@ -11,8 +12,8 @@ const CODER_FILE = path.resolve("/home/me/.gg/sessions/app/coder.jsonl");
 interface Fake {
   id: string;
   cwd: string;
-  mode: "code";
-  chatAgent: "general";
+  mode: "code" | "chat";
+  chatAgent: "general" | "therapist";
   playChannelId: string | null;
   playProject: string | null;
   busy: boolean;
@@ -22,11 +23,11 @@ interface Fake {
 
 function setup() {
   const sessions = new Map<string, Fake>();
-  const add = (id: string, file: string, channel: string, project: string | null = null) => {
+  const add = (id: string, file: string, channel: string | null, project: string | null = null) => {
     const s: Fake = {
       id,
-      cwd: project ?? path.join(CHANNELS, channel),
-      mode: "code",
+      cwd: project ?? (channel ? path.join(CHANNELS, channel) : CHAT),
+      mode: channel ? "code" : "chat",
       chatAgent: "general",
       playChannelId: channel,
       playProject: project,
@@ -44,19 +45,52 @@ function setup() {
   });
   const holds = createSessionHolds({ get: (id) => sessions.get(id), letGo: () => {} });
   const headless = new Set<string>();
+  const newestCheckpoint = vi.fn(async (file: string) => file);
   const lookup = createLiveSessionLookup({
     sessions: () => sessions.values(),
     headless,
     channelIdOfDir: (cwd) =>
       path.dirname(path.resolve(cwd)) === CHANNELS ? path.basename(cwd) : null,
-    reattach: (file, mode, agent) =>
-      reattachConversation(detached, file, mode, agent, async () => null),
-    findHeld: (file, mode, agent, opts) => holds.findHeld(file, mode, agent, opts),
+    newestCheckpoint,
+    reattach: detached.reattach,
+    findHeld: holds.findHeld,
   });
   const open = (client: OpeningClient, cwd: string, sessionPath?: string) =>
-    lookup("code", "general", cwd, sessionPath, client);
-  return { add, detached, holds, headless, open };
+    lookup("code", cwd, sessionPath, client);
+  return { add, detached, holds, headless, open, lookup, newestCheckpoint };
 }
+
+describe("reopening a conversation", () => {
+  it("finds a detached session through the conversation's newest checkpoint", async () => {
+    const t = setup();
+    t.add("a", "/s/compacted.jsonl", null);
+    t.detached.detach("a");
+    t.newestCheckpoint.mockResolvedValue("/s/compacted.jsonl");
+    await expect(t.lookup("chat", CHAT, "/s/original.jsonl", "window")).resolves.toBe("a");
+    expect(t.detached.size).toBe(0);
+  });
+
+  it("skips the lookup when the path matches, and misses an unrelated conversation", async () => {
+    const t = setup();
+    t.add("a", "/s/a.jsonl", null);
+    t.detached.detach("a");
+    await expect(t.lookup("chat", CHAT, "/s/a.jsonl", "window")).resolves.toBe("a");
+    expect(t.newestCheckpoint).not.toHaveBeenCalled();
+    await expect(t.lookup("chat", CHAT, "/s/b.jsonl", "window")).resolves.toBeNull();
+  });
+
+  it("shares a handed-off chat that a phone compacted while the window was away", async () => {
+    const t = setup();
+    const chat = t.add("a", "/s/original.jsonl", null);
+    t.holds.phoneHold("a", "phone:a");
+    chat.chatAgent = "therapist";
+    chat.sessionPath = () => "/s/compacted.jsonl";
+    t.newestCheckpoint.mockResolvedValue("/s/compacted.jsonl");
+    await expect(t.lookup("chat", CHAT, "/s/original.jsonl", "window")).resolves.toBe("a");
+    expect(t.newestCheckpoint).toHaveBeenCalledWith("/s/original.jsonl", CHAT);
+    await expect(t.lookup("code", CHAT, "/s/original.jsonl", "window")).resolves.toBeNull();
+  });
+});
 
 const CLIENTS: OpeningClient[] = ["window", "phone"];
 

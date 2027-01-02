@@ -1,3 +1,6 @@
+import { handleMergeImpact } from "./merge-impact.js";
+import { handleUndo } from "./turn-undo.js";
+import { claimCheckout, handleReviewRoute, ReviewError, selectionOf } from "./review-routes.js";
 import type http from "node:http";
 import type { CheckoutRecord } from "@kenkaiiii/gg-engine/internal/core/checkout-record.js";
 import { log } from "@kenkaiiii/gg-core";
@@ -20,6 +23,7 @@ import {
   GitShipError,
   branchNameFor,
   changeCount,
+  defaultBranchOf,
   partialShipNote,
   readShipState,
   resolveShipAction,
@@ -38,6 +42,7 @@ import {
 
 /** What the branch routes need from their window session. */
 export interface BranchRouteContext {
+  conversationId?: () => string;
   /** The folder this window reads git state from. */
   gitDir: () => string;
   /** The project's latest Proof for new pull requests (opt-in per project). */
@@ -111,7 +116,7 @@ function fallbackMessage(changes: number): GitCommitMessage {
 function lockReason(ctx: BranchRouteContext, shared: string | null): string | null {
   if (ctx.isBusy()) return BUSY;
   if (shared && !ctx.canMove()) {
-    return `${shared} also use this folder. Switch branches from a project window instead.`;
+    return `This folder is shared with ${shared}. Switch branches from a project window instead.`;
   }
   return null;
 }
@@ -123,6 +128,12 @@ export function handleBranchRoutes(
   url: string,
   method: string,
 ): boolean {
+  const owner = ctx.sessionPath() ?? "";
+  if (method === "POST" && url === "/git/merge-impact")
+    return handleMergeImpact(req, res, ctx.gitDir(), owner);
+  if (method === "POST" && url === "/git/undo") return handleUndo(ctx, req, res);
+  if (method === "POST" && url === "/git/review")
+    return handleReviewRoute(req, res, ctx.gitDir(), owner, ctx.conversationId?.());
   // A PR card's live title and state. Only GitHub PR links reach `gh`.
   if (method === "GET" && url.startsWith("/pr-status?")) {
     const target = new URLSearchParams(url.slice("/pr-status?".length)).get("url") ?? "";
@@ -146,7 +157,7 @@ export function handleBranchRoutes(
         const dir = ctx.gitDir();
         const root = await checkoutRoot(dir);
         const shared = root ? await ctx.sharedWith(root) : null;
-        const list = await listBranches(dir);
+        const list = await listBranches(dir, undefined, await defaultBranchOf(dir));
         const setup = root ? await resolveSetupCommand(root) : null;
         const body: BranchesResponse = {
           ...list,
@@ -167,6 +178,7 @@ export function handleBranchRoutes(
     void (async () => {
       const raw = await readBody(req, res);
       if (raw === null) return;
+      let release: (() => void) | undefined;
       let body: { branch?: unknown; create?: unknown; placement?: unknown } = {};
       try {
         body = raw ? (JSON.parse(raw) as typeof body) : {};
@@ -184,10 +196,22 @@ export function handleBranchRoutes(
           json(res, 400, { error: "This folder isn't a git repository." });
           return;
         }
+        release = claimCheckout(root);
         const shared = await ctx.sharedWith(root);
         const locked = lockReason(ctx, shared);
         if (locked) {
           json(res, 409, { error: locked });
+          return;
+        }
+        // Don't silently change the placement the user just reviewed.
+        if (body.placement === "clean" && (shared || (await changeCount(dir)) > 0)) {
+          json(res, 409, {
+            error: "This folder is now shared or has edits. Reopen Branches to review the switch.",
+          });
+          return;
+        }
+        if ((body.placement === "separate" || body.placement === "existing") && !ctx.canMove()) {
+          json(res, 409, { error: "Open a worktree from a project window instead." });
           return;
         }
         // Switching a shared folder moves the other windows too: never under
@@ -204,7 +228,13 @@ export function handleBranchRoutes(
           branch: body.branch,
           create: body.create === true,
           // Shared folder: its own worktree unless the user chose to move them all.
-          isolate: shared !== null && body.placement !== "here",
+          isolate: body.placement === "separate" || (shared !== null && body.placement !== "here"),
+          expectedWorktree:
+            body.placement === "existing"
+              ? true
+              : body.placement === "clean" || body.placement === "separate"
+                ? false
+                : undefined,
           worktreesRoot: ctx.worktreesRoot,
         });
         if (outcome.kind === "moved") {
@@ -237,12 +267,15 @@ export function handleBranchRoutes(
         }
         json(res, 200, { kind: outcome.kind, branch: outcome.branch });
       } catch (error) {
+        if (error instanceof ReviewError) return json(res, 409, { error: error.message });
         if (error instanceof BranchSwitchError) {
           json(res, 409, { error: error.message });
           return;
         }
         log("WARN", "app-sidecar", "branch switch failed", { error: String(error) });
         json(res, 500, { error: "Couldn't switch branches." });
+      } finally {
+        release?.();
       }
     })();
     return true;
@@ -290,10 +323,22 @@ export function handleBranchRoutes(
   if (method === "POST" && url === "/git/ship/message") {
     void (async () => {
       const dir = ctx.gitDir();
-      let changes = 0;
+      const raw = await readBody(req, res);
+      if (raw === null) return;
+      let changes: number;
+      let diff: string;
       try {
-        changes = await changeCount(dir);
-        const diff = await shipDiffForMessage(dir);
+        const selection = selectionOf(JSON.parse(raw)?.selection);
+        const root = await checkoutRoot(dir);
+        if (!root || ctx.isBusy() || (await ctx.othersBusyIn(root)))
+          throw new ReviewError(SHIP_BUSY);
+        changes = selection.paths.length;
+        diff = await shipDiffForMessage(dir, selection, owner);
+      } catch {
+        json(res, 409, { error: "Checkout busy or changes no longer match. Reopen Commit." });
+        return;
+      }
+      try {
         const written = diff ? await ctx.writeCommitMessage(diff) : null;
         const body: GitCommitMessage = written
           ? { ...written, generated: true }
@@ -312,7 +357,14 @@ export function handleBranchRoutes(
     void (async () => {
       const raw = await readBody(req, res);
       if (raw === null) return;
-      let body: { kind?: unknown; message?: unknown; newBranch?: unknown } = {};
+      let release: (() => void) | undefined;
+      let body: {
+        kind?: unknown;
+        message?: unknown;
+        newBranch?: unknown;
+        selection?: unknown;
+        expected?: { branch?: unknown; target?: unknown; upstream?: unknown };
+      } = {};
       try {
         body = raw ? (JSON.parse(raw) as typeof body) : {};
       } catch {
@@ -337,7 +389,7 @@ export function handleBranchRoutes(
           json(res, 400, { error: "This folder isn't a git repository." });
           return;
         }
-        // `add -A` would sweep up another agent's half-finished edits.
+        release = claimCheckout(root);
         if (await ctx.othersBusyIn(root)) {
           json(res, 409, {
             error: "Another window's agent is working in this folder. Wait for it to finish.",
@@ -346,7 +398,12 @@ export function handleBranchRoutes(
         }
         const state = await readShipState(dir);
         const action = resolveShipAction(state);
-        if (action.kind !== body.kind) {
+        if (
+          action.kind !== body.kind ||
+          state.branch !== body.expected?.branch ||
+          action.target !== body.expected?.target ||
+          state.upstream !== body.expected?.upstream
+        ) {
           json(res, 409, { error: "The project changed since this opened. Check it again." });
           return;
         }
@@ -358,7 +415,7 @@ export function handleBranchRoutes(
           const shared = await ctx.sharedWith(root);
           if (shared) {
             json(res, 409, {
-              error: `${shared} also use this folder, so it can't switch to a new branch. Push to ${state.branch ?? "the branch"}, or pick a branch in Branches first.`,
+              error: `This folder is shared with ${shared}, so it can't switch to a new branch. Push to ${state.branch ?? "the branch"}, or pick a branch in Branches first.`,
             });
             return;
           }
@@ -369,7 +426,17 @@ export function handleBranchRoutes(
           );
           previous = state.branch;
         }
+        const selection = action.kind.startsWith("commit")
+          ? selectionOf(body.selection)
+          : undefined;
         const result = await ship({
+          owner,
+          selection,
+          available: async () =>
+            !ctx.isBusy() &&
+            (ctx.sessionPath() ?? "") === owner &&
+            ctx.gitDir() === dir &&
+            !(await ctx.othersBusyIn(root)),
           dir,
           state,
           kind: action.kind,
@@ -382,7 +449,7 @@ export function handleBranchRoutes(
           await ctx.recordCheckout({ branch: result.createdBranch, cwd: root });
           ctx.onSwitched(result.createdBranch, previous);
         }
-        ctx.onShipped(shipNote(result, message));
+        ctx.onShipped(shipNote(result, message, !!selection?.worktree));
         if (result.pr) ctx.onPrOpened(result.pr.url);
         log("INFO", "app-sidecar", "shipped from the Git panel", {
           kind: result.kind,
@@ -391,6 +458,7 @@ export function handleBranchRoutes(
         const ok: GitShipResponse = { ok: true, result };
         json(res, 200, ok);
       } catch (error) {
+        if (error instanceof ReviewError) return json(res, 409, { error: error.message });
         if (error instanceof GitShipError) {
           if (created && error.stage !== "branch") ctx.onSwitched(created, previous);
           if (error.done.length > 0) ctx.onShipped(partialShipNote(error));
@@ -400,6 +468,8 @@ export function handleBranchRoutes(
         }
         log("WARN", "app-sidecar", "ship failed", { error: String(error) });
         json(res, 500, { error: "Couldn't commit or push." });
+      } finally {
+        release?.();
       }
     })();
     return true;

@@ -96,6 +96,16 @@ describe("syncWalkers", () => {
     expect(walkers).toEqual([]);
   });
 
+  it("sends a critter home once its work is done, and back out on a follow-up", () => {
+    let walkers = syncWalkers([], [agent("a", "running")], true);
+    walkers = syncWalkers(walkers, [agent("a", "idle")], false);
+    expect(walkers[0]?.phase).toBe("out");
+    for (let i = 0; i < 20; i++) walkers = stepWalkers(walkers);
+    expect(walkers).toEqual([]);
+    expect(syncWalkers(walkers, [agent("a", "idle")], true)).toEqual([]);
+    expect(syncWalkers(walkers, [agent("a", "running")], false)[0]?.phase).toBe("in");
+  });
+
   it("with reduced motion, finished critters just go", () => {
     const walkers = syncWalkers(
       syncWalkers([], [agent("a", "running")], true),

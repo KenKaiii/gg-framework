@@ -6,15 +6,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 // file covers only the screen: the header, the tabs, and Back.
 vi.mock("./GeneralPage", () => ({ GeneralPage: () => <p>general page</p> }));
 vi.mock("./McpPage", () => ({ McpPage: () => <p>mcp page</p> }));
-vi.mock("./SteroidsPage", () => ({ SteroidsPage: () => <p>steroids page</p> }));
 vi.mock("./AboutPage", () => ({ AboutPage: () => <p>about page</p> }));
 
 vi.mock("./LoginScreen", () => ({ LoginScreen: () => <p>providers page</p> }));
 vi.mock("./agent", () => ({
   waitForReady: () => Promise.resolve(),
   hasModelSource: () => Promise.resolve(false),
-  getSteroidsStatus: () => Promise.resolve({ installed: true, connected: true }),
-  onSteroidsChange: () => () => {},
   getPhoneStatus: vi.fn(() =>
     Promise.resolve({ relay: null, online: false, phones: [], pairing: null }),
   ),
@@ -69,11 +66,38 @@ describe("SettingsScreen", () => {
     expect(screen.queryByText("general page")).toBeNull();
   });
 
-  it("opens on the requested tab", async () => {
-    await renderScreen({ initialTab: "steroids" });
+  it.each([
+    ["horizontal", "ArrowRight", "ArrowLeft"],
+    ["vertical", "ArrowDown", "ArrowUp"],
+  ] as const)(
+    "uses the %s tab list's arrow keys and moves focus",
+    async (orientation, next, back) => {
+      const navSlot =
+        orientation === "vertical" ? render(<aside />).getByRole("complementary") : null;
+      await renderScreen({ navSlot });
+      expect(screen.getByRole("tablist").getAttribute("aria-orientation")).toBe(orientation);
+      const general = screen.getByRole("tab", { name: "General" });
+      general.focus();
+      fireEvent.keyDown(general, { key: orientation === "vertical" ? "ArrowRight" : "ArrowDown" });
+      expect(heading()).toBe("General");
+      fireEvent.keyDown(general, { key: next });
+      expect(heading()).toBe("Phone");
+      const phone = screen.getByRole("tab", { name: "Phone", selected: true });
+      expect(document.activeElement).toBe(phone);
+      await screen.findByRole("button", { name: "Show code" });
+      fireEvent.keyDown(phone, { key: back });
+      expect(heading()).toBe("General");
+      expect(document.activeElement).toBe(general);
+    },
+  );
 
-    expect(heading()).toBe("Steroids");
-    expect(screen.getByRole("tab", { name: "Steroids" }).getAttribute("aria-selected")).toBe(
+  it("opens on the requested tab", async () => {
+    await renderScreen({ initialTab: "providers" });
+
+    expect(heading()).toBe("AI Providers");
+    expect(await screen.findByText("providers page")).toBeTruthy();
+    expect(waiting()).toBe(false);
+    expect(screen.getByRole("tab", { name: "AI Providers" }).getAttribute("aria-selected")).toBe(
       "true",
     );
   });
@@ -114,6 +138,19 @@ describe("SettingsScreen", () => {
     expect(waiting()).toBe(false);
   });
 
+  it("waits on return even after visiting a tab with no holds", async () => {
+    await renderScreen({ initialTab: "remote" });
+    await screen.findByRole("button", { name: "Show code" });
+    const panel = screen.getByRole("tabpanel");
+    fireEvent.click(screen.getByRole("tab", { name: "Phone" }));
+    expect(screen.getByRole("tabpanel")).toBe(panel);
+    fireEvent.click(screen.getByRole("tab", { name: "MCP" }));
+    vi.mocked(getPhoneStatus).mockImplementationOnce(() => new Promise(() => {}));
+    fireEvent.click(screen.getByRole("tab", { name: "Phone" }));
+    expect(waiting()).toBe(true);
+    expect(screen.getByRole("tabpanel").getAttribute("aria-busy")).toBe("true");
+  });
+
   it("never holds a page that has nothing to load", async () => {
     await renderScreen({ initialTab: "remote" });
     fireEvent.click(screen.getByRole("tab", { name: "MCP" }));
@@ -131,10 +168,16 @@ describe("SettingsScreen", () => {
     expect(screen.queryByRole("button", { name: "Start serving" })).toBeNull();
   });
 
-  it("ends with the About tab", async () => {
+  it("lists the Settings pages in order and opens About", async () => {
     await renderScreen();
     const tabs = screen.getAllByRole("tab");
-    expect(tabs[tabs.length - 1]?.textContent).toBe("About");
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "General",
+      "Phone",
+      "AI Providers",
+      "MCP",
+      "About",
+    ]);
 
     fireEvent.click(screen.getByRole("tab", { name: "About" }));
 
@@ -150,4 +193,19 @@ describe("SettingsScreen", () => {
 
     expect(onClose).toHaveBeenCalledOnce();
   });
+});
+
+it("keeps desktop Back visible and filtered tabs reachable by keyboard", async () => {
+  const navSlot = render(<aside />).getByRole("complementary");
+  const { onClose } = await renderScreen({ navSlot });
+  expect(navSlot.querySelector(".side-foot")).toBeNull();
+  const input = screen.getByRole("searchbox");
+  fireEvent.change(input, { target: { value: "ollama" } });
+  expect(screen.getByRole("tab", { name: "AI Providers" }).tabIndex).toBe(0);
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(heading()).toBe("AI Providers");
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(screen.getAllByRole("tab")).toHaveLength(5);
+  fireEvent.click(screen.getByText("Back"));
+  expect(onClose).toHaveBeenCalledOnce();
 });

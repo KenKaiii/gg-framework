@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NO_MARKS, arrangeByMarks, sessionKey, type SessionMarks } from "./session-marks";
 
 afterEach(() => localStorage.clear());
@@ -67,5 +67,81 @@ describe("pin order", () => {
       "/p/two",
       "/p/one",
     ]);
+  });
+});
+
+describe("sections and view", () => {
+  beforeEach(() => vi.resetModules());
+  const stored = (): { id: string; name: string; keys: string[] }[] =>
+    JSON.parse(localStorage.getItem("gg-sidebar-sections") ?? "[]") as never;
+
+  it("keeps pinned and grouped conversations in place after compaction", async () => {
+    const store = await import("./session-marks");
+    store.setPinned("/s/first.jsonl", true);
+    store.setPinned("/s/other.jsonl", true);
+    const id = store.createSection("Work", ["/s/grouped.jsonl"]);
+    store.moveSessionMarks("/s/first.jsonl.gz", "/s/latest.jsonl");
+    store.moveSessionMarks("/s/grouped.jsonl", "/s/new.jsonl");
+    expect([...store.sessionMarks().pinned]).toEqual(["/s/latest.jsonl", "/s/other.jsonl"]);
+    expect(stored()).toEqual([{ id, name: "Work", keys: ["/s/new.jsonl"] }]);
+  });
+
+  it("makes, renames and deletes a section, moving rows in and out", async () => {
+    const store = await import("./session-marks");
+    store.setPinned("/s/a.jsonl", true);
+    const id = store.createSection("  Release   work ", ["/s/a.jsonl.gz", "/s/b.jsonl"]);
+    expect(stored()).toEqual([{ id, name: "Release work", keys: ["/s/a.jsonl", "/s/b.jsonl"] }]);
+    // Moving in unpins, so the row shows in its section.
+    expect(JSON.parse(localStorage.getItem("gg-sidebar-pinned") ?? "[]")).toEqual([]);
+    const other = store.createSection("Later");
+    store.moveToSection(["/s/b.jsonl"], other);
+    expect(stored().map((s) => s.keys)).toEqual([["/s/a.jsonl"], ["/s/b.jsonl"]]);
+    store.moveToSection(["/s/a.jsonl"], null);
+    expect(stored()[0]?.keys).toEqual([]);
+    store.renameSection(other, "Someday");
+    store.renameSection(other, "   ");
+    expect(stored()[1]?.name).toBe("Someday");
+    store.deleteSection(id);
+    expect(stored().map((s) => s.name)).toEqual(["Someday"]);
+    expect(store.createSection(" ")).toBe("");
+  });
+
+  it("finds a row's section and drops a deleted session from it", async () => {
+    const store = await import("./session-marks");
+    const id = store.createSection("Bugs", ["/s/c.jsonl"]);
+    expect(store.sectionOf(store.sessionMarks(), "/s/c.jsonl.gz")?.id).toBe(id);
+    store.forgetSession("/s/c.jsonl");
+    expect(store.sectionOf(store.sessionMarks(), "/s/c.jsonl")).toBeUndefined();
+    expect(stored()[0]?.keys).toEqual([]);
+  });
+
+  it("drops malformed stored sections and keeps a key in its first section", async () => {
+    localStorage.setItem(
+      "gg-sidebar-sections",
+      JSON.stringify([
+        { id: "a", name: "One", keys: ["/s/a.jsonl", 3] },
+        { id: "b", name: "", keys: [] },
+        { id: "c", name: "Two", keys: ["/s/a.jsonl", "/s/b.jsonl"] },
+        null,
+      ]),
+    );
+    localStorage.setItem("gg-sidebar-view", JSON.stringify({ group: "none", sort: "weird" }));
+    const m = (await import("./session-marks")).sessionMarks();
+    expect(m.sections).toEqual([
+      { id: "a", name: "One", keys: ["/s/a.jsonl"] },
+      { id: "c", name: "Two", keys: ["/s/b.jsonl"] },
+    ]);
+    expect(m.view).toEqual({ group: "none", sort: "active" });
+  });
+
+  it("remembers the view", async () => {
+    const store = await import("./session-marks");
+    expect(store.sessionMarks().view).toEqual({ group: "project", sort: "active" });
+    store.setSidebarLayout({ sort: "created" });
+    store.setSidebarLayout({ group: "none" });
+    expect(JSON.parse(localStorage.getItem("gg-sidebar-view") ?? "{}")).toEqual({
+      group: "none",
+      sort: "created",
+    });
   });
 });

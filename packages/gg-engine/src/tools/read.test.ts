@@ -98,6 +98,27 @@ describe("createReadTool", () => {
     });
   });
 
+  it.each([
+    ["mp3", "audio/mpeg"],
+    ["wav", "audio/wav"],
+    ["m4a", "audio/mp4"],
+    ["ogg", "audio/ogg"],
+    ["weba", "audio/webm"],
+  ])("reads .%s as audio only on an eligible connection", async (ext, mediaType) => {
+    const file_path = path.join(tmpDir, `clip.${ext}`);
+    await fs.writeFile(file_path, "audio");
+    let supportsAudio = true;
+    const tool = createReadTool(tmpDir, undefined, undefined, undefined, () => ({ supportsAudio }));
+    expect(await tool.execute({ file_path }, ctx("a"))).toMatchObject({
+      content: [
+        { type: "text", text: `Read audio file ${file_path} [${mediaType}]` },
+        { type: "audio", mediaType, data: "YXVkaW8=" },
+      ],
+    });
+    supportsAudio = false;
+    expect(await tool.execute({ file_path }, ctx("b"))).toContain("Binary file:");
+  });
+
   it("detects non-image binary files and returns size notice", async () => {
     const filePath = path.join(tmpDir, "archive.zip");
     const buf = Buffer.alloc(128, 0xff);

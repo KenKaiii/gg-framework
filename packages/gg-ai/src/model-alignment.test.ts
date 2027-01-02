@@ -11,6 +11,17 @@ async function captureRequest(options: Omit<StreamOptions, "apiKey" | "fetch">) 
     streaming: false,
     fetch: async (_url, init) => {
       body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      if (options.provider === "anthropic") {
+        return Response.json({
+          id: "msg_alignment",
+          type: "message",
+          role: "assistant",
+          model: options.model,
+          content: [{ type: "text", text: "ok" }],
+          stop_reason: "end_turn",
+          usage: { input_tokens: 1, output_tokens: 1 },
+        });
+      }
       return new Response(
         JSON.stringify({
           id: "alignment-test",
@@ -37,6 +48,50 @@ async function captureRequest(options: Omit<StreamOptions, "apiKey" | "fetch">) 
 const messages: Message[] = [{ role: "user", content: "hello" }];
 
 describe("model settings on the wire", () => {
+  it.each(["claude-opus-5-6", "claude-sonnet-5-6"])(
+    "sends the 5.6 contract for %s",
+    async (model) => {
+      const body = await captureRequest({
+        provider: "anthropic",
+        model,
+        thinking: "xhigh",
+        maxTokens: 128_000,
+        temperature: 0.3,
+        messages: [
+          ...messages,
+          {
+            role: "assistant",
+            content: [
+              { type: "thinking", text: "", signature: "signed-block" },
+              { type: "text", text: "ready" },
+            ],
+          },
+          { role: "user", content: "continue" },
+        ],
+      });
+      expect(body).toMatchObject({
+        model,
+        max_tokens: 128_000,
+        output_config: { effort: "xhigh" },
+        thinking: {
+          type: "adaptive",
+          display: "omitted",
+          block_binding: { prefix_mismatch_behavior: "drop_block" },
+        },
+      });
+      expect(body.messages).toContainEqual({
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "", signature: "signed-block" },
+          { type: "text", text: "ready" },
+        ],
+      });
+      expect(body).not.toHaveProperty("speed");
+      expect(body).not.toHaveProperty("temperature");
+      expect(body.thinking).not.toHaveProperty("budget_tokens");
+    },
+  );
+
   it.each([
     { provider: "glm" as const, model: "glm-5.3" },
     { provider: "moonshot" as const, model: "kimi-k3" },

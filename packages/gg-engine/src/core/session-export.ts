@@ -114,8 +114,7 @@ function toolResultText(content: ToolResultContent): string {
   const parts: string[] = [];
   for (const block of content) {
     if (block.type === "text") parts.push(block.text);
-    else if (block.type === "image") parts.push(`[image: ${block.mediaType}]`);
-    else if (block.type === "video") parts.push(`[video: ${block.mediaType}]`);
+    else parts.push(`[${block.type}: ${block.mediaType}]`);
   }
   return parts.join("\n");
 }

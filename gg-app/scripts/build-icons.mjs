@@ -1,11 +1,11 @@
 // Builds GG Coder's whole icon set from one piece of art: icon-art.png, a
-// full-bleed 1024px square (blue dot critter on charcoal).
+// full-bleed 1024px portrait from build-yaa.mjs.
 //
 //   node gg-app/scripts/build-icons.mjs
 //
 // Writes, under gg-app/:
 //   src-tauri/icons/*.png, icon.icns, icon.ico   desktop app + Windows tiles
-//   src-tauri/icons/tray-mac.png                 macOS menu-bar template (black on clear)
+//   src-tauri/icons/tray-mac.png                 macOS menu-bar template (Yaa silhouette, black on clear)
 //   src-tauri/icons/ios/*, android/*             mobile sets
 //   installer/logo.png                           NSIS installer art (copy of 256px)
 //   public/favicon.png                           browser-tab icon for index.html
@@ -26,21 +26,7 @@ const require = createRequire(join(app, "..", "packages", "gg-engine", "package.
 const sharp = require("sharp");
 
 const ART = readFileSync(join(app, "icon-art.png"));
-const BG = "#18191c"; // the art's background, for opaque and adaptive fills
-
-/** The art's 10 × 10 dot grid: "o" dot, "." empty, "p" pupil. Drives the tray template. */
-export const FACE = [
-  "oooooooooo",
-  "oooooooooo",
-  "oooooooooo",
-  "oop.oop.oo",
-  "oo..oo..oo",
-  "oooooooooo",
-  "oooooooooo",
-  "oooooooooo",
-  "oooooooooo",
-  "oooooooooo",
-];
+export const BG = "#469dff"; // the art's background, for opaque and adaptive fills
 
 /** Continuous-corner rounded square ("squircle") at x,y with side s. */
 function squircle(x, y, s) {
@@ -54,18 +40,19 @@ function squircle(x, y, s) {
   );
 }
 
-/** Black dots on clear, for the macOS menu-bar template. */
-export function traySvg(size) {
-  const cell = size / FACE[0].length;
-  let dots = "";
-  FACE.forEach((row, y) =>
-    [...row].forEach((c, x) => {
-      if (c === ".") return;
-      const r = cell * (c === "p" ? 0.26 : 0.42);
-      dots += `<circle cx="${(x + 0.5) * cell}" cy="${(y + 0.5) * cell}" r="${r}"/>`;
-    }),
-  );
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}"><g fill="#000">${dots}</g></svg>`;
+// A high-contrast cutout at menu-bar scale: a colour key would punch through Yaa's highlights.
+function trayPng(size, inset = 0.9) {
+  const o = (136 / inset - 136) / 2;
+  const face = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${-o} ${-o} ${136 / inset} ${136 / inset}">
+    <mask id="face">
+      <path d="${squircle(0, 0, 136)}" fill="white"/>
+      <ellipse cx="43" cy="60" rx="12" ry="20"/><ellipse cx="93" cy="60" rx="12" ry="20"/>
+      <ellipse cx="23" cy="88" rx="10" ry="7"/><ellipse cx="113" cy="88" rx="10" ry="7"/>
+      <path d="M56 89 Q68 103 80 89" fill="none" stroke="black" stroke-width="9" stroke-linecap="round"/>
+    </mask>
+    <rect width="136" height="136" mask="url(#face)"/>
+  </svg>`;
+  return sharp(Buffer.from(face)).png();
 }
 
 /**
@@ -113,7 +100,7 @@ const ANDROID_FG = { shape: "squircle", inset: 0.6 }; // inside the 66dp safe zo
 const TRAY = { tray: true };
 
 async function png(size, variant, { opaque = false } = {}) {
-  let img = variant.tray ? sharp(Buffer.from(traySvg(size))).png() : await tile(size, variant);
+  let img = variant.tray ? await trayPng(size) : await tile(size, variant);
   if (opaque)
     img = sharp(await img.toBuffer())
       .flatten({ background: BG })
@@ -227,7 +214,7 @@ async function main() {
   // Android launcher icons (legacy, round, adaptive foreground).
   for (const [density, size, fg] of [
     ["mdpi", 48, 108],
-    ["hdpi", 49, 162],
+    ["hdpi", 72, 162],
     ["xhdpi", 96, 216],
     ["xxhdpi", 144, 324],
     ["xxxhdpi", 192, 432],

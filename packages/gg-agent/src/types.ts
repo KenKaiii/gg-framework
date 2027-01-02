@@ -8,6 +8,7 @@ import type {
   ToolResultContent,
   Usage,
   StreamOptions,
+  ProviderConnection,
 } from "@kenkaiiii/gg-ai";
 import type { StreamRulesConfig } from "./stream-rules.js";
 
@@ -32,6 +33,7 @@ export type ToolExecuteResult = string | StructuredToolResult;
 // ── Tool Context ────────────────────────────────────────────
 
 export interface ToolContext {
+  transportSessionId?: string;
   signal: AbortSignal;
   toolCallId: string;
   onUpdate?: (update: unknown) => void;
@@ -56,6 +58,8 @@ export interface AgentTool<T extends z.ZodType = z.ZodType> extends Tool {
    * message — becomes unreachable.
    */
   timeoutMs?: number;
+  // Extra time for validated per-call deadlines; transports need the bound before parsing.
+  timeoutExtension?: { maxMs: number; forArgs(args: z.infer<T>): number };
   /**
    * Whether a mid-run steering message may preempt this tool. Defaults to
    * true, except for atomic file mutators (`edit`, `write`, …) which always
@@ -195,6 +199,8 @@ export interface AgentTruncatedEvent {
   reason: "max_tokens" | "refusal" | "provider_error" | "empty_response";
   /** True when the loop injected a continuation and will keep going. */
   continued: boolean;
+  /** `empty_response` only: reasoning used the whole output limit, leaving no reply. */
+  outputLimit?: boolean;
 }
 
 export interface AgentRetryEvent {
@@ -322,6 +328,14 @@ export interface TransformContextOptions {
   pendingMessages: Message[];
 }
 
+/** Where in the run `getSteeringMessages` is being polled. */
+export interface SteeringPollContext {
+  /** The model ended its turn without tool calls; a non-empty result restarts it. */
+  atStop: boolean;
+  /** Claude Code only: a tool just started, so a note sent now joins the turn that reads its result. */
+  toolRunning?: boolean;
+}
+
 export interface AgentOptions {
   provider: StreamOptions["provider"];
   model: string;
@@ -378,6 +392,8 @@ export interface AgentOptions {
   providerOptions?: StreamOptions["providerOptions"];
   /** Custom fetch implementation forwarded to the provider transport. */
   fetch?: StreamOptions["fetch"];
+  // A session can retain its recovered connection across runs and dispose it on close.
+  providerConnection?: ProviderConnection;
   /** OpenAI service tier for latency-sensitive first-party API requests. */
   serviceTier?: StreamOptions["serviceTier"];
   /** OpenAI strict tool schema override (see StreamOptions). */
@@ -436,9 +452,12 @@ export interface AgentOptions {
    * Polled after tool execution completes each turn. Returns user messages
    * to inject into the conversation before the next LLM call (steering).
    * Return null/empty to inject nothing. Messages are consumed (cleared)
-   * on read.
+   * on read. `context.atStop` is set when the model just ended its turn: anything
+   * returned then starts another model call, so context-only notes should wait.
    */
-  getSteeringMessages?: () => Promise<Message[] | null> | Message[] | null;
+  getSteeringMessages?: (
+    context?: SteeringPollContext,
+  ) => Promise<Message[] | null> | Message[] | null;
   /**
    * Instant interrupt (codex `instant_interrupt`): subscribe to "a steering
    * message just arrived". While tools are running, the listener preempts

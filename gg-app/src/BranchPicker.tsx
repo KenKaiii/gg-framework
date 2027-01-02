@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes } from "react";
 import { getGitBranches, switchGitBranch, type BranchPlacement, type GitBranches } from "./agent";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 import { Choice, Field } from "./settings-ui";
 import { RowsSkeleton } from "./Skeleton";
 
@@ -15,8 +17,8 @@ export function lastCommitLabel(seconds: number, now: number): string {
 }
 
 const PLACEMENT_OPTIONS: readonly (readonly [BranchPlacement, string])[] = [
-  ["worktree", "In its own worktree, for this window only"],
-  ["here", "Here, switching the other windows too"],
+  ["worktree", "Own worktree"],
+  ["here", "This folder"],
 ];
 
 /**
@@ -25,14 +27,22 @@ const PLACEMENT_OPTIONS: readonly (readonly [BranchPlacement, string])[] = [
  * worktree, so theirs stays where it is.
  */
 export function BranchPicker({
+  checkout,
   running,
   onMoveToWorktree,
+  returnBranch,
+  dirty = 0,
 }: {
+  checkout?: string | null;
   running: boolean;
+  returnBranch?: string;
+  dirty?: number;
   onMoveToWorktree?: (path: string, sessionPath: string | null) => Promise<void>;
 }): React.ReactElement {
   // The clock is read when the list arrives, so ages don't shift per render.
-  const [data, setData] = useState<{ list: GitBranches; at: number } | null>(null);
+  const [data, setData] = useState<{ list: GitBranches; at: number; checkout?: string } | null>(
+    null,
+  );
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<string | null>(null);
@@ -42,12 +52,14 @@ export function BranchPicker({
   const [placement, setPlacement] = useState<BranchPlacement>("worktree");
 
   useEffect(() => {
+    if (checkout === null) return;
     let cancelled = false;
     getGitBranches()
       .then((branches) => {
         if (!cancelled) {
-          setData({ list: branches, at: Date.now() });
+          setData({ list: branches, at: Date.now(), checkout });
           setFailed(false);
+          setPending(null);
         }
       })
       .catch(() => {
@@ -56,7 +68,7 @@ export function BranchPicker({
     return () => {
       cancelled = true;
     };
-  }, [reload]);
+  }, [checkout, reload]);
 
   if (failed) return <p className="deck-note">Couldn&apos;t read this project&apos;s branches.</p>;
   if (!data) return <RowsSkeleton label="Reading branches…" />;
@@ -65,27 +77,56 @@ export function BranchPicker({
 
   const needle = query.trim();
   const lower = needle.toLowerCase();
-  const shown = list.branches.filter((b) => b.name.toLowerCase().includes(lower));
+  const matches = list.branches.filter((b) => b.name.toLowerCase().includes(lower));
+  const target = matches.find((b) => b.name === returnBranch && !b.current);
+  const shown = target ? [target, ...matches.filter((b) => b !== target)] : matches;
+  const normal = list.sharedWith ? placement : "worktree";
+  const returning = target?.worktree
+    ? "existing"
+    : normal === "here"
+      ? "here"
+      : list.sharedWith || dirty > 0
+        ? "separate"
+        : "clean";
+  const returnLabel =
+    returning === "existing"
+      ? "Open worktree"
+      : returning === "separate"
+        ? "New worktree"
+        : "Switch here";
+  const from = list.current ?? "this commit";
+  const returnDetail =
+    returning === "existing"
+      ? `This folder stays on ${from}`
+      : returning === "separate"
+        ? `This folder stays on ${from}${dirty > 0 ? " with its uncommitted changes" : ""}`
+        : dirty > 0
+          ? `Can carry uncommitted changes from ${from}`
+          : null;
+  const makesWorktree = list.sharedWith
+    ? placement === "worktree"
+    : target !== undefined && returning === "separate";
   const canCreate = needle.length > 0 && !list.branches.some((b) => b.name === needle);
   const locked = running ? "Switching branches waits until the agent finishes." : list.locked;
-  const busy = pending !== null || locked !== null;
+  const busy = pending !== null || locked !== null || checkout !== data.checkout;
 
   async function pick(branch: string, create: boolean): Promise<void> {
     setPending(branch);
     setError(null);
     try {
-      const shared = data?.list.sharedWith !== null && data?.list.sharedWith !== undefined;
-      const result = await switchGitBranch(branch, create, shared ? placement : "worktree");
+      const result = await switchGitBranch(
+        branch,
+        create,
+        branch === target?.name ? returning : normal,
+      );
       if (result.kind === "moved") {
         if (!onMoveToWorktree) throw new Error(`“${branch}” is open in ${result.path}.`);
         await onMoveToWorktree(result.path, result.sessionPath);
-        return;
       }
       setQuery("");
-      setReload((n) => n + 1);
+      if (result.kind !== "moved" || checkout === undefined) setReload((n) => n + 1);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
       setPending(null);
     }
   }
@@ -94,7 +135,6 @@ export function BranchPicker({
     <div className="branch-picker">
       <Field
         className="branch-filter"
-        wide
         type="text"
         value={query}
         placeholder="Filter or name a new branch"
@@ -110,76 +150,101 @@ export function BranchPicker({
         }}
       />
       {locked ? (
-        <p className="deck-note">{locked}</p>
+        <p className="sp-empty">{locked}</p>
       ) : list.sharedWith ? (
         <div className="branch-placement">
-          <p className="deck-note">
-            {list.sharedWith} also use this folder. Open the branch you pick:
-          </p>
+          <span className="sp-meta">
+            {placement === "here" ? "Also switches" : "Shared with"} {list.sharedWith}
+          </span>
           <Choice
-            label="Open the branch you pick"
+            label="Open the branch you pick in"
             value={placement}
             options={PLACEMENT_OPTIONS}
             onChange={setPlacement}
           />
-          {placement === "worktree" && list.setup && (
-            <p className="deck-note branch-setup">
-              A new worktree runs <code>{list.setup}</code> first.
-            </p>
-          )}
         </div>
       ) : null}
-      {error && (
-        <p className="deck-note" role="alert">
-          {error}
-        </p>
-      )}
       <ul
-        className="git-list"
+        className="sp-list"
         aria-label="Branches"
         aria-busy={pending !== null || undefined}
         hidden={shown.length === 0 && !canCreate}
       >
         {canCreate && (
           <li>
-            <button
-              type="button"
-              className="git-row git-link branch-row"
+            <BranchRow
+              icon="add"
+              name={`Create branch “${needle}”`}
+              end={pending === needle ? "Creating…" : `from ${from}`}
               disabled={busy}
               onClick={() => void pick(needle, true)}
-            >
-              <span className="git-title trunc">Create branch “{needle}”</span>
-              <span className="git-meta">
-                {pending === needle ? "Creating…" : `from ${list.current ?? "this commit"}`}
-              </span>
-            </button>
+            />
           </li>
         )}
         {shown.map((b) => (
           <li key={b.name}>
-            <button
-              type="button"
-              className="git-row git-link branch-row"
+            <BranchRow
+              icon={b.current ? "check" : "branch"}
+              name={b.name}
+              detail={b === target && !locked ? returnDetail : null}
+              end={
+                pending === b.name
+                  ? "Switching…"
+                  : b === target
+                    ? returnLabel
+                    : b.current
+                      ? "Current"
+                      : b.worktree
+                        ? "Open worktree"
+                        : lastCommitLabel(b.updatedAt, now)
+              }
               aria-current={b.current || undefined}
               disabled={b.current || busy}
               title={b.worktree ? `Checked out in ${b.worktree}` : b.name}
               onClick={() => void pick(b.name, false)}
-            >
-              <span className="git-title trunc">{b.name}</span>
-              <span className="git-meta">
-                {pending === b.name
-                  ? "Switching…"
-                  : b.current
-                    ? "Current"
-                    : b.worktree
-                      ? "Open in another folder"
-                      : lastCommitLabel(b.updatedAt, now)}
-              </span>
-            </button>
+            />
           </li>
         ))}
       </ul>
-      {shown.length === 0 && !canCreate && <p className="deck-note">No branches match.</p>}
+      {shown.length === 0 && !canCreate && <p className="sp-empty">No branches match.</p>}
+      {/* Under the list: above it, a failure would push another branch under the pointer. */}
+      {error && (
+        <p className="sp-empty" role="alert">
+          {error}
+        </p>
+      )}
+      {makesWorktree && !locked && list.setup && (
+        <p className="sp-empty branch-setup">
+          A new worktree runs <code>{list.setup}</code> first.
+        </p>
+      )}
     </div>
+  );
+}
+
+/** The Git panel's row (`sp-row`), as a branch: what picking it does sits beside the name. */
+function BranchRow({
+  icon,
+  name,
+  detail = null,
+  end,
+  ...button
+}: {
+  icon: IconName;
+  name: string;
+  detail?: string | null;
+  end: string;
+} & ButtonHTMLAttributes<HTMLButtonElement>): React.ReactElement {
+  return (
+    <button type="button" className="sp-row" data-dust="" {...button}>
+      <span className="sp-row-icon">
+        <Icon name={icon} size={14} />
+      </span>
+      <span className="sp-row-text">
+        <span className="sp-row-name">{name}</span>
+        {detail && <span className="sp-row-detail">{detail}</span>}
+      </span>
+      <span className="sp-row-end">{end}</span>
+    </button>
   );
 }

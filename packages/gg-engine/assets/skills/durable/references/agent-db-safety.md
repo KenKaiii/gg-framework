@@ -33,7 +33,7 @@ Never print full connection strings; show host and database name only.
 
 | Store | Read-only pattern |
 |---|---|
-| Postgres | Dedicated role with `SELECT` only; or `psql` with `BEGIN READ ONLY;` / `SET default_transaction_read_only = on` (a session setting, not a security boundary) |
+| Postgres | Dedicated role with `SELECT` only; or `psql` with `BEGIN READ ONLY;` / `SET default_transaction_read_only = on` (a session setting, not a security boundary; use `SET` only on a direct connection, because through a transaction pooler it leaks to other clients or is lost) |
 | MySQL | User with `SELECT` grant only; `START TRANSACTION READ ONLY` |
 | SQLite | Open with `?mode=ro` or `sqlite3 -readonly`; or inspect a copy |
 | MongoDB | User with the `read` role |
@@ -49,7 +49,7 @@ Recommend the user create the read-only role; do not create roles on production 
 | Supabase | Branching (preview branches) or restore into a new project |
 | PlanetScale | Development branches |
 | Any Postgres | `pg_dump` → local container; or provider snapshot restored to a new instance |
-| SQLite / D1 / Turso | Copy the file; D1/Turso restore to a point into a new database where supported |
+| SQLite / D1 / Turso | SQLite: `VACUUM INTO 'copy.db'` or `.backup` (a plain file copy of a live database can miss the WAL or be corrupt). D1/Turso: restore a past point into a new database where supported |
 
 Run the migration on the branch, record the result and timing, then present the production step for the user's go-ahead.
 
@@ -69,7 +69,7 @@ Run the migration on the branch, record the result and timing, then present the 
 
 ## Dry-run counts
 
-Before any `DELETE`/`UPDATE` you are asked to run: execute the same `WHERE` as `SELECT count(*)` (and a sample of ids), show the user, then run inside a transaction and check the affected count matches before `COMMIT`.
+Before any `DELETE`/`UPDATE` you are asked to run: execute the same `WHERE` as `SELECT count(*)` (and a sample of ids), show the user, meet rule 3 in `SKILL.md` (verified backup, exact command shown, explicit go-ahead), then run inside a transaction and check the affected count matches before `COMMIT`.
 
 ---
 

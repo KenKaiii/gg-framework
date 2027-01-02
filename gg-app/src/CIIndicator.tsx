@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { openUrl, type GitHubCI } from "./agent";
 import { ShimmerText } from "./ShimmerText";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 
 /** Only runs observed in flight get a completion indicator; old history stays hidden. */
 export function CIIndicator({ ci }: { ci?: GitHubCI | null }): React.ReactElement | null {
@@ -71,7 +71,7 @@ export function CIIndicator({ ci }: { ci?: GitHubCI | null }): React.ReactElemen
           aria-label="Dismiss CI failure"
           onClick={() => setHiddenKey(key)}
         >
-          <SolarIcon name="close" />
+          <Icon name="close" />
         </button>
       )}
     </span>

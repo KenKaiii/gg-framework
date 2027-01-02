@@ -39,6 +39,7 @@ describe("toolActivity", () => {
     ["browser", { url: "x" }, "running", "Using browser"],
     ["start_job", { project: "/Users/me/gg-app" }, "delegating", "Starting a job in gg-app"],
     ["start_job", {}, "delegating", "Starting a job"],
+    ["stop_job", { project: "/work/site" }, "delegating", "Stopping the coder in site"],
     ["channel_status", {}, "searching", "Checking on the coders"],
   ])("%s %j → %s", (name, args, activity, text) => {
     expect(toolActivity(row(name, args))).toEqual({ activity, text });

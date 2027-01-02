@@ -42,8 +42,8 @@ function floorStatus(agent: SubAgentLine, aborted: boolean): FloorAgentStatus {
 }
 
 /**
- * Flatten the transcript's sub-agent groups into one agent list. Keys carry
- * the group id because resumed history rows reuse positional ids.
+ * Flatten the transcript's sub-agent groups into one agent list, each keyed by
+ * its group and its own id.
  */
 export function collectFloorAgents(groups: readonly CritterGroup[]): FloorAgent[] {
   return groups.flatMap((group) =>
@@ -60,7 +60,7 @@ export function collectFloorAgents(groups: readonly CritterGroup[]): FloorAgent[
   );
 }
 
-/** Out on the lane: still working, or waiting between tools. */
+/** Out on the lane: still working. An idle one has finished and only stays available for a follow-up. */
 export function isOut(agent: FloorAgent): boolean {
-  return agent.status === "running" || agent.status === "idle";
+  return agent.status === "running";
 }

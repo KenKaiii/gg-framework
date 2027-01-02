@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { theme } from "./theme";
 import { Badge } from "./Badge";
 import { ConfirmModal } from "./ConfirmModal";
@@ -131,7 +131,7 @@ export function ProjectWorktrees({
                 disabled={removing !== null}
                 onClick={() => (atRisk(w) ? setConfirm(w) : void remove(w, false))}
               >
-                <SolarIcon name="close" />
+                <Icon name="close" />
               </button>
             )}
           </div>

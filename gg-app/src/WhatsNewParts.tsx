@@ -19,6 +19,7 @@ export interface LoungeProps {
  */
 const HIGHLIGHT_TERMS = [
   "MiMo-V2.5-Pro-UltraSpeed",
+  "GPT-6.3 Astra",
   "GPT-6.2 Astra",
   "GPT-6.2 Sol",
   "GPT-6 Astra",
@@ -41,7 +42,6 @@ const HIGHLIGHT_TERMS = [
   "Sakana Fugu",
   "Fugu Ultra",
   "Radio Paradise",
-  "Steroids",
   "Prompt Enhancer",
   "Send to GG Coder",
   "Grant Permissions",
@@ -121,19 +121,19 @@ export function ReleaseHistory({
       aria-label={title}
       style={{ "--i": delay } as CSSProperties}
     >
-      <h2 className="wn-history-title">
-        <span>{title}</span>
-      </h2>
+      <h2 className="wn-history-title">{title}</h2>
       {sections.map((section) => (
         <div className="wn-history-release" key={section.version}>
-          <h3 className="wn-history-version">
+          <h3 className="wn-section-head">
             <span>{`v${section.version}`}</span>
             <time dateTime={section.date}>{shortDate(section.date)}</time>
           </h3>
-          <ul className="wn-history-list">
+          <ul className="wn-rows cs-rows">
             {section.items.map((item, i) => (
-              <li key={i} className="wn-history-item">
-                <FeatureCopy item={item} as="h4" />
+              <li key={i} className="cs-row">
+                <div className="cs-txt">
+                  <FeatureCopy item={item} as="h4" />
+                </div>
               </li>
             ))}
           </ul>

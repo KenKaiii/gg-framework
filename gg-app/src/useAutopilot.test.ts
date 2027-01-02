@@ -8,13 +8,10 @@ import { useAutopilot } from "./useAutopilot";
 // playSound builds an <audio> element, which jsdom can't play.
 vi.mock("./sounds", () => ({ playSound: vi.fn() }));
 import { driveAutopilotCycle } from "@kenkaiiii/gg-engine/internal/core/autopilot-cycle.js";
-import {
-  CORPUS_UNVERIFIED_REASON,
-  parseAutopilotVerdict,
-} from "@kenkaiiii/gg-engine/internal/core/autopilot-verdict.js";
+import { parseAutopilotVerdict } from "@kenkaiiii/gg-engine/internal/core/autopilot-verdict.js";
 
-describe("Autopilot evidence limitation delivery", () => {
-  it("carries a parsed warning through the cycle event into the live transcript", async () => {
+describe("Autopilot verdict delivery", () => {
+  it("carries a parsed decision through the cycle event into the live transcript", async () => {
     let items: Item[] = [];
     let id = 0;
     const { result } = renderHook(() =>
@@ -26,7 +23,7 @@ describe("Autopilot evidence limitation delivery", () => {
       }),
     );
     const unexpected = async () => {
-      throw new Error("A limitation must not trigger another run");
+      throw new Error("A human decision must not trigger another run");
     };
     await act(async () =>
       driveAutopilotCycle({
@@ -36,8 +33,7 @@ describe("Autopilot evidence limitation delivery", () => {
         isPlanMode: () => false,
         planPending: () => false,
         resetReviewer: async () => {},
-        review: async () =>
-          parseAutopilotVerdict('{"verdict":"ALL_CLEAR","evidenceLimitation":"corpus_unverified"}'),
+        review: async () => parseAutopilotVerdict("HUMAN\nChoose a target."),
         reviewPlan: unexpected,
         acceptPlan: unexpected,
         runImplement: unexpected,
@@ -53,8 +49,8 @@ describe("Autopilot evidence limitation delivery", () => {
     expect(items).toEqual([
       expect.objectContaining({
         kind: "autopilot",
-        phase: "done",
-        reason: CORPUS_UNVERIFIED_REASON,
+        phase: "human",
+        reason: "Choose a target.",
       }),
     ]);
     expect(result.current.autopilotReviewing).toBe(false);

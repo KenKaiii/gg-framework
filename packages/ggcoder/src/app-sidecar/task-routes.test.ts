@@ -14,6 +14,12 @@ import path from "node:path";
 import { configureAppDataDir } from "@kenkaiiii/gg-core";
 import { isKnowledgeOff } from "@kenkaiiii/gg-engine/internal/core/knowledge-switch.js";
 
+const getGitHubPage = vi.hoisted(() => vi.fn());
+vi.mock("../utils/git-overview.js", () => ({ getGitHubPage }));
+vi.mock("@kenkaiiii/gg-engine/internal/utils/github.js", () => ({
+  getGitHubRepoSlug: () => "me/shop",
+}));
+
 // The real store writes under the user's home directory.
 const store = vi.hoisted(() => ({ tasks: [] as TaskRecord[] }));
 vi.mock("@kenkaiiii/gg-engine/internal/core/tasks-store.js", () => ({
@@ -41,12 +47,13 @@ interface Reply {
 
 type Handler = typeof handleTaskRoutes;
 
-function post(handler: Handler, ctx: object, url: string, body: unknown): Promise<Reply> {
+function request(handler: Handler, ctx: object, url: string, body?: unknown): Promise<Reply> {
   let resolve: (reply: Reply) => void = () => {};
   const reply = new Promise<Reply>((r) => (resolve = r));
   let status = 0;
   const res = {
     headersSent: false,
+    once: vi.fn(),
     writeHead(code: number) {
       status = code;
       this.headersSent = true;
@@ -56,18 +63,41 @@ function post(handler: Handler, ctx: object, url: string, body: unknown): Promis
       resolve({ status, body: JSON.parse(payload) as unknown });
     },
   };
-  const req = Readable.from([Buffer.from(JSON.stringify(body))]);
+  const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
   const handled = handler(
     // No Fix all run holds these windows' chat unless a test says so.
     { fixAllHolds: async () => null, ...ctx } as SessionRouteContext,
     req as unknown as http.IncomingMessage,
     res as unknown as http.ServerResponse,
     url,
-    "POST",
+    body === undefined ? "GET" : "POST",
   );
   expect(handled).toBe(true);
   return reply;
 }
+
+function post(handler: Handler, ctx: object, url: string, body: unknown): Promise<Reply> {
+  return request(handler, ctx, url, body);
+}
+
+describe("GET /git/github-page", () => {
+  it("validates the list and cursor, and uses this session's origin", async () => {
+    const read = (query: string) =>
+      request(handleTaskRoutes, { cwd: "/shop" }, `/git/github-page?${query}`);
+    expect((await read("kind=changes&after=abc")).status).toBe(400);
+    expect((await read("kind=pulls")).status).toBe(400);
+    const page = { items: [], pageInfo: { totalCount: 50, nextCursor: null } };
+    getGitHubPage.mockResolvedValueOnce(page).mockResolvedValueOnce(null);
+    expect(await read("kind=issues&after=abc%2B%2F%3D")).toEqual({ status: 200, body: page });
+    expect(getGitHubPage).toHaveBeenCalledWith(
+      "issues",
+      "me/shop",
+      "abc+/=",
+      expect.any(AbortSignal),
+    );
+    expect((await read("kind=pulls&after=abc")).status).toBe(502);
+  });
+});
 
 function task(id: string, prompt: string): TaskRecord {
   return { id, title: prompt, prompt, status: "pending", createdAt: "2026-01-01T00:00:00.000Z" };
@@ -75,7 +105,7 @@ function task(id: string, prompt: string): TaskRecord {
 
 function harness(tasks: TaskRecord[]) {
   store.tasks = tasks;
-  const queue: Array<{ text: string; attachments: never[] }> = [];
+  const queue: Array<{ text: string; attachments: never[]; fromPhone?: boolean }> = [];
   const prompts: string[] = [];
   const stats = { concurrent: 0, maxConcurrent: 0 };
   const session = {
@@ -90,7 +120,10 @@ function harness(tasks: TaskRecord[]) {
     promptWithAttachments: vi.fn(async (text: string) => {
       prompts.push(text);
     }),
-    queueMessage: (text: string) => queue.push({ text, attachments: [] }),
+    queueMessage: vi.fn((text: string, attachments: never[], options: { fromPhone?: boolean }) =>
+      queue.push({ text, attachments, fromPhone: options.fromPhone }),
+    ),
+    peekNextQueuedMessage: () => queue[0],
     takeNextQueuedMessage: () => queue.shift() ?? null,
     getQueuedCount: () => queue.length,
     listQueuedMessages: () => queue.map((m, i) => ({ id: `q${i}`, text: m.text })),
@@ -106,6 +139,7 @@ function harness(tasks: TaskRecord[]) {
     session,
     running: false,
     autopilot: false,
+    tldr: false,
     autopilotActive: false,
     autopilotCancelled: false,
     taskRunAll: false,
@@ -117,7 +151,6 @@ function harness(tasks: TaskRecord[]) {
     runClaim: new RunClaim(),
     runLifecycle: new RunLifecycle(),
     asks: { pendingCount: 0, cancelAll: vi.fn() },
-    trophies: { count: vi.fn(async () => {}), recordPrompt: vi.fn(async () => {}) },
     broadcast: vi.fn(),
     broadcastError: vi.fn(),
     startGoalFromMessage: async () => {},
@@ -138,8 +171,9 @@ function harness(tasks: TaskRecord[]) {
       }
     },
   };
-  Object.assign(ctx, createAutopilotRunner(ctx as unknown as AutopilotRunnerContext));
-  return { ctx, session, prompts, stats };
+  const runner = createAutopilotRunner(ctx as unknown as AutopilotRunnerContext);
+  Object.assign(ctx, runner);
+  return { ctx, session, prompts, stats, runner };
 }
 
 describe("task run-all sweep", () => {
@@ -301,6 +335,12 @@ describe("phone prompts", () => {
       meta: { origin: "phone" },
     });
     await vi.waitFor(() => expect(prompts).toHaveLength(1));
+    expect(ctx.session.setUserAway).toHaveBeenCalledWith(null);
+    expect(ctx.session.promptWithAttachments).toHaveBeenCalledWith(
+      "how's it going?",
+      expect.any(Array),
+      { fromPhone: true },
+    );
     expect(ctx.broadcast).toHaveBeenCalledWith("phone_prompt", {
       text: "how's it going?",
       queued: false,
@@ -308,20 +348,31 @@ describe("phone prompts", () => {
     });
   });
 
-  it("announces a queued phone message too", async () => {
-    const { ctx } = harness([]);
+  it("announces a queued phone message and preserves its origin on a fresh turn", async () => {
+    const { ctx, runner } = harness([]);
     ctx.running = true;
     await post(handlePromptRoutes, ctx, "/prompt", {
       text: "also this",
       meta: { origin: "phone" },
     });
+    expect(ctx.session.queueMessage).toHaveBeenCalledWith(
+      "also this",
+      [],
+      expect.objectContaining({ fromPhone: true }),
+    );
+    expect(ctx.session.setUserAway).not.toHaveBeenCalled();
     expect(ctx.broadcast).toHaveBeenCalledWith("phone_prompt", { text: "also this", queued: true });
+    ctx.running = false;
+    await runner.runStrandedQueue();
+    expect(ctx.session.prompt).toHaveBeenCalledWith("also this", undefined, { fromPhone: true });
   });
 
   it("doesn't announce the window's own messages: it shows them itself", async () => {
     const { ctx, prompts } = harness([]);
     await post(handlePromptRoutes, ctx, "/prompt", { text: "hello" });
     await vi.waitFor(() => expect(prompts).toHaveLength(1));
+    expect(ctx.session.setUserAway).toHaveBeenCalledWith(null);
+    expect(ctx.session.prompt).toHaveBeenCalledWith("hello", undefined, { fromPhone: false });
     expect(ctx.broadcast).not.toHaveBeenCalledWith("phone_prompt", expect.anything());
   });
 });

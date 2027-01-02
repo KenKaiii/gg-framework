@@ -1,4 +1,9 @@
-import type { Provider, ThinkingLevel } from "@kenkaiiii/gg-ai";
+import {
+  acceptsOpenAIMedia,
+  resolveFastModeModel,
+  type Provider,
+  type ThinkingLevel,
+} from "@kenkaiiii/gg-ai";
 import { isKimiCodingEndpoint } from "./kimi-region.js";
 import {
   GEMINI_API_KEY,
@@ -23,6 +28,7 @@ export interface ModelInfo {
   codexContextWindow?: number;
   maxOutputTokens: number;
   supportsThinking: boolean;
+  requiresThinking?: boolean;
   /**
    * Vendor-declared default reasoning level (Codex models.json
    * `default_reasoning_level`). When present, fresh sessions start here rather
@@ -32,6 +38,7 @@ export interface ModelInfo {
    */
   defaultThinkingLevel?: ThinkingLevel;
   supportsImages: boolean;
+  supportsAudio?: boolean;
   supportsVideo: boolean;
   /**
    * Max video payload (bytes) this model's transport accepts, used to decide
@@ -49,12 +56,10 @@ export interface ModelInfo {
   /**
    * The top reasoning tier this model genuinely uses. Used when thinking is
    * enabled to pick the strongest setting per model:
-   *   - OpenAI GPT-6.2 Astra / GPT-6.2 Sol: `ultra` (Codex orchestration preset above `max`)
+   *   - OpenAI GPT-6.3 Astra / GPT-6.2 Sol: `ultra` (Codex orchestration preset above `max`)
    *   - OpenAI GPT-6 Luna: `max`
    *   - OpenAI Pro/Codex/old: clamped to what the model accepts
-   *   - Claude Fable 5.2 / Fable 5.1 / Mythos 5, Opus 5.5, Sonnet 5.5 and
-   *     Haiku 5.5: `max` (the Fable / Mythos line uses always-on adaptive
-   *     thinking, low→max)
+   *   - Claude Fable 5.2, Opus 5.6, Sonnet 5.6 and Haiku 5.5: `max`
    *   - Kimi K3: `max` (always-on reasoning; currently the only API effort)
    *   - xAI Grok 4.6: `xhigh` (new top rung; 4.5 caps at `high`)
    *   - GLM / Kimi K2.x / Xiaomi / MiniMax / Qwen: `high` — binary-thinking
@@ -108,15 +113,6 @@ export interface ModelBilling {
    */
   standardModel?: string;
 }
-
-/** Claude fast mode: billed to usage credits from the first token. */
-const CLAUDE_FAST_BILLING: ModelBilling = {
-  label: "bills usage credits",
-  detail:
-    "Fast mode bills your Claude usage credits ($8 in / $40 out per million tokens) from the first token, never your plan's included usage.",
-  paid: true,
-  standardModel: "claude-opus-5-5",
-};
 
 /** Claude Fable 5.2 fast mode: usage credits at double Fable's standard rate. */
 const CLAUDE_FABLE_FAST_BILLING: ModelBilling = {
@@ -181,7 +177,7 @@ export const MODELS: ModelInfo[] = [
   {
     // Fable 5.2 in fast mode: the same model at up to 2.5x output tokens/sec,
     // $16/$80 MTok. Sent as `claude-fable-5-2` + `speed: "fast"`; on a Claude
-    // subscription it bills usage credits only, like Opus 5.5 Fast.
+    // subscription it bills usage credits only.
     id: "claude-fable-5-2-fast",
     name: "Claude Fable 5.2 Fast",
     provider: "anthropic",
@@ -210,65 +206,32 @@ export const MODELS: ModelInfo[] = [
   //   maxThinkingLevel: "max",
   // },
   {
-    // Released 2026-09-22 — "built for long-running agentic coding and knowledge
-    // work". Fable-5.1-class output at $4/$20 MTok (40% below Opus 5), 1M
-    // context, 128K output, image input. Same always-on adaptive thinking with
-    // the full effort ladder (low→max, xhigh included; the API-side default
-    // effort is `medium`) and the same Fable 5.1 constraints gg-ai already
-    // handles (no forced tool use, thinking can't be disabled). Fast mode is
-    // the separate `claude-opus-5-5-fast` entry below. Opus 5 is retired here — a session that
-    // still has it saved falls back to the provider default on next start.
-    id: "claude-opus-5-5",
-    name: "Claude Opus 5.5",
+    // $4/$20 per MTok. Opus 5.6 Fast is Google Cloud only, not the Claude API.
+    id: "claude-opus-5-6",
+    name: "Claude Opus 5.6",
     provider: "anthropic",
     contextWindow: 1_000_000,
     maxOutputTokens: 128_000,
     supportsThinking: true,
-    supportsImages: true,
-    supportsVideo: false,
-    costTier: "high",
-    // Anthropic's API and Claude Code both start the 5.5 family at medium; at a
-    // given level 5.5 thinks more than 5, so the ladder ceiling (max) made fresh
-    // sessions slow and expensive. Users can still opt up.
-    defaultThinkingLevel: "medium",
-    maxThinkingLevel: "max",
-  },
-  {
-    // Opus 5.5 in fast mode (research preview): the same model at up to 2.5x
-    // output tokens/sec, $8/$40 MTok. gg-ai's `stream()` sends it as
-    // `claude-opus-5-5` + `speed: "fast"` + the fast-mode beta. On a Claude
-    // subscription it bills usage credits only — never included plan usage —
-    // and Anthropic 429s "Usage credits are required for fast mode" until they
-    // are turned on. Its prompt cache is separate from standard-speed Opus.
-    id: "claude-opus-5-5-fast",
-    name: "Claude Opus 5.5 Fast",
-    provider: "anthropic",
-    contextWindow: 1_000_000,
-    maxOutputTokens: 128_000,
-    supportsThinking: true,
+    requiresThinking: true,
     supportsImages: true,
     supportsVideo: false,
     costTier: "high",
     defaultThinkingLevel: "medium",
     maxThinkingLevel: "max",
-    billing: CLAUDE_FAST_BILLING,
   },
   {
-    // Released 2026-09-28 — replaces Sonnet 5 at $2/$10 MTok, with the same
-    // 1M context / 128K output and adaptive thinking, now including xhigh.
-    id: "claude-sonnet-5-5",
-    name: "Claude Sonnet 5.5",
+    // $2/$10 per MTok. Like Opus 5.6, adaptive thinking is always on.
+    id: "claude-sonnet-5-6",
+    name: "Claude Sonnet 5.6",
     provider: "anthropic",
     contextWindow: 1_000_000,
     maxOutputTokens: 128_000,
     supportsThinking: true,
+    requiresThinking: true,
     supportsImages: true,
     supportsVideo: false,
     costTier: "medium",
-    // We start Sonnet 5.5 at medium like the rest of the 5.5 family (the API's
-    // own default for Sonnet 5.5 is high). At a given level 5.5 thinks more
-    // than 5, so the ladder ceiling (max) made fresh sessions slow and
-    // expensive. Users can still opt up.
     defaultThinkingLevel: "medium",
     maxThinkingLevel: "max",
   },
@@ -298,16 +261,18 @@ export const MODELS: ModelInfo[] = [
   },
   // ── OpenAI (Codex) ─────────────────────────────────────
   {
-    // GPT-6.2 Astra (2026-11) — "Our most capable model for your hardest
-    // projects." Replaced GPT-6 Astra. $8/$40 MTok, cached input $0.40.
+    // GPT-6.3 Astra (2026-12) — "Our flagship model for your hardest
+    // projects." Replaced GPT-6.2 Astra (which replaced GPT-6 Astra). $8/$40
+    // MTok, cached input $0.40; >272K input doubles input, output x1.5.
     // 1.05M on the public Responses API (922K max input); 272K on the ChatGPT
-    // plan route, carried over from GPT-6 Astra. Reasoning ladder low → medium
+    // plan route, carried over from GPT-6.2 Astra. Audio and video_read
+    // require an API key. Reasoning ladder low → medium
     // → high → xhigh → max → ultra; `ultra` is the Codex orchestration preset
     // (multi_agent v2) and is Codex-only — the public API tops out at `max`.
     // OpenAI requires the Responses API for tool calling on Astra, so both
     // the ChatGPT plan and API keys ride gg-ai's Responses transport.
-    id: "gpt-6.2-astra",
-    name: "GPT-6.2 Astra",
+    id: "gpt-6.3-astra",
+    name: "GPT-6.3 Astra",
     provider: "openai",
     contextWindow: 1_050_000,
     codexContextWindow: 272_000,
@@ -315,17 +280,19 @@ export const MODELS: ModelInfo[] = [
     supportsThinking: true,
     defaultThinkingLevel: "low",
     supportsImages: true,
-    supportsVideo: false,
+    supportsAudio: true,
+    supportsVideo: true,
+    maxVideoBytes: 100 * 1024 * 1024,
     costTier: "high",
     maxThinkingLevel: "ultra",
   },
   {
     // Codex Fast mode for Astra (catalog `service_tiers: priority`, "2x speed,
-    // increased usage"). gg-ai's `stream()` sends it as `gpt-6.2-astra` +
+    // increased usage"). gg-ai's `stream()` sends it as `gpt-6.3-astra` +
     // `service_tier: "priority"`, exactly what the Codex CLI sends. On a
     // ChatGPT plan it draws included limits at 2.5x the standard rate.
-    id: "gpt-6.2-astra-fast",
-    name: "GPT-6.2 Astra Fast",
+    id: "gpt-6.3-astra-fast",
+    name: "GPT-6.3 Astra Fast",
     provider: "openai",
     contextWindow: 1_050_000,
     codexContextWindow: 272_000,
@@ -333,7 +300,9 @@ export const MODELS: ModelInfo[] = [
     supportsThinking: true,
     defaultThinkingLevel: "low",
     supportsImages: true,
-    supportsVideo: false,
+    supportsAudio: true,
+    supportsVideo: true,
+    maxVideoBytes: 100 * 1024 * 1024,
     costTier: "high",
     maxThinkingLevel: "ultra",
     billing: CODEX_FAST_BILLING,
@@ -342,8 +311,8 @@ export const MODELS: ModelInfo[] = [
   // GPT-5.6 family (Sol/Terra/Luna; there was no GPT-6 Terra — OpenAI's Codex
   // catalog upgrades 5.6 Terra to 6 Sol). GPT-6.1 Sol (2026-09-29) then replaced
   // GPT-6 Sol, GPT-6.1 Terra (2026-10-26) sits between Sol and Luna, and
-  // GPT-6.2 Sol (2026-11) replaced GPT-6.1 Sol. Same window split as Astra: 1.05M on the public Responses API,
-  // 272K on the Codex route; 128K output, text+image input, freeform
+  // GPT-6.2 Sol (2026-11) replaced GPT-6.1 Sol. 1.05M on the public Responses API,
+  // 500K on the ChatGPT plan (codex-rs/models-manager/models.json); 128K output, text+image input, freeform
   // apply_patch, responses-lite transport. The GPT-5.6 ids, `gpt-6-sol`,
   // `gpt-6.1-sol` and `gpt-6-astra` are
   // retired — a saved session on one falls back to the provider default on
@@ -357,7 +326,7 @@ export const MODELS: ModelInfo[] = [
     name: "GPT-6.2 Sol",
     provider: "openai",
     contextWindow: 1_050_000,
-    codexContextWindow: 272_000,
+    codexContextWindow: 500_000,
     maxOutputTokens: 128_000,
     supportsThinking: true,
     defaultThinkingLevel: "low",
@@ -368,12 +337,12 @@ export const MODELS: ModelInfo[] = [
   },
   {
     // Codex Fast mode for 6.2 Sol ("2x speed, increased usage") — see
-    // `gpt-6.2-astra-fast` for the wire mapping and billing.
+    // `gpt-6.3-astra-fast` for the wire mapping and billing.
     id: "gpt-6.2-sol-fast",
     name: "GPT-6.2 Sol Fast",
     provider: "openai",
     contextWindow: 1_050_000,
-    codexContextWindow: 272_000,
+    codexContextWindow: 500_000,
     maxOutputTokens: 128_000,
     supportsThinking: true,
     defaultThinkingLevel: "low",
@@ -385,7 +354,7 @@ export const MODELS: ModelInfo[] = [
   },
   {
     // GPT-6.1 Terra (Codex priority 7, default low, client >= 0.153.0). $1/$5
-    // MTok, cached input $0.05. Unlike Sol/Astra the Codex route gets a 500K
+    // MTok, cached input $0.05. Like Sol, the Codex route gets a 500K
     // window (catalog `context_window`). Same ladder and Ultra preset as Sol.
     id: "gpt-6.1-terra",
     name: "GPT-6.1 Terra",
@@ -401,7 +370,7 @@ export const MODELS: ModelInfo[] = [
     maxThinkingLevel: "ultra",
   },
   {
-    // Codex Fast mode for 6.1 Terra ("1.5x speed") — see `gpt-6.2-astra-fast`
+    // Codex Fast mode for 6.1 Terra ("1.5x speed") — see `gpt-6.3-astra-fast`
     // for the wire mapping and billing.
     id: "gpt-6.1-terra-fast",
     name: "GPT-6.1 Terra Fast",
@@ -435,7 +404,7 @@ export const MODELS: ModelInfo[] = [
     maxThinkingLevel: "max",
   },
   {
-    // Codex Fast mode for Luna ("1.5x speed") — see `gpt-6.2-astra-fast` for the
+    // Codex Fast mode for Luna ("1.5x speed") — see `gpt-6.3-astra-fast` for the
     // wire mapping and billing. Listed after Luna so compaction summaries
     // (first `low` OpenAI model) stay on standard-speed Luna.
     id: "gpt-6-luna-fast",
@@ -1197,7 +1166,7 @@ export function isPaidModel(modelId: string): boolean {
 
 /**
  * The model to run instead of a paid tier: its `billing.standardModel`
- * (`claude-opus-5-5-fast` → `claude-opus-5-5`, `mimo-v2.6-pro-ultraspeed` →
+ * (`claude-fable-5-2-fast` → `claude-fable-5-2`, `mimo-v2.6-pro-ultraspeed` →
  * `mimo-v2.6-pro`); every unpaid id is returned unchanged. A paid tier must be
  * picked on purpose for the one session the user is watching, so everything
  * that would otherwise carry it silently (saved defaults, restored sessions,
@@ -1251,6 +1220,24 @@ export function getVideoByteLimit(modelId: string): number | undefined {
   return model.maxVideoBytes ?? DEFAULT_MAX_VIDEO_BYTES;
 }
 
+export function getModelMedia(modelId: string, accountId?: string, baseUrl?: string) {
+  const model = getModel(modelId);
+  const enabled =
+    model?.provider !== "openai" ||
+    acceptsOpenAIMedia({
+      provider: model.provider,
+      model: resolveFastModeModel(model.provider, modelId).model,
+      accountId,
+      baseUrl,
+    });
+  const videoByteLimit = enabled ? getVideoByteLimit(modelId) : undefined;
+  return {
+    supportsVideo: videoByteLimit !== undefined,
+    videoByteLimit,
+    supportsAudio: enabled && model?.supportsAudio === true,
+  };
+}
+
 /** Default model per hosted provider. Providers not listed default to Anthropic's. */
 const DEFAULT_MODEL_IDS: Partial<Record<Provider, string>> = {
   xiaomi: "mimo-v2.6-pro",
@@ -1267,7 +1254,7 @@ const DEFAULT_MODEL_IDS: Partial<Record<Provider, string>> = {
   sakana: "fugu",
   xai: "grok-4.7",
 };
-const FALLBACK_DEFAULT_MODEL_ID = "claude-sonnet-5-5";
+const FALLBACK_DEFAULT_MODEL_ID = "claude-sonnet-5-6";
 
 function registeredModel(id: string): ModelInfo {
   const model = MODELS.find((m) => m.id === id);
@@ -1316,7 +1303,7 @@ export function usesOpenAICodexTransport(options?: ContextWindowOptions): boolea
 
 /**
  * Codex applies a 10K-token history cap to every tool/function output. GG's
- * generic 30%-of-context allowance is far larger on 272K/372K Codex windows
+ * generic 30%-of-context allowance is far larger on 272K/500K Codex windows
  * and can turn a few reads into 100K+ fresh input tokens. Four characters per
  * token matches Codex's byte approximation and keeps this provider policy in
  * the shared model registry instead of an app-specific copy.
@@ -1362,6 +1349,10 @@ export function getDefaultThinkingLevel(
   const model = getModel(modelId);
   if (model?.id === "kimi-k3" && isKimiCodingEndpoint(options?.baseUrl)) return "high";
   return model?.defaultThinkingLevel ?? model?.maxThinkingLevel ?? "high";
+}
+
+export function getRequiredThinkingLevel(modelId: string): ThinkingLevel | undefined {
+  return getModel(modelId)?.requiresThinking ? getDefaultThinkingLevel(modelId) : undefined;
 }
 
 /**

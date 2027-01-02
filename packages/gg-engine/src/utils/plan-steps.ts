@@ -136,21 +136,32 @@ export function rebasePlanSteps(previous: PlanStep[], fresh: PlanStep[]): PlanSt
   return unchanged ? previous : rebased;
 }
 
+// Move markers outside emphasis before splitting: **[DONE:2] Fixed.** → [DONE:2] **Fixed.**
+function alignDoneMarkers(text: string): string {
+  if (!/\[DONE:/i.test(text)) return text;
+  return (
+    text
+      // Match whole code spans so `one`[DONE:2]`two` keeps both pairs of backticks.
+      .replace(/`([^`\n]*)`/g, (span, body: string) =>
+        /^\s*(?:\[DONE:\d+\]\s*)+$/i.test(body) ? body : span,
+      )
+      .replace(/(?<!\S)(\*{1,3}|_{1,3}|~~)(\[DONE:\d+\](?:\s*\[DONE:\d+\])*)\1/gi, "$2")
+      .replace(/(?<!\S)(\*{1,3}|_{1,3}|~~)((?:\[DONE:\d+\]\s*)+)/gi, "$2$1")
+      .replace(/(?<=\S)([ \t]+\[DONE:\d+\])(\*{1,3}|_{1,3}|~~)(?!\S)/gi, "$2$1")
+      .replace(/^( {0,3}(?:#{1,6}|[-*+>]|\d+[.)])[ \t]+)(\[DONE:\d+\])[ \t]+(?=\S)/gim, "$2$1")
+  );
+}
+
 /**
  * Strip [DONE:n] markers from text for display purposes.
  * These markers are machine-readable signals for the progress widget,
  * not meant to be shown to the user.
  */
 export function stripDoneMarkers(text: string): string {
-  return (
-    text
-      // Also consume a single backtick directly wrapping the marker. Models
-      // sometimes emit `[DONE:n]` as inline code; stripping just the bracketed
-      // marker would leave an orphan backtick that renders as a stray ` bullet.
-      .replace(/`?\s*\[DONE:\d+\]\s*`?/gi, " ")
-      .replace(/  +/g, " ")
-      .replace(/^ /, "")
-      .replace(/ $/, "")
+  const aligned = alignDoneMarkers(text).replace(/^ +| +$/g, "");
+  // Keep Markdown line breaks and indentation; only separate words on the same line.
+  return aligned.replace(/(?<![ \t])[ \t]*(?:\[DONE:\d+\][ \t]*)+/gi, (markers, at: number) =>
+    /\S/.test(aligned[at - 1] ?? "") && /\S/.test(aligned[at + markers.length] ?? "") ? " " : "",
   );
 }
 
@@ -179,11 +190,10 @@ export type DisplaySegment =
  * number when the plan is no longer in scope, e.g. after onComplete
  * cleared planSteps).
  */
-export function segmentDisplayText(text: string, steps: PlanStep[]): DisplaySegment[] {
+export function segmentDisplayText(raw: string, steps: PlanStep[]): DisplaySegment[] {
+  const text = alignDoneMarkers(raw);
   const segments: DisplaySegment[] = [];
-  // Consume a single backtick directly wrapping the marker so an orphan
-  // backtick from `[DONE:n]` doesn't survive as its own text fragment.
-  const pattern = /`?\[DONE:(\d+)\]`?/gi;
+  const pattern = /\[DONE:(\d+)\]/gi;
   let lastIdx = 0;
   for (const match of text.matchAll(pattern)) {
     const matchIdx = match.index ?? 0;

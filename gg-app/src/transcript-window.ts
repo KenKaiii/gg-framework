@@ -1,3 +1,5 @@
+import type { Item } from "./transcript-item";
+
 /**
  * Which slice of a long conversation the transcript keeps mounted.
  *
@@ -59,4 +61,112 @@ export function windowStartIndex(items: readonly WindowItem[], startId: number |
 export function earlierStartId(items: readonly WindowItem[], start: number): number | null {
   if (start <= 0) return null;
   return items[turnStartIndex(items, TURN_PAGE, start)]?.id ?? null;
+}
+
+// Row ids only live until the next history read. Retain fingerprints, not message bodies.
+interface RowMark {
+  id: number;
+  key: string;
+  occurrence: number;
+  before?: string;
+  after?: string;
+  turn?: string;
+}
+
+export interface ReadingBookmark {
+  row: RowMark;
+  start: RowMark;
+  seen: RowMark;
+  nearby: RowMark[];
+  offset: number;
+  part: number;
+}
+
+function signature(item: Item): string {
+  const body = "text" in item ? item.text : item.kind === "tools" ? item.tools[0]?.toolCallId : "";
+  const image = item.kind === "user" ? item.images?.[0] : undefined;
+  let hash = 0;
+  for (const text of [body, image?.slice(-128)]) {
+    if (!text) continue;
+    for (let i = 0; i < text.length; i++) hash = (Math.imul(31, hash) + text.charCodeAt(i)) | 0;
+  }
+  return `${item.kind}:${"at" in item ? (item.at ?? "") : ""}:${body?.length}:${hash}`;
+}
+
+function rowMarks(items: readonly Item[]): RowMark[] {
+  const keys = items.map(signature);
+  const counts = new Map<string, number>();
+  let turn: string | undefined;
+  return items.map(({ id, kind }, index) => {
+    const key = keys[index];
+    if (kind === "user") turn = key;
+    const occurrence = counts.get(key) ?? 0;
+    counts.set(key, occurrence + 1);
+    return { id, key, occurrence, before: keys[index - 1], after: keys[index + 1], turn };
+  });
+}
+
+export function bookmark(
+  items: readonly Item[],
+  start: number,
+  seenId: number | null,
+  anchor: { id: number; offset: number; part: number },
+): ReadingBookmark | null {
+  const index = items.findIndex((it) => it.id === anchor.id);
+  if (index < 0) return null;
+  const marks = rowMarks(items);
+  const nearby: RowMark[] = [];
+  for (let d = 0; d < items.length && nearby.length < 8; d++) {
+    for (const i of d ? [index - d, index + d] : [index]) {
+      if (items[i]?.kind === "user") nearby.push(marks[i]);
+    }
+  }
+  return {
+    row: marks[index],
+    start: marks[start],
+    seen: marks.find((m) => m.id === seenId) ?? marks[marks.length - 1],
+    nearby,
+    offset: anchor.offset,
+    part: anchor.part,
+  };
+}
+
+export function resolveBookmark(items: readonly Item[], place: ReadingBookmark) {
+  let marks: RowMark[] | undefined;
+  function find(mark: RowMark): number {
+    const retained = items.findIndex((it) => it.id === mark.id);
+    if (retained >= 0) return retained;
+    marks ??= rowMarks(items);
+    let best = -1;
+    let score = -1;
+    marks.forEach((candidate, i) => {
+      if (candidate.key !== mark.key) return;
+      const points =
+        Number(candidate.occurrence === mark.occurrence) +
+        2 * Number(!!mark.before && mark.before === candidate.before) +
+        2 * Number(!!mark.after && mark.after === candidate.after) +
+        3 * Number(!!mark.turn && mark.turn === candidate.turn);
+      if (points > score) {
+        best = i;
+        score = points;
+      }
+    });
+    return best;
+  }
+  const exact = find(place.row);
+  let target = exact;
+  for (const turn of place.nearby) {
+    if (target >= 0) break;
+    target = find(turn);
+  }
+  if (target < 0) return null;
+  const page = find(place.start);
+  const start = page >= 0 && page <= target ? page : turnStartIndex(items, 1, target + 1);
+  return {
+    id: items[target].id,
+    start: items[start].id,
+    seen: items[find(place.seen)]?.id ?? items[items.length - 1].id,
+    offset: exact < 0 ? 0 : place.offset,
+    part: exact < 0 ? 0 : place.part,
+  };
 }

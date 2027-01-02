@@ -23,20 +23,16 @@ export const TOOL_PROMPT_HINTS: Record<string, string> = {
   task_output: "Process output.",
   task_stop: "Stop a process.",
   // Names the cues a request gives ("test", "click", "screenshot") so tool_search finds it.
-  browser:
-    "Real browser: test a web app by script (open, click, fill, check, screenshot) with console and network errors reported.",
-  device:
-    "Phone simulator/emulator or desktop app window: tap, type, screenshot and record a captioned video.",
-  proof:
-    "Proof of a user-visible change: plan, steps, verdict and screenshots/videos for the app, phone and PR.",
+  browser: "Test web apps: open, click, fill, check, screenshot; console/network errors.",
+  device: "Phone simulator/emulator or desktop app: tap, type, screenshot, record video.",
+  proof: "UI Proof: plan, steps, evidence, verdict.",
   debug: "Node debugger.",
   send_message: "Steer a child.",
   followup_task: "Re-task a child.",
   wait_agent: "Await children.",
   list_agents: "List children.",
   interrupt_agent: "Interrupt a child.",
-  checklist:
-    "Read/record project checks with evidence and scope; re-record an item after fixing it. No unasked audits.",
+  checklist: "Read/record scoped checks with evidence; update after fixes. No unasked audits.",
   tasks: "Task list; only if asked.",
   ask_user: "Ask the user via clickable options; mark your pick `recommended`.",
   exit_plan: "Submit a plan.",
@@ -45,7 +41,6 @@ export const TOOL_PROMPT_HINTS: Record<string, string> = {
   tool_search: "Load on-demand and integration tools by capability.",
   generate_image:
     "Make images and animated GIFs (OpenAI); use it, not code, when asked for a picture or GIF.",
-  steroids: "Current open-source code, when it may be newer than your training.",
 };
 
 /**
@@ -71,7 +66,7 @@ export const TOOL_STEERING_CLAUSES: ReadonlyArray<{
     // otherwise reaches for GNU `sed -i`, which fails on macOS.
     needs: ["bash"],
     oneCommandChanges: true,
-    text: "Make each change in one `bash` command that writes only what's new: `cat > file <<'EOF'` for a small file that mostly changes, a `python3` replace asserting exactly one match for a few lines of a bigger file, `cat >>` for added tests; end it with the test command.",
+    text: "For implementation: Make each change in one `bash` command that writes only what's new: `cat > file <<'EOF'` for small rewrites, `python3` replace asserting exactly one match for patches, `cat >>` to append tests; test last.",
   },
   {
     needs: ["edit", "write"],
@@ -83,28 +78,36 @@ export const TOOL_STEERING_CLAUSES: ReadonlyArray<{
     // A head-to-head against the pi agent found the strict
     // "rather than bash" wording split exploration into one ls/find per turn
     // (~50s per suite); one combined read-only bash command does it in one.
-    text: "To orient, combine `ls`/`find`/`rg`/`cat` in one `bash` call.",
+    text: "Combine `ls`/`find`/`rg`/`cat` in one `bash` call; limit output to relevant matches.",
   },
   {
     // A fact, not a rule: the model can't see how calls execute. Told only to
-    // batch "reads/searches", race lanes made one steroids call per reply and
+    // batch "reads/searches", race lanes made one search call per reply and
     // packed reads into bash loops instead (agent-race, 2026-11-03).
     needs: ["bash"],
     text: "Calls in one reply run in parallel, except shell commands and edits (run in listed order); batch independent work.",
   },
   {
+    needs: ["bash", "task_output"],
+    text: "Background CI watches (gh run watch --exit-status). Do independent work first, then use task_output wait_ms and verify exit; never poll in a loop.",
+  },
+  {
     // Planning costs a review round-trip, so it is for work that needs it.
     needs: ["enter_plan"],
-    text: "Call `enter_plan` first only when the request needs research and careful step-by-step work (several files, real risk, or an unclear approach). Go straight to work on small or clear changes; planning slows them down. Never while the user is still asking or discussing.",
+    text: "Outside Plan Mode: Call `enter_plan` first only when the request needs research and sequencing (risk, scope, ambiguity). Go straight to work on small or clear changes.",
   },
   {
     needs: ["browser", "proof"],
     without: ["device"],
-    text: "After a change a user can see, look at it before saying done (`browser` screenshot; record a flow). When the user is away or before a PR, end with `proof`; the proof skill has the rules.",
+    text: "Check visible changes with `browser` before saying done. Use screenshots as needed.",
   },
   {
     needs: ["browser", "proof", "device"],
-    text: "After a change a user can see, look at it before saying done (`browser` for pages, `device` for phone and desktop apps; record a flow). When the user is away or before a PR, end with `proof`; the proof skill has the rules.",
+    text: "Check visible changes before saying done: `browser` for web, `device` for phone/desktop. Screenshot as needed.",
+  },
+  {
+    needs: ["proof"],
+    text: "Use `proof` or record video only on explicit request or when an environment note says the message came from the user's phone.",
   },
   {
     needs: ["read", "grep"],
@@ -148,6 +151,7 @@ export function buildToolSteering(activeTools: readonly string[], posixShell = t
  */
 export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "ask_user",
+  "update_progress",
   "bash",
   "browser",
   "checklist",
@@ -169,7 +173,6 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "skill",
   "source_path",
   "spawn_agent",
-  "steroids",
   "subagent",
   "task_output",
   "task_send",
@@ -202,5 +205,4 @@ export const DEFAULT_TOOL_NAMES: readonly string[] = [
   "subagent",
   "skill",
   "generate_image",
-  "steroids",
 ];

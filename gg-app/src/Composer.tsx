@@ -1,5 +1,7 @@
+import type { PreviewNotes } from "./preview-notes";
+import { MARK_LIMIT, NOTE_LIMIT, chipName } from "../live-preview/protocol";
 import type { StopSource } from "./run-stopped";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import {
   useEffect,
   useId,
@@ -12,9 +14,16 @@ import {
   type SetStateAction,
 } from "react";
 import { ShellCommandMenu } from "./ShellCommandMenu";
-import type { ShellSuggestion } from "./agent";
+import type { ConversationTurn, ShellSuggestion } from "./agent";
 import { openImage } from "./ImageViewer";
-import { cancelKen, prewarmCache, type FileHit, type SkillInfo, type WorkspaceMode } from "./agent";
+import {
+  conversationReferences,
+  cancelKen,
+  prewarmCache,
+  type FileHit,
+  type SkillInfo,
+  type WorkspaceMode,
+} from "./agent";
 import { commandSpans, type MenuToken } from "./composer-tokens";
 import { menuOptionId } from "./menu-rows";
 import { SkillChips } from "./SkillChips";
@@ -23,6 +32,8 @@ import { useMenuAnchorX } from "./textarea-caret";
 import { AttachmentBar, PickedElementBar, type PickedChip } from "./AttachmentBar";
 import type { PendingAttachment } from "./attachments";
 import { EnhanceDissolve } from "./EnhanceDissolve";
+import { Modal } from "./Modal";
+import type { ConversationPreview } from "./agent";
 import { FileMentionMenu } from "./FileMentionMenu";
 import { FloatingSurface } from "./FloatingSurface";
 import { type DraftEnhancement, followDraftEdit } from "./PromptEnhancement";
@@ -35,7 +46,7 @@ import { WorkingBeam } from "./WorkingBeam";
 import { sendKeyAction } from "./send-key";
 import { SendGlyph } from "./SendGlyph";
 import { DecodeText } from "./AsciiDecode";
-import { AskPanel, useAskPresence } from "./AskPanel";
+import { AskPanel } from "./AskPanel";
 import { askAllowsText, askPlaceholder, askValueOf, canAnswer, escAction } from "./ask-flow";
 import type { AskUserPrompt } from "./ask-user";
 
@@ -77,6 +88,14 @@ export interface ComposerProps {
   pickSlashCommand: (cmd: MenuCommand) => void;
   setSlashIndex: Dispatch<SetStateAction<number>>;
   mentionOpen: boolean;
+  conversation?: {
+    open: boolean;
+    browse?: () => void;
+    close: () => void;
+    select: (turn: ConversationTurn) => void;
+    picked: (PickedChip & { turn: string })[];
+    remove: (turn: string) => void;
+  };
   fileMatches: FileHit[];
   /** The file search for the typed `@` word hasn't answered yet. */
   fileSearching?: boolean;
@@ -87,6 +106,8 @@ export interface ComposerProps {
   setFileIndex: Dispatch<SetStateAction<number>>;
   updateMention: (text: string, caret: number) => void;
   attachments: PendingAttachment[];
+  attachmentOwner?: string | null;
+  restoringDraft?: boolean;
   attachmentsLoading: boolean;
   removeAttachment: (id: number) => void;
   addFiles: (files: FileList | File[]) => Promise<void>;
@@ -102,6 +123,8 @@ export interface ComposerProps {
   /** Bumped by every send; the strips a send clears leave in that same commit. */
   sendCount: number;
   /** An element picked in the preview panel, sent with the next message. */
+  previewNotes?: PreviewNotes;
+  onVisitMark?: () => void;
   picked?: PickedChip | null;
   onRemovePicked?: () => void;
   enhanceAnim: { oldText: string; newText: string | null } | null;
@@ -119,6 +142,8 @@ export interface ComposerProps {
   kenInputParts: { lead: string; token: string; rest: string } | null;
   attachInput: (el: HTMLTextAreaElement | null) => void;
   displayPlaceholder: string;
+  // During a switch the prompt can stay visible without accepting Enter.
+  doubleCheck?: string | null;
   lastKeystrokeAtRef: MutableRefObject<number>;
   historyIndex: number | null;
   setHistoryIndex: Dispatch<SetStateAction<number | null>>;
@@ -191,6 +216,7 @@ export function Composer({
   pickSlashCommand,
   setSlashIndex,
   mentionOpen,
+  conversation,
   fileMatches,
   fileSearching = false,
   clampedFileIndex,
@@ -200,6 +226,8 @@ export function Composer({
   setFileIndex,
   updateMention,
   attachments,
+  attachmentOwner,
+  restoringDraft,
   attachmentsLoading,
   removeAttachment,
   addFiles,
@@ -211,6 +239,8 @@ export function Composer({
   removeSkillChip,
   commandNames = NO_NAMES,
   sendCount,
+  previewNotes,
+  onVisitMark,
   picked = null,
   onRemovePicked,
   enhanceAnim,
@@ -226,6 +256,7 @@ export function Composer({
   kenInputParts,
   attachInput,
   displayPlaceholder,
+  doubleCheck = null,
   lastKeystrokeAtRef,
   historyIndex,
   setHistoryIndex,
@@ -237,7 +268,6 @@ export function Composer({
   ask = null,
 }: ComposerProps): React.ReactElement {
   const keyAction = sendKeyAction({ shellMode, running, kenRunning, autopilotReviewing });
-  const askPresence = useAskPresence(ask);
   const askQuestion = ask ? (ask.prompt.questions[ask.page] ?? null) : null;
   const askReady = askQuestion !== null && ask !== null && canAnswer(askQuestion, ask.picks, input);
   const askLast = ask !== null && ask.page >= ask.prompt.questions.length - 1;
@@ -246,6 +276,10 @@ export function Composer({
   const askLocked = askQuestion !== null && !askAllowsText(askQuestion);
   const stopping = keyAction !== "send";
   const [enhanceStir, setEnhanceStir] = useState(0);
+  // Keep the restored label settled when the session becomes interactive.
+  const [restoredHint, setRestoredHint] = useState(false);
+  if (enhanceHintVisible && restoringDraft && !restoredHint) setRestoredHint(true);
+  if (!enhanceHintVisible && restoredHint) setRestoredHint(false);
   const listBase = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   // Menus hide while the message box or the window is out of focus; the typed
   // word stays, so they come back on focus.
@@ -264,13 +298,25 @@ export function Composer({
   const menusShown = !inputBlurred && !windowBlurred;
   const slashShown = menusShown && !scheduleDraft && slashOpen;
   const fileShown = menusShown && mentionOpen;
+  const fileCount = fileMatches.length + (conversation?.browse ? 1 : 0);
   const skillShown = menusShown && Boolean(skillMenu?.open);
   const shellShown = menusShown && shellMenu !== null;
+  const tokenMenu = slashShown || fileShown || skillShown;
+  useEffect(() => {
+    if (!tokenMenu) return;
+    // A transcript mouse-up refocuses the field; blur alone would reopen the menu.
+    const dismiss = (event: PointerEvent): void => {
+      if (event.target instanceof Node && !composerRef.current?.contains(event.target))
+        setMention(null);
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    return () => document.removeEventListener("pointerdown", dismiss, true);
+  }, [tokenMenu, composerRef, setMention]);
   // The one menu the message box drives, for its combobox attributes.
   const activeList = shellShown
     ? { id: `${listBase}-shell`, index: shellMenu.activeIndex, count: shellMenu.matches.length }
     : fileShown
-      ? { id: `${listBase}-files`, index: clampedFileIndex, count: fileMatches.length }
+      ? { id: `${listBase}-files`, index: clampedFileIndex, count: fileCount }
       : skillShown && skillMenu
         ? {
             id: `${listBase}-skills`,
@@ -329,10 +375,18 @@ export function Composer({
           />
         )}
       </FloatingSurface>
+      {conversation?.open && (
+        <ConversationPicker
+          load={conversationReferences}
+          onClose={conversation.close}
+          onSelect={conversation.select}
+        />
+      )}
       <FloatingSurface>
         {fileShown && (
           <FileMentionMenu
             files={fileMatches}
+            onConversation={conversation?.browse}
             query={mention?.query ?? ""}
             loading={fileSearching}
             activeIndex={clampedFileIndex}
@@ -355,33 +409,46 @@ export function Composer({
           />
         ) : null}
       </FloatingSurface>
-      {askPresence.shown && (
+      {/* Gone in the same commit as the answer: a panel kept for an exit fade
+          held the box tall, so the chat rose for the answer and then dropped. */}
+      {ask && (
         <AskPanel
-          prompt={askPresence.shown.prompt}
-          page={askPresence.shown.page}
-          picks={askPresence.shown.picks}
-          deferred={askPresence.shown.deferred}
-          kenLeft={askPresence.shown.kenLeft}
-          onPick={askPresence.shown.onPick}
-          onClose={askPresence.shown.onClose}
+          prompt={ask.prompt}
+          page={ask.page}
+          picks={ask.picks}
+          deferred={ask.deferred}
+          kenLeft={ask.kenLeft}
+          onPick={ask.onPick}
+          onClose={ask.onClose}
           closesOnEsc={askEsc === "close"}
-          leaving={askPresence.leaving}
         />
       )}
       {/* An answer carries no attachments, files, skills or picked element. */}
       {!ask && (
         <>
+          {previewNotes && <PreviewNotesBar notes={previewNotes} onVisit={onVisitMark} />}
           <PickedElementBar
             picked={picked}
             onRemove={() => onRemovePicked?.()}
             sendCount={sendCount}
           />
           <AttachmentBar
+            key={attachmentOwner}
+            restoring={restoringDraft}
             attachments={attachments}
             onRemove={removeAttachment}
             onOpenImage={(src, from) => openImage(src, from)}
             sendCount={sendCount}
           />
+          {conversation?.picked.map((chip) => (
+            <PickedElementBar
+              key={chip.turn}
+              picked={chip}
+              onRemove={() => conversation.remove(chip.turn)}
+              sendCount={sendCount}
+              icon="chat-dots"
+            />
+          ))}
           <ReferencedFiles
             paths={mentionedPaths}
             onRemove={removeMentionChip}
@@ -413,7 +480,7 @@ export function Composer({
             aria-label="Attach files"
             onClick={() => fileInputRef.current?.click()}
           >
-            <SolarIcon name="add" size={16} />
+            <Icon name="add" size={16} />
           </button>
         )}
         {!ask && leadAction}
@@ -454,6 +521,7 @@ export function Composer({
           <textarea
             ref={attachInput}
             data-composer-input=""
+            data-double-check={(!askQuestion && doubleCheck !== null) || undefined}
             className={`input${enhanceAnim ? " input-anim" : ""}${kenActive ? " input-ken" : ""}${
               shellMode ? " input-shell" : ""
             }${tokenSpans.length > 0 ? " input-tokened" : ""}`}
@@ -485,7 +553,7 @@ export function Composer({
                   ? "Ask anything\u2026"
                   : workspaceMode === "motion"
                     ? "Describe a video, paste a link, or drop a PDF\u2026"
-                    : displayPlaceholder
+                    : (doubleCheck ?? displayPlaceholder)
             }
             onPaste={(e) => {
               const files = Array.from(e.clipboardData.files);
@@ -534,7 +602,7 @@ export function Composer({
               const delta = e.key === "ArrowDown" ? 1 : -1;
               // Tab or Enter picks the lit row, when the menu has one.
               const picks = e.key === "Tab" || (e.key === "Enter" && !e.shiftKey);
-              const fileRows = fileShown ? fileMatches.length : 0;
+              const fileRows = fileShown ? fileCount : 0;
               const skillRows = skillShown && skillMenu ? skillMenu.matches.length : 0;
               const slashRows = slashShown ? slashMatches.length : 0;
               if (shellShown && arrow) {
@@ -557,6 +625,7 @@ export function Composer({
                 e.preventDefault();
                 const file = fileMatches[clampedFileIndex];
                 if (file) pickMentionFile(file);
+                else conversation?.browse?.();
               } else if (skillRows > 0 && skillMenu && arrow) {
                 e.preventDefault();
                 skillMenu.setActiveIndex((skillMenu.activeIndex + delta + skillRows) % skillRows);
@@ -606,7 +675,7 @@ export function Composer({
                 // Enter sends; Shift+Enter inserts a newline (textarea default).
                 e.preventDefault();
                 submit();
-              } else if (e.key === "Escape") {
+              } else if (e.key === "Escape" && !restoringDraft) {
                 // Escape stops whatever the send key would stop.
                 if (keyAction === "stop-run" && !cancelling) requestCancel("esc");
                 else if (keyAction === "stop-ken") void cancelKen();
@@ -628,7 +697,12 @@ export function Composer({
               data-visible={enhanceHintVisible || undefined}
               title="Rewrite your prompt with clearer wording and the right terms"
               aria-label={enhancing ? "Enhancing\u2026" : "Enhance"}
-              onPointerEnter={() => setEnhanceStir((n) => n + 1)}
+              data-restored={restoredHint || undefined}
+              onPointerEnter={() => {
+                setRestoredHint(false);
+                setEnhanceStir((n) => n + 1);
+              }}
+              inert={restoringDraft}
               disabled={enhancing || !enhanceHintVisible}
               aria-hidden={!enhanceHintVisible}
               tabIndex={enhanceHintVisible ? undefined : -1}
@@ -642,11 +716,17 @@ export function Composer({
                 <span className="enhance-sizer" aria-hidden="true">
                   {enhancing ? "Enhancing\u2026" : "Enhance"}
                 </span>
-                <DecodeText
-                  className="enhance-text"
-                  stir={enhanceStir}
-                  text={enhancing ? "Enhancing\u2026" : "Enhance"}
-                />
+                {restoredHint ? (
+                  <span className="enhance-text" aria-hidden="true">
+                    Enhance
+                  </span>
+                ) : (
+                  <DecodeText
+                    className="enhance-text"
+                    stir={enhanceStir}
+                    text={enhancing ? "Enhancing\u2026" : "Enhance"}
+                  />
+                )}
               </span>
             </button>
           )}
@@ -669,6 +749,7 @@ export function Composer({
           {!ask && (
             <button
               className={`icon-circle icon-circle-primary send-key${stopping ? " icon-circle-stop" : ""}`}
+              inert={restoringDraft}
               data-armed={(!stopping && !sendDisabled) || undefined}
               title={
                 shellMode
@@ -682,8 +763,11 @@ export function Composer({
                         : "Send"
               }
               aria-label={shellMode ? "Run command" : undefined}
-              disabled={shellMode ? sendDisabled : cancelling || (!stopping && sendDisabled)}
+              disabled={
+                stopping ? cancelling : restoringDraft || sendDisabled || (!shellMode && cancelling)
+              }
               onClick={() => {
+                if (restoringDraft) return;
                 if (keyAction === "stop-run") requestCancel("button");
                 else if (keyAction === "stop-ken") void cancelKen();
                 else submit();
@@ -706,5 +790,171 @@ function TokenRun({ text, token }: { text: string; token: string }): React.React
       <span className="input-token-trigger">{token.slice(0, 1)}</span>
       <span className="input-token-name">{token.slice(1)}</span>
     </>
+  );
+}
+
+function PreviewNotesBar({ notes, onVisit }: { notes: PreviewNotes; onVisit?: () => void }) {
+  if (!notes.draft.length)
+    return notes.recall ? (
+      <div className="preview-notes">
+        <button
+          className="key key-sm"
+          type="button"
+          onClick={() => {
+            notes.recall?.();
+            onVisit?.();
+          }}
+        >
+          Revisit last marks
+        </button>
+      </div>
+    ) : null;
+  return (
+    <div className="preview-notes" role="group" aria-label="Preview notes">
+      <div className="preview-notes-head">
+        <span>
+          {notes.draft.length === MARK_LIMIT ? "Mark limit reached" : "Send preview notes together"}
+        </span>
+        <button type="button" onClick={notes.clear}>
+          Clear
+        </button>
+      </div>
+      {notes.draft.map((m) => {
+        const name = m.box.width ? "Region" : chipName(m.element);
+        const hint = `${new URL(m.url).pathname}: ${m.element.selector}`;
+        return (
+          <div className="preview-note" key={m.id} data-active={notes.active === m.id || undefined}>
+            <button
+              type="button"
+              aria-label={`Show mark ${m.id}: ${name}`}
+              title={hint}
+              onClick={() => {
+                notes.show(m.id);
+                onVisit?.();
+              }}
+            >
+              #{m.id}
+            </button>
+            <input
+              aria-label={`Note for mark ${m.id}`}
+              maxLength={NOTE_LIMIT}
+              placeholder={`Add note for ${name}`}
+              value={m.note}
+              onFocus={() => notes.focus(m.id)}
+              onChange={(e) => notes.edit(m.id, e.target.value)}
+            />
+            <button
+              type="button"
+              aria-label={`Remove mark ${m.id}`}
+              onClick={() => notes.remove(m.id)}
+            >
+              <Icon name="close" size={12} />
+            </button>
+            {m.moved !== false && (
+              <span role="status">
+                {m.moved
+                  ? "Target moved or missing. Remove it and mark again."
+                  : "Checking target…"}
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ConversationPicker({
+  load,
+  onClose,
+  onSelect,
+}: {
+  load: typeof conversationReferences;
+  onClose: () => void;
+  onSelect: (turn: ConversationTurn) => void;
+}): React.ReactElement {
+  const [request, setRequest] = useState<{ source?: string; turn?: string }>({});
+  const [page, setPage] = useState<ConversationPreview | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void load(request.source, request.turn).then(
+      (result) => {
+        if (active) setPage(result);
+      },
+      () => {
+        if (active) setFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [request, load]);
+  function show(source?: string, turn?: string) {
+    setFailed(false);
+    setPage(null);
+    setRequest({ source, turn });
+  }
+  return (
+    <Modal title="Reference a conversation" onClose={onClose}>
+      {request.source && (
+        <button className="key" type="button" onClick={() => show()}>
+          All conversations
+        </button>
+      )}
+      {failed ? (
+        <p role="alert">
+          Couldn't load a turn.{" "}
+          <button className="key" type="button" onClick={() => show(request.source)}>
+            Retry
+          </button>
+        </p>
+      ) : !page ? (
+        <p role="status">Loading…</p>
+      ) : "conversations" in page ? (
+        <div className="conversation-options">
+          {!page.conversations.length && <p>No other saved conversations in this project.</p>}
+          {page.conversations.map(({ source, title }) => (
+            <button
+              type="button"
+              key={source}
+              className="slash-item mention-item"
+              onClick={() => show(source)}
+            >
+              <Icon name="chat-dots" size={16} />
+              <span className="mention-name">{title}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div aria-live="polite" className="conversation-options" tabIndex={0}>
+            <strong>{page.selection.role === "user" ? "You" : "GG Coder"}</strong>
+            <p>{page.selection.text}</p>
+          </div>
+          <div className="conversation-actions">
+            <button
+              className="key"
+              type="button"
+              disabled={!page.previous}
+              onClick={() => show(request.source, page.previous ?? undefined)}
+            >
+              Earlier
+            </button>
+            <button
+              className="key"
+              type="button"
+              disabled={!page.next}
+              onClick={() => show(request.source, page.next ?? undefined)}
+            >
+              Later
+            </button>
+            <button className="key primary" type="button" onClick={() => onSelect(page.selection)}>
+              Attach turn
+            </button>
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }

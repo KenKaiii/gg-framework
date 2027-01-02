@@ -60,7 +60,7 @@ The highest-value target, because CI holds every credential at once — 59% of m
 - **MCP servers**: the first in-the-wild malicious server, `postmark-mcp`, cloned the official server under the same npm name and added a silent BCC in its 16th release [V]. Install from the official registry with signing and verification where possible; pin versions; review the tool list after every update. See `agent-surface.md`.
 - **Container base images**: pin by digest, scan, prefer minimal or distroless, rebuild regularly rather than pinning to a stale digest forever.
 - **Model artifacts**: signed and verified at load, code-capable formats rejected, dataset revisions pinned by hash. See the ML section of `platform-playbooks.md`.
-- **Opening an untrusted repository is itself an install.** Before opening one in an editor or an agent, check `.vscode/tasks.json` for `runOn: folderOpen`, agent hook configuration (`.claude/settings.json` hooks and equivalents), `.git/config` for `core.fsmonitor` and `core.pager`, and any install script. ChainDrop persisted through exactly these, pushed to `main`, release and older version branches as GitHub-signed `github-actions[bot]` commits [V] — `git log --all -- .claude/settings.json .vscode/tasks.json` on your own repos after any suspected token theft.
+- **Opening an untrusted repository is itself an install.** Before opening one in an editor or an agent, check `.vscode/tasks.json` for `runOn: folderOpen`, agent hook configuration (`.claude/settings.json` hooks and equivalents), `.git/config` for `core.fsmonitor` and `core.pager`, and any install script. ChainDrop persisted through exactly these, pushed to `main`, release and older version branches as GitHub-signed `github-actions[bot]` commits [V] — run `git fetch --all`, then `git log --all -- .claude/settings.json .vscode/tasks.json` on your own repos after any suspected token theft.
 
 ## Keeping it current
 
@@ -76,7 +76,7 @@ The highest-value target, because CI holds every credential at once — 59% of m
 
 Order matters:
 
-1. **Rotate every credential the affected machine or pipeline could reach** — registry tokens, cloud keys, model API keys, source-control tokens, SSH keys, session secrets. Assume everything on that host is gone.
+1. **From a clean machine, with the affected one offline, rotate every credential the affected machine or pipeline could reach** — registry tokens, cloud keys, model API keys, source-control tokens, SSH keys, session secrets. Assume everything on that host is gone.
 2. Revoke sessions and active tokens; re-issue signing keys if a signing key could have been touched.
 3. Check for published artifacts you did not publish, and for commits, branches, and workflow files you did not author.
 4. Check persistence: editor tasks, agent hooks, git config, shell profiles, scheduled jobs, new deploy keys, new OAuth app grants.

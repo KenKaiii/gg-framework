@@ -565,25 +565,6 @@ const supplementalParityCases: CompletedItem[] = [
     isError: false,
     durationMs: 1000,
   },
-  {
-    kind: "tool_start",
-    id: "steroids-search-start",
-    toolCallId: "steroids-search-start",
-    name: "steroids",
-    args: { action: "search", pattern: "useState(", language: "typescript" },
-    startedAt: 0,
-    animateUntil: 0,
-  },
-  {
-    kind: "tool_done",
-    id: "steroids-search-done",
-    name: "steroids",
-    args: { action: "search", pattern: "useState(", language: "typescript" },
-    result:
-      'owner/project src/App.tsx:12\nconst [value, setValue] = useState("");\nomitted: 0 more_available: false',
-    isError: false,
-    durationMs: 1000,
-  },
 ];
 
 const parityCases = [...Object.values(parityCaseByKind), ...supplementalParityCases];

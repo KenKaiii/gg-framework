@@ -21,6 +21,8 @@ export const CODE_MOUNT_LINES = 400;
  */
 export const ROW_COLLAPSE_CHARS = 8 * 1024;
 
+export const HTML_FENCE = /^ {0,3}(?:`{3,}|~{3,})[ \t]*html?(?=\s|$)/i;
+
 /** Text of a fenced block, minus the trailing newline the fence leaves behind. */
 export function codeLines(text: string): string[] {
   return text.replace(/\n$/, "").split("\n");
@@ -36,6 +38,8 @@ export function codeLines(text: string): string[] {
 export function visibleBlockCount(blocks: readonly string[], budget = ROW_COLLAPSE_CHARS): number {
   let used = 0;
   for (let index = 0; index < blocks.length; index++) {
+    // The preview has its own viewport; its source shouldn't fold the reply.
+    if (HTML_FENCE.test(blocks[index])) continue;
     used += blocks[index].length;
     if (used > budget) return Math.max(1, index);
   }

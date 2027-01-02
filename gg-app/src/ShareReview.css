@@ -1,0 +1,215 @@
+.modal.share-review {
+  --share-pad: var(--space-9);
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 94vw);
+  max-height: min(600px, 90vh);
+  padding: 0;
+  overflow: hidden;
+  font: var(--fs-base)/1.45 var(--sans);
+}
+.share-review > .modal-head {
+  margin: 0;
+  padding: var(--space-7) var(--share-pad) var(--space-1);
+}
+.share-review
+  :is(.share-caption, .share-tools, .share-group, .share-row, .share-footer, .share-search) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.share-caption,
+.share-footer,
+.share-group {
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+.share-caption {
+  margin: 0;
+  padding: var(--space-2) var(--share-pad) var(--space-6);
+  overflow-wrap: anywhere;
+}
+.share-items + .share-caption {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--hairline);
+}
+.share-caption .ui-icon,
+.share-search .ui-icon,
+.share-row > :is(svg, input, .file-icon) {
+  flex: none;
+}
+.share-caption[role="alert"] .ui-icon {
+  color: var(--warning);
+}
+.share-tools {
+  padding: 0 var(--share-pad) var(--space-5);
+}
+.share-tools .key[aria-pressed="true"] {
+  background: var(--wash-strong);
+  color: var(--bright);
+}
+.share-search {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-5);
+  background: var(--field-solid);
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.share-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.share-search input {
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  outline: none;
+  appearance: none;
+}
+.share-search input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+.share-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.share-items {
+  min-height: 0;
+  overscroll-behavior: contain;
+  overflow-y: auto;
+  padding-bottom: var(--space-2);
+  border-top: 1px solid var(--hairline);
+  scroll-padding-top: 36px;
+}
+.share-wait {
+  padding: var(--space-7) var(--share-pad);
+}
+.share-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: 36px;
+  padding-inline: var(--share-pad);
+  background: var(--panel-solid);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.share-group strong {
+  font-weight: 600;
+  color: var(--text);
+}
+.share-fold {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  min-height: 26px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.share-group .key {
+  margin-left: auto;
+}
+.share-review :is(.share-group, .share-footer) .key-sm:not(:hover) {
+  color: var(--text-secondary);
+  background: transparent;
+}
+.share-row {
+  height: 32px;
+  cursor: pointer;
+  padding: 0 var(--share-pad);
+}
+.share-row:hover,
+.share-row:has(:checked) {
+  color: var(--bright);
+  background: var(--wash);
+}
+:root:not([data-theme="light"]) .share-row input {
+  color-scheme: dark;
+}
+.share-row input {
+  margin: 0 var(--space-1) 0 0;
+  accent-color: var(--bright);
+  cursor: pointer;
+}
+.share-row:has(:focus-visible) {
+  outline: 2px solid var(--bright);
+  outline-offset: -2px;
+}
+.share-row input:focus-visible {
+  outline: none;
+}
+.share-name,
+.share-folder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-name {
+  flex: 0 1 auto;
+}
+.share-folder {
+  flex: 1 5 auto;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.share-footer {
+  flex: none;
+  padding: var(--space-6) var(--share-pad);
+  border-top: 1px solid var(--hairline);
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.share-review .key.share-primary {
+  margin-left: auto;
+  background: var(--bright);
+  color: var(--on-bright);
+  border-radius: var(--radius-pill);
+  padding-inline: var(--space-7);
+  height: 30px;
+  font-weight: 600;
+}
+.share-review .key.share-primary:hover:not(:disabled) {
+  background: var(--text);
+  color: var(--on-bright);
+}
+.share-review button:focus-visible {
+  outline: 2px solid var(--bright);
+  outline-offset: var(--space-1);
+}
+.share-review .review-document {
+  min-height: 0;
+  height: 54vh;
+}
+@media (max-width: 420px) {
+  .modal.share-review {
+    --share-pad: var(--space-6);
+  }
+  .share-review .key.share-primary {
+    padding-inline: var(--space-5);
+  }
+}
+@media (max-height: 460px) {
+  .modal.share-review {
+    max-height: 96vh;
+    overflow-y: auto;
+  }
+  .share-review > .modal-head,
+  .share-footer,
+  .share-caption {
+    padding-block: var(--space-2);
+  }
+  .share-items {
+    min-height: 72px;
+  }
+}

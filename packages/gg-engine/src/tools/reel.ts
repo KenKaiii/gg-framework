@@ -303,7 +303,8 @@ export function toWebVtt(cues: ReelCue[]): string {
 
 // Runs in the scratch page; self-contained, gets the plan from window.__ggPlan.
 const PLAYER_SOURCE = String.raw`(async () => {
-  const plan = window.__ggPlan, mime = window.__ggMime;
+  const plan = window.__ggPlan;
+  let mime = window.__ggMime;
   const W = plan.width, H = plan.height, frameMs = 1000 / ${REEL_FPS};
   const c = document.createElement("canvas"); c.width = W; c.height = H; document.body.appendChild(c);
   const g = c.getContext("2d");
@@ -366,7 +367,7 @@ const PLAYER_SOURCE = String.raw`(async () => {
       if (bm && s.box) g.drawImage(bm, s.box[0], s.box[1], s.box[2], s.box[3]);
     } else if (video && s.v !== undefined) {
       if (Math.abs(video.currentTime * 1000 - s.v) > 300) { video.currentTime = s.v / 1000; await new Promise((r) => (video.onseeked = r)); }
-      if (video.paused) await video.play().catch(() => {});
+      if (video.paused && !video.ended) await video.play();
       if (s.box) g.drawImage(video, s.box[0], s.box[1], s.box[2], s.box[3]);
     }
     if (s.ripple) {
@@ -381,8 +382,19 @@ const PLAYER_SOURCE = String.raw`(async () => {
   };
   // Frames of the first state are ready before the clock starts.
   if (plan.frameCount) await Promise.all(Array.from({ length: Math.min(30, plan.frameCount) }, (_, i) => load(i)));
-  await draw(plan.states[0]);
   const stream = c.captureStream(${REEL_FPS});
+  // The canvas supplies only pixels. Route the clip's audio to the encoder, not the speakers.
+  if (video && video.captureStream().getAudioTracks().length) {
+    video.muted = false;
+    const audio = new AudioContext();
+    const destination = audio.createMediaStreamDestination();
+    audio.createMediaElementSource(video).connect(destination);
+    await audio.resume();
+    stream.addTrack(destination.stream.getAudioTracks()[0]);
+    const av = 'video/mp4;codecs="avc1.42E01E,mp4a.40.2"';
+    if (mime.startsWith("video/mp4")) mime = MediaRecorder.isTypeSupported(av) ? av : "video/mp4";
+  }
+  await draw(plan.states[0]);
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_000_000 });
   let sending = Promise.resolve();
   rec.ondataavailable = (e) => {

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { FadeText } from "./FadeText";
 import { FileIcon } from "./FileIcon";
 import type { FileHit } from "./agent";
+import { Icon } from "./Icon";
 import {
   emptyMenuText,
   keepInputFocus,
@@ -25,6 +26,7 @@ interface Props {
   listId?: string;
   onSelect: (file: FileHit) => void;
   onHover: (index: number) => void;
+  onConversation?: () => void;
 }
 
 /**
@@ -41,6 +43,7 @@ export function FileMentionMenu({
   listId = "composer-files",
   onSelect,
   onHover,
+  onConversation,
 }: Props): React.ReactElement {
   // Keep the active row scrolled into view as the selection moves. Skip the
   // first run (mount) so opening the menu never scrolls the page/transcript.
@@ -72,6 +75,7 @@ export function FileMentionMenu({
         onScroll={onScroll}
       >
         {files.length === 0 &&
+          !onConversation &&
           (loading ? <MenuLoadingRows /> : <MenuEmptyRow text={emptyMenuText("files", query)} />)}
         {files.map((file, i) => {
           const active = i === activeIndex;
@@ -98,6 +102,26 @@ export function FileMentionMenu({
             </button>
           );
         })}
+        {onConversation && (
+          <button
+            type="button"
+            role="option"
+            id={menuOptionId(listId, files.length)}
+            aria-selected={activeIndex === files.length}
+            tabIndex={-1}
+            data-idx={files.length}
+            className={`slash-item mention-item${activeIndex === files.length ? " active" : ""}`}
+            onMouseEnter={() => onHover(files.length)}
+            onMouseDown={keepInputFocus}
+            onClick={onConversation}
+          >
+            <span className="menu-lead mention-icon">
+              <Icon name="chat-dots" size={16} />
+            </span>
+            <span className="mention-name">Conversation…</span>
+            <span className="mention-dir">This project</span>
+          </button>
+        )}
       </div>
     </div>
   );

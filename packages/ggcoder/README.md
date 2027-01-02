@@ -25,7 +25,7 @@
 
 - **More work per plan.** In a race of 20 coding agents on the same model, GG Coder was the fastest and used the least. Claude Code used 169% more for the same work. [See the results.](https://github.com/KenKaiii/gg-framework#why-gg-coder)
 - **A small prompt.** Every request carries the system prompt and tool list. GG Coder keeps both short, and loads rarely used tools only when the agent asks for them.
-- **No MCP pile-up.** None are installed by default. Checking against real-world code is a built-in tool (`steroids`) that costs nothing until it's used.
+- **No MCP pile-up.** None are installed by default.
 - **Your subscriptions.** Switch provider or model mid-conversation without losing anything.
 
 ## Get started
@@ -45,8 +45,8 @@ Switch any time with `/model`.
 
 | Provider         | Models                                                                                                       | Sign-in                                |
 | ---------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
-| **Anthropic**    | Claude Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5                                                            | Claude or API key                      |
-| **OpenAI**       | GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna                                                        | Continue with ChatGPT or API key       |
+| **Anthropic**    | Claude Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5                                                            | Claude or API key                      |
+| **OpenAI**       | GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna                                                        | Continue with ChatGPT or API key       |
 | **Gemini**       | Gemini 4 Hydrogen, 4 Neon, 4 Carbon, 3.8 Flash, 3.6 Flash, 3.5 Flash Lite, 3.1 Flash Lite, 3.1 Pro (Preview) | API key (Google AI Studio)             |
 | **xAI**          | Grok 4.7                                                                                                     | API key                                |
 | **Kimi**         | Kimi K3, K2.8 Preview, K2.7 Code, K2.7 Code HighSpeed                                                        | Kimi Code plan key or Moonshot API key |
@@ -98,7 +98,6 @@ Built-in workflows:
 | --------------- | ----------------------------------------------------------------------- |
 | `/init`         | Write or update the project's `CLAUDE.md` (or its existing `AGENTS.md`) |
 | `/setup-commit` | Create a `/commit` command with your project's checks                   |
-| `/steroids`     | Index real repos similar to this project                                |
 | `/expand`       | Suggest new features worth building                                     |
 
 ## Tools
@@ -106,7 +105,7 @@ Built-in workflows:
 The agent always has `read`, `write`, `edit`, `bash`, `grep`, `skill`, `ask_user` and `tool_search`. Everything else costs one short line in the prompt until the agent loads it:
 
 - **Files and search:** `find`, `ls`, `source_path` (the source of an installed dependency)
-- **Web:** `web_search`, `web_fetch`, `steroids` (current open-source code similar to yours)
+- **Web:** `web_search`, `web_fetch`
 - **Checking work:** `browser` (tests a page in a real browser: clicks, forms, checks, screenshots, console and network errors), `debug` (Node debugger)
 - **Planning:** `enter_plan` / `exit_plan`, `tasks`
 - **Helpers:** `subagent` for one focused job, or `spawn_agent` to run several in parallel

@@ -12,15 +12,14 @@ import {
 } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import rehypeHighlight from "rehype-highlight";
 import { openProjectPath, openUrl, readChatImage, sendPrompt } from "./agent";
 import { toast } from "./toast";
 import { ImageCard } from "./ImageCard";
-import { openImage } from "./ImageViewer";
+import { beginImageRequest, openImage } from "./ImageViewer";
 import { codeLanguage, codeNodeText } from "./markdown-prompt";
-import { visibleBlockCount } from "./collapse";
+import { HTML_FENCE, visibleBlockCount } from "./collapse";
 import { CodeBlock, fenceFilename } from "./CodeBlock";
-import { rehypeCodeLines } from "./rehype-code-lines";
+import { highlight, rehypeCodeLines } from "./rehype-code-lines";
 import { isMathBlock, markMath, markedMath, outsideMath } from "./chat-math";
 import { MathFormula } from "./MathFormula";
 import { MENTION_TAG, rehypeMentions } from "./rehype-mentions";
@@ -44,8 +43,7 @@ import { MermaidBlock } from "./MermaidBlock";
 import { CodePreview, HtmlPreviewFrame } from "./CodePreview";
 import { isChartFence } from "./chart-fence";
 import { isFenceClosed } from "./mermaid-ascii";
-import "highlight.js/styles/github-dark.css";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 
 interface Props {
   children: string;
@@ -64,7 +62,7 @@ function isExternalHref(href: string): boolean {
   return Boolean(scheme && scheme !== "file" && scheme.length > 1);
 }
 
-const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)([?#].*)?$/i;
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)(?::\d+){0,2}([?#].*)?$/i;
 
 /**
  * Anchor that opens outside the webview. Browser links go to the OS browser;
@@ -91,14 +89,17 @@ function ExternalLink({
         }
         if (href.startsWith("#")) return;
         e.preventDefault();
+        const current = beginImageRequest();
         if (isExternalHref(href)) {
           void openUrl(href);
         } else if (IMAGE_FILE.test(href)) {
           // A picture the agent points at opens in the app, like one shown inline.
           const link = e.currentTarget;
-          void readChatImage(href)
-            .then((url) => (url ? openImage(url, link) : openProjectPath(href)))
-            .catch(() => openProjectPath(href));
+          void readChatImage(href).then((url) => {
+            if (!current()) return;
+            if (url) openImage(url, link);
+            else void openProjectPath(href);
+          });
         } else {
           void openProjectPath(href);
         }
@@ -175,15 +176,20 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }): React.Reac
   );
 }
 
-// Keep `file://` and raster `data:` image sources (react-markdown strips them) so MarkdownImage can
-// read the file; everything else gets the default safety filter.
+// Only local paths bypass the URL scheme filter; never turn an arbitrary scheme into a file.
 function urlTransform(url: string, key: string, node: { tagName?: string }): string {
-  if (
-    key === "src" &&
-    node.tagName === "img" &&
-    /^(file:\/\/|data:image\/(png|jpeg|gif|webp|bmp);)/i.test(url)
-  ) {
-    return url;
+  const image = key === "src" && node.tagName === "img";
+  if (image && /^data:image\/(png|jpeg|gif|webp|bmp);/i.test(url)) return url;
+  if (image || (key === "href" && node.tagName === "a")) {
+    if (/^file:\/\//i.test(url)) {
+      const local = /^file:\/\/(?:localhost)?(\/(?![/\\]|%5c|%2f).*)$/i.exec(url);
+      if (!local) return "";
+      const path = local[1];
+      return /^\/[a-z]:\//i.test(path) ? path.slice(1) : `file://${path}`;
+    }
+    // A drive letter or a filename with a line number looks like a protocol to Markdown.
+    if (/^[a-z]:(?:\/|%5c)/i.test(url)) return url;
+    if (/^[\w.-]+\.[\w-]+:\d+(?::\d+)?(?:[?#].*)?$/.test(url)) return `./${url}`;
   }
   return defaultUrlTransform(url);
 }
@@ -217,8 +223,8 @@ function StepList({
 }
 
 /**
- * A table: a top-level one gets Copy Markdown and Copy CSV under it (openbot's
- * data table); one whose option cells are all ✓ or — is a comparison, coloured
+ * A top-level table gets Markdown and CSV copy actions underneath. One
+ * whose option cells are all ✓ or — is a comparison, coloured
  * by CSS and left without buttons. Tables inside lists or quotes stay plain.
  */
 function ScrollTable({
@@ -259,20 +265,34 @@ function ScrollTable({
       <table>{children}</table>
     </div>
   );
-  if (top === undefined || comparison || !node) return frame;
-  const button = (format: "markdown" | "csv", label: string): React.ReactElement => (
-    <button type="button" className="code-btn" data-dust="" onClick={() => copy(format)}>
-      <SolarIcon name={copied === format ? "check" : "copy"} />
-      {copied === format ? "Copied" : label}
-    </button>
-  );
+  if (top === undefined || !node) return frame;
+  const button = (format: "markdown" | "csv", label: string): React.ReactElement => {
+    const title = copied === format ? "Copied" : `Copy ${label}`;
+    return (
+      <button
+        type="button"
+        className="code-btn"
+        data-dust=""
+        aria-label={title}
+        title={title}
+        onClick={() => copy(format)}
+      >
+        <Icon name={copied === format ? "check" : "copy"} />
+        {label}
+      </button>
+    );
+  };
   return (
-    <div className="md-table">
+    <div className="md-table" data-footnote="">
       {frame}
-      <div className="md-table-actions">
-        {button("markdown", "Copy Markdown")}
-        {button("csv", "Copy CSV")}
-      </div>
+      {!comparison && (
+        <div className="code-foot">
+          <div className="code-actions">
+            {button("markdown", "Markdown")}
+            {button("csv", "CSV")}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -358,7 +378,7 @@ function PromptBlock({ body }: { body: string }): React.ReactElement {
   return (
     <div className="chat-card ken-prompt" role="group" aria-label="Prompt for GG Coder">
       <div className="chat-card-head">
-        <SolarIcon name="enter" />
+        <Icon name="enter" />
         <span>Prompt for GG Coder</span>
       </div>
       <div className="chat-card-text">{body.replace(/\n$/, "")}</div>
@@ -366,7 +386,7 @@ function PromptBlock({ body }: { body: string }): React.ReactElement {
         <div className="chat-card-foot">
           {sent ? (
             <span className="chat-card-state" role="status">
-              <SolarIcon name="check" /> <b>Sent to GG Coder</b>
+              <Icon name="check" /> <b>Sent to GG Coder</b>
             </span>
           ) : (
             <>
@@ -404,7 +424,7 @@ function PreBlock({
     return <PromptBlock body={codeNodeText(children)} />;
   }
   if (language === "mermaid") return <MermaidFence>{children}</MermaidFence>;
-  if (language === "html" || language === "htm") return <HtmlFence>{children}</HtmlFence>;
+  if (language && /^html?$/i.test(language)) return <HtmlFence>{children}</HtmlFence>;
   if (isChartFence(language)) return <ChartFence language={language!}>{children}</ChartFence>;
   if (language === "math") return <MathFence>{children}</MathFence>;
   const meta = (node?.children?.[0] as { data?: { meta?: unknown } } | undefined)?.data?.meta;
@@ -565,7 +585,7 @@ function isPromptBlockComplete(raw: string): boolean {
 }
 
 const ANIMATED_PLUGINS = [
-  rehypeHighlight,
+  highlight,
   rehypeCodeLines,
   rehypeArrows,
   rehypeTopTables,
@@ -578,7 +598,7 @@ const ANIMATED_PLUGINS = [
  * last words of a finished paragraph finish fading instead of snapping solid.
  */
 const WORD_FADE_HOLD_MS = 450;
-const PLUGINS = [rehypeHighlight, rehypeCodeLines, rehypeArrows, rehypeTopTables, rehypeMentions];
+const PLUGINS = [highlight, rehypeCodeLines, rehypeArrows, rehypeTopTables, rehypeMentions];
 const COMPONENTS = {
   a: ExternalLink,
   code: CodeSpan,
@@ -632,17 +652,27 @@ export function warmMarkdown(
   texts: readonly string[],
   cancelled: () => boolean = () => false,
 ): void {
-  const blocks = texts.flatMap((text) => parseMarkdownIntoBlocks(text)).map(normalizeBlock);
+  let remaining = texts.length;
+  let blocks: string[] = [];
   let at = 0;
   const step = (): void => {
     const until = performance.now() + 6;
-    while (at < blocks.length && performance.now() < until && !cancelled()) {
-      settledBlock(blocks[at]!);
-      at++;
+    while (!cancelled()) {
+      if (at === blocks.length && !remaining) return;
+      if (performance.now() >= until) {
+        setTimeout(step, 0);
+        return;
+      }
+      if (at === blocks.length) {
+        // The newest replies are mounted first. Lex only one reply before checking the budget again.
+        blocks = parseMarkdownIntoBlocks(texts[--remaining]!);
+        at = 0;
+      } else {
+        settledBlock(normalizeBlock(blocks[at++]!));
+      }
     }
-    if (at < blocks.length && !cancelled()) setTimeout(step, 0);
   };
-  setTimeout(step, 0);
+  if (remaining) setTimeout(step, 0);
 }
 
 const MemoizedMarkdownBlock = memo(
@@ -658,9 +688,9 @@ const MemoizedMarkdownBlock = memo(
     animate: boolean;
   }): React.ReactElement {
     const normalized = normalizeBlock(content);
-    // A finished diagram has no words to fade in: render it settled from the moment its fence
-    // closes, so the reply settling later doesn't remount it mid draw-in.
-    const words = animate && !(fenceClosed && MERMAID_FENCE.test(normalized));
+    // Keep finished diagrams and previews mounted when the rest of the reply settles.
+    const words =
+      animate && !(fenceClosed && (MERMAID_FENCE.test(normalized) || HTML_FENCE.test(normalized)));
     return (
       <FenceStateContext.Provider value={FENCE_STATES[`${+fenceClosed}${+animate}`]!}>
         <PromptReadyContext.Provider value={promptReady}>
@@ -712,10 +742,20 @@ export const Markdown = memo(function Markdown({
   );
   const ownRootRef = useRef<HTMLDivElement>(null);
   const rootRef = contentRef ?? ownRootRef;
-  const captureHeight = useAnimatedHeight(rootRef, rowExpanded, rowExpanded ? children : undefined);
-  const rowFolded = !rowExpanded && visibleCount < blocks.length;
-  const visible = rowFolded ? blocks.slice(0, visibleCount) : blocks;
-  const lastIndex = visible.length - 1;
+  const captureHeight = useAnimatedHeight(
+    rowExpanded || visibleCount < blocks.length ? rootRef : null,
+    rowExpanded,
+    rowExpanded ? children : undefined,
+  );
+  // Keep previews even after a folded dump, keyed by their original position.
+  const visible = useMemo(() => {
+    const indices: number[] = [];
+    for (let i = 0; i < blocks.length; i++) {
+      if (rowExpanded || i < visibleCount || HTML_FENCE.test(blocks[i])) indices.push(i);
+    }
+    return indices;
+  }, [blocks, rowExpanded, visibleCount]);
+  const lastIndex = visible[visible.length - 1] ?? -1;
   // Blocks from `spanFrom` on carry word spans while the row animates. A block
   // that stops being the last one keeps them for WORD_FADE_HOLD_MS, so its
   // final words finish fading; dropping them at once cut those fades short and
@@ -740,23 +780,23 @@ export const Markdown = memo(function Markdown({
   }, []);
   return (
     <div ref={rootRef} className="markdown">
-      {visible.map((block, index) => (
+      {visible.map((index) => (
         // A ```prompt block reveals its "Send to GG Coder" button as soon as ITS
         // own closing fence arrives (per-block), not when the whole reply ends —
         // so the button shows right after Ken finishes the prompt even if he
         // keeps talking after it.
         <MemoizedMarkdownBlock
           key={index}
-          content={block}
-          promptReady={isPromptBlockComplete(block)}
-          fenceClosed={isFenceClosed(block) || isMathBlock(block)}
+          content={blocks[index]}
+          promptReady={isPromptBlockComplete(blocks[index])}
+          fenceClosed={isFenceClosed(blocks[index]) || isMathBlock(blocks[index])}
           // Only the trailing block is still growing; the ones just above it
           // keep their spans briefly so their last words finish fading. Older
           // blocks stay memoized and span-free.
           animate={animate && index >= spanFrom}
         />
       ))}
-      {rowFolded && (
+      {visible.length < blocks.length && (
         <button
           type="button"
           className="code-expand"
@@ -766,7 +806,7 @@ export const Markdown = memo(function Markdown({
             setRowExpanded(true);
           }}
         >
-          {`Show full output (${blocks.length - visibleCount} more blocks)`}
+          {`Show full output (${blocks.length - visible.length} more blocks)`}
         </button>
       )}
     </div>

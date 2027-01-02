@@ -200,14 +200,14 @@ describe("tool_search loadedTools", () => {
     const catalog = new DeferredToolCatalog();
     catalog.add([
       {
-        name: "steroids",
-        description: "Search real open-source code",
+        name: "source_path",
+        description: "Locate installed dependency source",
         parameters: z.object({}),
         execute: async () => "",
       },
     ]);
     const tool = createToolSearchTool(catalog, () => {});
-    const result = await tool.execute({ query: "open-source code" }, CONTEXT);
-    expect(typeof result === "object" && result.loadedTools).toEqual(["steroids"]);
+    const result = await tool.execute({ query: "dependency source" }, CONTEXT);
+    expect(typeof result === "object" && result.loadedTools).toEqual(["source_path"]);
   });
 });

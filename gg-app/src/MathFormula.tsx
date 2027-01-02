@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { default as Katex } from "katex";
 import { CodeBlock } from "./CodeBlock";
+import { useTrustedMarkup } from "./useTrustedMarkup";
 
 type Engine = typeof Katex;
 
@@ -89,6 +90,8 @@ export function MathFormula({
       live = false;
     };
   }, [katex]);
+  const html = katex && render(katex, tex, display);
+  const markup = useTrustedMarkup(html ?? "");
   if (!katex) {
     return block ? (
       <CodeBlock>{texCode(tex)}</CodeBlock>
@@ -96,16 +99,12 @@ export function MathFormula({
       <span className="math-pending">{raw}</span>
     );
   }
-  const html = render(katex, tex, display);
   if (html === null) {
     return block ? <CodeBlock>{texCode(tex)}</CodeBlock> : <code>{raw}</code>;
   }
   return block ? (
-    <div className="math-display math-block" dangerouslySetInnerHTML={{ __html: html }} />
+    <div className="math-display math-block" {...markup} />
   ) : (
-    <span
-      className={display ? "math-display" : "math"}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
+    <span className={display ? "math-display" : "math"} {...markup} />
   );
 }

@@ -29,33 +29,6 @@ describe("buildToolGroupSummary", () => {
     expect(text).toBe("Read 3 files: App.tsx, terminal-history.ts, +1");
   });
 
-  it("adds capped query details to grouped steroids calls", () => {
-    const text = segmentsToPlainText(
-      buildToolGroupSummary(
-        [
-          {
-            name: "steroids",
-            args: { action: "search", pattern: "serializeCompletedItemToTerminalHistory" },
-            status: "done",
-          },
-          {
-            name: "steroids",
-            args: { action: "define", symbol: "TerminalHistoryPrinter" },
-            status: "done",
-          },
-          {
-            name: "steroids",
-            args: { action: "search", pattern: "currentItem?.type === reasoning" },
-            status: "done",
-          },
-        ],
-        true,
-      ),
-    );
-
-    expect(text).toBe('Read real code with 3 queries: "serialize…History", "Terminal…Printer", +1');
-  });
-
   it("deduplicates grouped details before applying the cap", () => {
     const text = segmentsToPlainText(
       buildToolGroupSummary(

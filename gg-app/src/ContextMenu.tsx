@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Icon } from "./Icon";
 
 export interface MenuItem {
   readonly label: string;
@@ -9,6 +10,8 @@ export interface MenuItem {
   /** Shown but can't be picked; `title` says why. */
   readonly disabled?: boolean;
   readonly title?: string;
+  /** One of a set of choices: a radio item, ticked when it is the current one. */
+  readonly checked?: boolean;
   readonly onSelect: () => void;
 }
 /** An item, or `"sep"` for a divider between groups. */
@@ -39,6 +42,8 @@ function boundsOf(el: HTMLElement | null): Box {
 }
 
 const EDGE = 8;
+/** Items that can be picked, plain and radio alike. */
+const ENABLED_ITEMS = "[role='menuitem']:not(:disabled), [role='menuitemradio']:not(:disabled)";
 
 /**
  * A right-click menu: icon, words and a letter key per item, groups split by
@@ -115,8 +120,7 @@ function ContextMenu({
       top: Math.max(box.top + EDGE, Math.min(state.y, box.bottom - height - EDGE)),
     });
     // Mouse: nothing lit until pointed at; keyboard: start on the first item.
-    if (state.fromKeyboard)
-      el.querySelector<HTMLElement>("[role='menuitem']:not(:disabled)")?.focus();
+    if (state.fromKeyboard) el.querySelector<HTMLElement>(ENABLED_ITEMS)?.focus();
     else el.focus();
   }, [state]);
 
@@ -151,9 +155,7 @@ function ContextMenu({
       onClose(true);
       return;
     }
-    const items = Array.from(
-      e.currentTarget.querySelectorAll<HTMLElement>("[role='menuitem']:not(:disabled)"),
-    );
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(ENABLED_ITEMS));
     if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
       e.preventDefault();
       const i = items.indexOf(document.activeElement as HTMLElement);
@@ -194,9 +196,10 @@ function ContextMenu({
           <div key={`sep-${i}`} className="ctx-sep" role="separator" />
         ) : (
           <button
-            key={entry.label}
+            key={`${i}:${entry.label}`}
             type="button"
-            role="menuitem"
+            role={entry.checked === undefined ? "menuitem" : "menuitemradio"}
+            aria-checked={entry.checked}
             className="ctx-item"
             data-dust="off"
             disabled={entry.disabled}
@@ -204,7 +207,7 @@ function ContextMenu({
             onClick={() => pick(entry)}
           >
             <span className="ctx-icon" aria-hidden="true">
-              {entry.icon}
+              {entry.checked === undefined ? entry.icon : entry.checked && <Icon name="check" />}
             </span>
             <span className="ctx-label">{entry.label}</span>
             {entry.keyHint && (

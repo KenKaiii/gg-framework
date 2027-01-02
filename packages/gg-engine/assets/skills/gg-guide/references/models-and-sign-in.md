@@ -18,7 +18,7 @@
 - Ken's and the Critters' model
 - Local models
 - Downloading from Hugging Face
-- Usage meter and Usage panel
+- Usage rings
 - Common questions
 
 How to connect AI providers in the GG Coder desktop app, choose a model and thinking level, use local models, and read your plan usage.
@@ -27,15 +27,17 @@ How to connect AI providers in the GG Coder desktop app, choose a model and thin
 
 - Click **Settings** at the bottom of the icon rail and choose **AI Providers** in the Settings list.
 - If the list can't be read, the page says "Couldn't read your AI providers." with a **Try again** button.
-- GG Coder also sends you here itself: if you try to start a session with no provider connected, it shows "Connect an AI provider first." and opens this page. Home also shows a **Connect an AI provider to start working.** card until one is connected.
+- GG Coder also sends you here itself: if you try to start a session with no provider connected, it shows "Connect an AI provider first." and opens this page. Code's start page also shows a **Connect an AI provider to start working.** card until one is connected, and Home shows **Connect AI**.
 - Every window shares the same sign-ins. Connecting or disconnecting in one window updates the others.
 
 ## The providers list
 
 - Providers are listed in sections by region: United States, Japan, Gateways and China, then Other if there are any. Each section heading shows a count such as "1 of 3".
-- Each provider has one row. Under its name it says **Connected with your account** (a sign-in), **Connected with an API key**, or **Not connected**.
-- A connected row shows a ✓ with **Connected** and a **Manage** button. A row that isn't connected has a **Connect** button.
-- The **On your machine** section holds two more rows: **Local models**, with **Set up**, and **Hugging Face**, with **Connect** or **Manage** for your Hugging Face token and **Browse** to find models.
+- Under each name is the tool version when available, otherwise a short sign-in method. Anthropic shows GG’s Claude Code version. Click **Connect** to add an account, or the **Manage** chevron to change one. OpenRouter’s **Sync models** stays inside its account dialog.
+- **Show in model picker** hides or restores a connected provider in model lists, search and favourites. It applies across windows on this computer. It does not sign you out, unstar models or switch the current model. If the picker is empty, turn a provider back on here.
+- **Refresh providers and check for updates** checks connections and tools. Claude Code’s **Install** or **Update** button uses the build compatible with GG Coder, not a shell installation. The old and new versions appear together when an update is available. If it fails, use **Retry**. Closing Settings doesn’t cancel the download.
+- Ollama’s version is the client’s, even if the server is stopped. Its download or update button opens the official site. Finish the update and restart Ollama as directed, then return to GG to recheck.
+- The **On your machine** section also includes: **Local models**, with **Set up**, and **Hugging Face**, with **Connect** or **Manage** for your Hugging Face token and **Browse** to find models.
 
 ## Connecting a provider
 
@@ -67,7 +69,7 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 ## Using your Claude subscription
 
 - Open **AI Providers**, click **Connect** on the Anthropic row, then Connect on the Sign in with Claude card and click **Continue**. Finish the sign-in in your browser.
-- Claude plans run through Anthropic's official Claude Code. GG Coder downloads it once (about 140 MB) the first time you pick this.
+- Claude plans run through Anthropic's official Claude Code. If it isn’t installed yet, GG Coder downloads it automatically the first time you pick this.
 - Claude Code holds the login; GG Coder never stores the token itself.
 
 ## Using your ChatGPT plan
@@ -75,6 +77,8 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 - Click **Connect** on the OpenAI row, then Connect on the **Continue with ChatGPT** card and click **Continue with ChatGPT**.
 - After your first sign-in on this computer, a window titled "You're using your ChatGPT plan" appears, with **Manage usage** (opens ChatGPT's usage settings, where you can set a limit for GG Coder) and **Got it**.
 - While an OpenAI model is in use on the plan, the Model panel shows "Using ChatGPT plan · **Manage usage**".
+- On a ChatGPT plan, ask to search the web and your selected model can search and answer in one streamed request, with clickable sources. If the model rejects native search, GG Coder uses its built-in search instead. OpenAI API keys use the built-in search directly.
+- A filtered search can still run separately. GG Coder can reuse an identical separate lookup for up to 60 seconds in the same session. It doesn't cache searches the model runs inside an answer.
 
 ## When plan usage runs out
 
@@ -95,30 +99,35 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 
 ## The Model panel
 
-- In a session, the model button sits at the right end of the bar under the message box. It shows the model name, small rising bars for the thinking level, and "paid" when a paid fast model is on. Click it to open the **Model** panel in place of the message box.
-- Type in the search box (it reads "Search N models") to filter by model or provider name, for example "opus" or "kimi code". Use the arrow keys and Enter, or click. Escape clears the search, then closes the panel.
-- Models are grouped by provider, with the context size on the right. Only models from connected providers and local servers are listed.
+- In a session, the model button sits at the right end of the bar under the message box. It shows the provider's logo, the model name, a small three-block gauge and the word for the thinking level (in a colour that rises from grey through blue to coral at Max), and "paid" when a paid fast model is on. In a narrow window the word goes first, then the model name; the logo and gauge stay.
+- Click it to open the Model panel. It floats just above the button (or below it, when there's no room above) and the message box stays usable under it. A click outside it or Escape closes it.
+- It opens small: your current model, then **Reasoning**. Click the current model, press the Up or Down arrow, or just start typing to open the full list: the provider logos (★ starred first), the search box and the models.
+- Type in the search box (it reads "Search N models") to filter by model or provider name, for example "opus" or "kimi code". Use the arrow keys and Enter, or click. Escape clears the search, then folds the list back to the small view, then closes the panel.
+- Models are grouped by provider, with the context size on the right. The checkmark stays on the current model as you move through the list. Only models from connected providers and local servers are listed.
 - Greyed-out rows can't be picked. They say why: "no tool calling", what your plan or keys are missing, or "main chat only".
 - You can't switch while the agent is working: "Can't switch models while the agent is working. Stop it or wait."
 - If models fail to load, the panel says "Couldn't load models from the agent. Reopen the project to try again."
+- A switch partway through a conversation leaves a quiet line in the chat, for example "Switched from Opus 5.6 to Sol 6.2", so you can see which model wrote what. It stays when you reopen the conversation.
 
 ## Does my model choice stick?
 
-- Yes. The model and thinking level you pick are saved for that project, so its windows open on them again after a restart.
+- Each Code session remembers its own model and thinking level, even after a restart. Switching models in one session doesn't change another session in the same project.
+- A new Code session starts with the last model you picked in that project. After that, it keeps its own choice.
 - A project you have never opened starts on the model you picked most recently anywhere.
 - Paid fast models are the exception (see below).
 
 ## Paid fast models
 
-- Some fast modes, such as Claude Opus 5.5 Fast and MiMo UltraSpeed, cost real money. The row shows its cost note.
+- Some fast modes, such as Claude Fable 5.2 Fast and MiMo UltraSpeed, cost real money. The row shows its cost note.
 - Picking one asks first: "spends real money", with **Cancel** (the default) and **Use it and pay**.
 - It lasts for the current session only. New sessions, restarts and new windows go back to the standard model, and Ken and helper agents never use it.
 
 ## Thinking levels
 
-- Thinking keys sit at the top of the Model panel: **Off** plus each level the current model supports, from **Minimal**, **Low**, **Medium**, **High**, **X-High** and **Max** (some OpenAI models also offer Ultra).
-- The levels change with the model. When you switch to a model that doesn't support your level, thinking stays on at a level it does support; if thinking was off it stays off.
-- Thinking can't be changed while the agent is working. The choice is saved for the project like the model.
+- The **Reasoning** slider sits at the foot of the Model panel. Its notches are **Off** (when available) plus each level the current model supports, from **Minimal**, **Low**, **Medium**, **High**, **X-High** and **Max** (some OpenAI models also offer Ultra). Drag the knob, click a spot on the track, or focus it and use the arrow keys, Home and End. The fill behind the knob gets denser and brighter as the level rises.
+- The levels change with the model. When you switch to a model that doesn't support your level, thinking stays on at a level it does support; if thinking was off it stays off where supported.
+- Claude Opus 5.6 and Sonnet 5.6 always use adaptive thinking. They start at Medium and go from Low to Max, including X-High. Neither has a Fast option on the direct Claude API.
+- Thinking can't be changed while the agent is working. In Code, the choice is saved for that session like the model.
 
 ## Ken's and the Critters' model
 
@@ -129,10 +138,10 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 
 ## Local models
 
-- Click **Set up** on the **Local models** row in **AI Providers**. GG Coder finds Ollama, LM Studio, llama.cpp, vLLM or any OpenAI-compatible server it can reach and lists each server with its models.
+- Click **Set up** on the **Local models** row in **AI Providers**. GG Coder finds Ollama by itself and lists its models. For LM Studio, llama.cpp, vLLM or another OpenAI-compatible server, use **Add endpoint**.
 - Point at a model to see its context size, what it supports (tool calling, vision, thinking) and whether it is loaded.
 - **Scan** checks again. **Add endpoint** opens **Endpoint URL**, **Name**, **API key** and **Context length** (each optional), then **Save**. Leave context length empty to use what the server reports.
-- Remove an added server with the x next to it.
+- Remove an added server with its **Remove** button.
 - To use one, open the **Model** panel in a session and pick it from the local group. A model without tool calling can't run the agent.
 - If Ollama runs a model with a small context, raise its context length in Ollama's settings, then pick the model again.
 
@@ -142,12 +151,19 @@ Click **Connect** (or **Manage**) on a provider's row to open its "Connect" wind
 - Progress is shown. **Hide** closes the window without stopping the download; **Cancel download** stops it.
 - When it finishes it says it is installed in Ollama and ready to pick. **Download another** starts a new search.
 
-## Usage meter and Usage panel
+## Choosing a model for one queued turn
 
-- On a Claude sign-in or a Kimi Code plan key, the bottom of the session sidebar shows your plan usage, for example "5h usage 42%".
-- Claude figures update after each request, so they appear once you have sent one.
-- The context key in the bar under the message box shows how full the conversation is. Click it for the **Usage** panel: **Context**, the 5-hour window and **Week**, plus your level and trophies.
-- If usage can't be fetched, the last known figures stay up, marked as last known.
+While GG works, press Enter to queue the message. Point at the queued message, click **Send next**, then **Choose model**. Confirm paid usage when prompted. This leaves the active run alone. If the model becomes unavailable, choose an available model or retry before the queue can continue.
+
+## Usage rings
+
+When the provider supplies the duration and next reset, the plan bar marks the percentage of the window already elapsed. Focus the ring to hear elapsed time alongside usage. This is not a prediction. Last-known or incomplete readings omit the time marker.
+
+- Two small rings sit at the right end of the bar under the message box, after the model name. Hover one, or Tab to it, for its card.
+- The plan ring shows on a Claude sign-in or a Kimi Code plan key. It fills to whichever limit is most used. Its card is headed with the plan (for example "Anthropic plan") and has a row per limit (5-hour and weekly): a bar, the percentage and when it resets ("Resets in 2h 14m"). It turns amber from 80% and red from 95%.
+- Claude figures update after each request, so the plan ring appears once you have sent one.
+- The context ring shows how full the conversation is: its card has **Context**, the percentage, the tokens used out of the model's window and how many are left. It turns amber from 75% and red from 90%.
+- If usage can't be fetched, the last known figures stay up, and the card says "Last known".
 
 ## Common questions
 
@@ -158,13 +174,13 @@ Q: How do I use my Claude subscription?
 A: In Settings, **AI Providers**, click **Connect** on the Anthropic row and connect Sign in with Claude. It needs a Claude Pro or Max plan, and GG Coder downloads Claude Code (about 140 MB) once.
 
 Q: How do I use a local model?
-A: Start Ollama, LM Studio or another local server, open **Local models** in **AI Providers** and click **Scan** or **Add endpoint**. Then pick the model in the Model panel.
+A: Start Ollama, LM Studio or another local server, open **Local models** in **AI Providers** and click **Scan** for Ollama or **Add endpoint** for anything else. Then pick the model in the Model panel.
 
 Q: How do I use my ChatGPT plan?
 A: Click **Connect** on the OpenAI row in **AI Providers** and use **Continue with ChatGPT**. You can also add an OpenAI API key to cover you when the plan's usage runs out.
 
 Q: Will my model choice be kept for new sessions?
-A: Yes, it is saved for the project and comes back after restarts. Paid fast models are not kept.
+A: Reopening a Code session restores its choice. A new session starts with the last model you picked in that project. Paid fast models are not kept.
 
 Q: Why is a model greyed out?
 A: It can't call tools, your plan or keys don't cover it (the row says what it needs), or it is a paid model in Ken's list.
@@ -173,7 +189,7 @@ Q: Why can't I switch models?
 A: Models and thinking can't change while the agent is working. Stop it or wait for it to finish.
 
 Q: How do I change how hard the model thinks?
-A: Use the thinking keys at the top of the Model panel. The levels offered depend on the model.
+A: Click the model button under the message box and move the **Reasoning** slider at the foot of the panel. The levels offered depend on the model.
 
 Q: Can Ken use a different model from GG?
 A: Yes. In the Model panel choose the Ken target and pin a model, or "Follow GG" to match GG.
@@ -194,7 +210,7 @@ Q: How do I download a model from Hugging Face?
 A: Click **Browse** on the **Hugging Face** row, search, and click a result. It downloads into Ollama and then appears in the Model panel.
 
 Q: Where do I see how much of my plan I've used?
-A: The usage line at the bottom of the session sidebar (Claude sign-in or Kimi Code plan), or the **Usage** panel from the context key.
+A: Hover the plan ring at the right end of the bar under the message box (Claude sign-in or Kimi Code plan). Its card shows each limit and when it resets.
 
 Q: It says my old sign-in no longer works.
 A: Click **Reconnect** on the notice in **AI Providers** and connect again, or **Dismiss** to remove the dead sign-in.

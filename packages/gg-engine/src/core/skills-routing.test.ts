@@ -177,6 +177,31 @@ describe("skill routing prompts", () => {
     expect(HOST_RULES).toContain("Host rules on branches, commits and installs override the skill");
   });
 
+  it("only adds child instructions to bundled audits, including hidden Checklist skills", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "skill-delegation-"));
+    try {
+      const skills = await discoverSkills({ globalSkillsDir: path.join(root, "global") });
+      const bundled = skills.filter((s) => s.source === "bundled");
+      const tool = createSkillTool(bundled);
+      const audits: string[] = [];
+      for (const { name } of bundled) {
+        const result = String(
+          await tool.execute(
+            { skill: name },
+            { signal: new AbortController().signal, toolCallId: name },
+          ),
+        );
+        expect(result, name).toContain(HOST_RULES);
+        const delegates = result.includes(DELEGATION_RULES);
+        expect(result.includes("it cannot see these instructions"), name).toBe(delegates);
+        if (delegates) audits.push(name);
+      }
+      expect(audits.sort()).toEqual(["bulletproof", "compliance-guard", "durable", "lean"]);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("shows the launch-readiness rule in the live skill tool, not only the fallback prompt", () => {
     const named = (name: string): Skill => ({ ...skill, name, root: `/skills/${name}` });
     const tool = createSkillTool([skill, named("durable"), named("compliance-guard")]);

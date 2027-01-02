@@ -27,7 +27,8 @@ describe("SidebarUpdate", () => {
     render(<SidebarUpdate appUpdate={update("installing", 42.4)} />);
     const key = screen.getByRole("button", { name: "Updating 42%" });
     expect((key as HTMLButtonElement).disabled).toBe(true);
-    expect(key.querySelector(".side-update-bar")?.getAttribute("style")).toContain("--p: 42");
+    expect(key.hasAttribute("data-installing")).toBe(true);
+    expect(key.querySelectorAll(".update-dots i[data-on]")).toHaveLength(4);
   });
 
   it("says it's restarting once the download is done", () => {

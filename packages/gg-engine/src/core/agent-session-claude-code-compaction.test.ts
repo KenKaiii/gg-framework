@@ -123,6 +123,51 @@ describe("AgentSession compaction on the Claude subscription route", () => {
     );
   });
 
+  it("uses the subscription limit on Haiku before and after a turn and on resume", async () => {
+    const { AgentSession } = await import("./agent-session.js");
+    await fs.writeFile(
+      path.join(tmpHome, ".gg", "auth.json"),
+      JSON.stringify({ "anthropic-claude-code": { via: "claude-code" } }),
+    );
+    await fs.writeFile(
+      path.join(tmpHome, ".gg", "settings.json"),
+      JSON.stringify({ compactAtTokens: 350_000 }),
+    );
+    const opts = {
+      provider: "anthropic",
+      model: "claude-haiku-5-5",
+      cwd: tmpProject,
+      systemPrompt: "sys",
+    } as const;
+    const session = new AgentSession(opts);
+    let sessionId: string;
+    try {
+      shouldCompactMock.mockReturnValue(false);
+      await session.initialize();
+      await session.prompt("hello");
+      sessionId = session.getState().sessionPath;
+      expect(shouldCompactMock.mock.calls.map((call) => call[4])).toEqual([350_000, 350_000]);
+    } finally {
+      await session.dispose();
+    }
+    const resumed = new AgentSession({ ...opts, sessionId });
+    try {
+      shouldCompactMock.mockReturnValue(true);
+      compactMock.mockImplementation(async (messages: Message[]) => ({
+        messages,
+        result: { compacted: false },
+      }));
+      await resumed.initialize();
+      expect(shouldCompactMock.mock.lastCall![4]).toBe(350_000);
+      expect(compactMock).toHaveBeenCalledWith(
+        expect.any(Array),
+        expect.objectContaining({ targetTokens: 350_000, complete: expect.any(Function) }),
+      );
+    } finally {
+      await resumed.dispose();
+    }
+  });
+
   it("forwards the summary heartbeat to Claude Code", async () => {
     const onActivity = vi.fn();
     const signal = new AbortController().signal;

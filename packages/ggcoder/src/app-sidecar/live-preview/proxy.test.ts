@@ -14,6 +14,7 @@ import {
   type PageReport,
   defaultDownPage,
   injectionPoint,
+  observeHotReload,
   rewriteLocation,
   stripMetaCsp,
   type PreviewProxy,
@@ -79,7 +80,58 @@ function get(
   });
 }
 
+function textFrame(message: string): Buffer {
+  const body = Buffer.from(message);
+  return Buffer.concat([Buffer.from([0x81, body.length]), body]);
+}
+
 describe("live preview proxy helpers", () => {
+  it("separates split and coalesced upgrade, ping, pong and data frames", () => {
+    const handshake = Buffer.from("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n");
+    const ping = Buffer.from([0x89, 2, 0x81, 0x55, 0x8a, 0]);
+    const update = textFrame("update");
+    const bytes = Buffer.concat([handshake, ping, update, ping, update]);
+    for (let cut = 0; cut <= bytes.length; cut++) {
+      let updates = 0;
+      const observe = observeHotReload(
+        true,
+        () => {},
+        () => updates++,
+      );
+      observe(bytes.subarray(0, cut));
+      if (cut <= handshake.length + ping.length) expect(updates).toBe(0);
+      observe(bytes.subarray(cut));
+      expect(updates).toBe(2);
+    }
+  });
+
+  it("skips extended payloads and stops inspecting unrecognised connections", () => {
+    let updates = 0;
+    const observe = observeHotReload(
+      true,
+      () => {},
+      () => updates++,
+    );
+    const header = Buffer.from("\r\n\r\n");
+    observe(header);
+    for (const length of [256, 65536]) {
+      const prefix = Buffer.alloc(length === 256 ? 4 : 10);
+      prefix[0] = 0x82;
+      prefix[1] = length === 256 ? 126 : 127;
+      if (length === 256) prefix.writeUInt16BE(length, 2);
+      else prefix.writeBigUInt64BE(BigInt(length), 2);
+      for (const byte of prefix) observe(Buffer.from([byte]));
+      observe(Buffer.alloc(length, 0x89));
+    }
+    expect(updates).toBe(2);
+    const other = observeHotReload(
+      false,
+      () => {},
+      () => updates++,
+    );
+    other(header);
+    expect(other(Buffer.concat([Buffer.from([0x82, 126, 16, 0]), Buffer.alloc(4096)]))).toBe(false);
+  });
   it("finds where the page script goes", () => {
     expect(injectionPoint("<html><head lang=x><title>")).toBe("<html><head lang=x>".length);
     expect(injectionPoint("<html><body>")).toBe("<html>".length);
@@ -421,6 +473,50 @@ describe("live preview proxy: reload channel and reports", () => {
     expect(cleanReport({ kind: "error", message: "   " })).toBeNull();
   });
 
+  it.each([
+    ["/prices", "", false],
+    ["/ws", "", false],
+    ["/project/ws", "", false],
+    ["/ws/", "", false],
+    ["/chat?from=/hmr", "", false],
+    ["/project/?token=local", "vite-hmr", true],
+    ["/project/_next/webpack-hmr?session=1", "", true],
+    ["/_next/hmr", "", true],
+  ] as const)("forwards %s but only counts hot-reload data", async (route, protocol, hot) => {
+    const { server, url } = await stub(() => {});
+    server.on("upgrade", (_req: http.IncomingMessage, socket: net.Socket) => {
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+      );
+      socket.on("data", (data) => socket.write(data));
+    });
+    const { proxy, port } = await proxyTo(url);
+    const client = net.connect(port, "127.0.0.1");
+    const exchange = (message: string | Buffer) =>
+      new Promise<Buffer>((resolve, reject) => {
+        client.once("error", reject);
+        client.once("data", resolve);
+        client.write(message);
+      });
+    try {
+      const header = protocol ? `Sec-WebSocket-Protocol: ${protocol}\r\n` : "";
+      await exchange(
+        `GET ${route} HTTP/1.1\r\nHost: localhost:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n${header}\r\n`,
+      );
+      expect(proxy.hmr()).toEqual({ sockets: Number(hot), lastBytesAt: 0 });
+      expect(await exchange(textFrame("update"))).toEqual(textFrame("update"));
+      expect(proxy.hmr().lastBytesAt > 0).toBe(hot);
+      if (["/ws", "/project/ws", "/ws/"].includes(route)) {
+        await exchange(textFrame('{"type":"hot"}'));
+        expect(proxy.hmr().sockets).toBe(1);
+        await exchange(textFrame('{"type":"hash","data":"changed"}'));
+        expect(proxy.hmr().lastBytesAt).toBeGreaterThan(0);
+      }
+    } finally {
+      client.destroy();
+    }
+  });
+
   it("counts hot-reload sockets and when the dev server last spoke on them", async () => {
     const { server, url } = await stub(() => {});
     let upstream: net.Socket | null = null;
@@ -441,7 +537,7 @@ describe("live preview proxy: reload channel and reports", () => {
     expect(proxy.hmr().sockets).toBe(1);
     const before = Date.now();
     await new Promise((r) => setTimeout(r, 20));
-    upstream!.write("update");
+    upstream!.write(textFrame("update"));
     await new Promise<void>((r) => client.once("data", () => r()));
     expect(proxy.hmr().lastBytesAt).toBeGreaterThanOrEqual(before);
     client.destroy();

@@ -18,6 +18,8 @@ export function planOutcomes(items: readonly Item[]): ReadonlyMap<number, PlanDe
   for (const it of items) {
     if (it.kind === "plan") open = it.id;
     else if (it.kind === "plan_decision" && open !== null) out.set(open, it.decision);
+    else if (it.kind === "autopilot" && it.phase === "plan_approved" && open !== null)
+      out.set(open, "accepted");
   }
   return out;
 }

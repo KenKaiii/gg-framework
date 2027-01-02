@@ -9,6 +9,7 @@ import {
   type LivePreviewStatus,
   type PreviewStack,
 } from "./agent";
+import { usePanelLayout } from "./usePanelState";
 import { filePathsIn, isWriteTool, pagesForFile } from "./preview-pages";
 
 /**
@@ -26,10 +27,10 @@ export interface AppPreview {
   /** Counts the times the user opened the panel (a restored panel doesn't count). */
   opens: number;
   setOpen: (open: boolean) => void;
-  /** Close the panel for now; the project still opens with it next time. */
+  /** Close the panel for now; the session still opens with it next time. */
   hide: () => void;
   toggle: () => void;
-  /** The width the user chose for the panel, per project; null for the default. */
+  /** The width the user chose for the panel, per session; null for the default. */
   width: number | null;
   setWidth: (width: number) => void;
   phase: PreviewPhase;
@@ -57,42 +58,6 @@ const CHECK_MS = 4000;
 const DETECT_MS = 6000;
 const LOG_LINES = 5;
 
-const widthKey = (cwd: string): string => `gg-preview-width:${cwd}`;
-const openKey = (cwd: string): string => `gg-preview-open:${cwd}`;
-
-function readNumber(key: string): number | null {
-  try {
-    const n = Number(localStorage.getItem(key));
-    return Number.isFinite(n) && n > 0 ? n : null;
-  } catch {
-    return null;
-  }
-}
-
-function remember(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Unavailable storage: the choice lasts for this window only.
-  }
-}
-
-/** Another window on the same project opening or closing its panel; returns the unsubscribe. */
-export function followOtherWindows(
-  enabled: boolean,
-  project: string,
-  keyFor: (cwd: string) => string,
-  setOpen: (open: boolean) => void,
-): (() => void) | undefined {
-  if (!enabled || !project) return;
-  const key = keyFor(project);
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === key && e.newValue !== null) setOpen(e.newValue === "1");
-  };
-  window.addEventListener("storage", onStorage);
-  return () => window.removeEventListener("storage", onStorage);
-}
-
 const isStatus = (v: unknown): v is LivePreviewStatus =>
   typeof v === "object" && v !== null && typeof (v as LivePreviewStatus).running === "boolean";
 
@@ -118,15 +83,21 @@ export function useAppPreview({
   onStartDevServer: (stack: PreviewStack | null) => void;
 }): AppPreview {
   const project = cwd ?? "";
-  const [open, setOpenState] = useState(false);
+  const {
+    open,
+    setOpen: show,
+    hide,
+    width,
+    setWidth,
+    changed,
+    isCurrent,
+  } = usePanelLayout("preview", project, session, enabled);
   const [opens, setOpens] = useState(0);
-  const [width, setWidthState] = useState<number | null>(null);
   const [status, setStatus] = useState<LivePreviewStatus | null>(null);
   const [phase, setPhase] = useState<PreviewPhase>("loading");
   const [pages, setPages] = useState<LivePreviewPage[]>([]);
   const [devCommand, setDevCommand] = useState<string | null>(null);
   const [stack, setStack] = useState<PreviewStack | null>(null);
-  const stackRef = useRef<PreviewStack | null>(null);
   const [appDir, setAppDir] = useState("");
   const [hasWebApp, setHasWebApp] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -143,63 +114,51 @@ export function useAppPreview({
     hasWebAppRef.current = hasWebApp;
   }, [phase, pages, hasWebApp]);
 
-  // A new project: its own width, open state, pages and status.
-  useEffect(() => {
-    if (!enabled || !project) return;
-    setWidthState(readNumber(widthKey(project)));
-    let wasOpen = false;
-    try {
-      wasOpen = localStorage.getItem(openKey(project)) === "1";
-    } catch {
-      /* closed by default */
-    }
-    setOpenState(wasOpen);
+  if (changed) {
+    setStatus(null);
+    setDevCommand(null);
+    setStack(null);
+    setAppDir("");
+    setHasWebApp(true);
     setPages([]);
     setMarks({});
     setUpdates({});
     setError(null);
     setStartLog([]);
     setPhase("loading");
-  }, [enabled, project]);
+  }
 
   const setOpen = useCallback(
     (next: boolean) => {
       if (next) setOpens((n) => n + 1);
-      setOpenState(next);
-      if (project) remember(openKey(project), next ? "1" : "0");
+      show(next);
     },
-    [project],
+    [show],
   );
-  const hide = useCallback(() => setOpenState(false), []);
   const toggle = useCallback(() => setOpen(!open), [open, setOpen]);
-  useEffect(() => followOtherWindows(enabled, project, openKey, setOpenState), [enabled, project]);
-  const setWidth = useCallback(
-    (next: number) => {
-      const w = Math.round(next);
-      setWidthState(w);
-      if (project) remember(widthKey(project), String(w));
-    },
-    [project],
-  );
 
   // What a start or status answer means for the panel.
-  const apply = useCallback((s: LivePreviewStatus) => {
-    setStatus(s);
-    if (s.running) {
-      setError(null);
-      setStartLog([]);
-      setPhase(s.up === false ? "stopped" : "live");
-      return;
-    }
-    if (s.error && !s.needsUrl) {
-      setError(s.error);
-      setPhase("error");
-      return;
-    }
-    // Still waiting on GG: a "not found yet" changes nothing.
-    if (phaseRef.current === "starting") return;
-    setPhase(hasWebAppRef.current ? "off" : "none");
-  }, []);
+  const apply = useCallback(
+    (s: LivePreviewStatus) => {
+      if (!isCurrent()) return;
+      setStatus(s);
+      if (s.running) {
+        setError(null);
+        setStartLog([]);
+        setPhase(s.up === false ? "stopped" : "live");
+        return;
+      }
+      if (s.error && !s.needsUrl) {
+        setError(s.error);
+        setPhase("error");
+        return;
+      }
+      // Still waiting on GG: a "not found yet" changes nothing.
+      if (phaseRef.current === "starting") return;
+      setPhase(hasWebAppRef.current ? "off" : "none");
+    },
+    [isCurrent],
+  );
 
   // The Live key needs the status with the panel closed too; the agent's starts arrive as events.
   useEffect(() => {
@@ -207,7 +166,7 @@ export function useAppPreview({
     let live = true;
     getLivePreviewStatus()
       .then((s) => {
-        if (!live) return;
+        if (!live || !isCurrent()) return;
         setStatus(s);
         if (s.running) setPhase("live");
       })
@@ -219,19 +178,18 @@ export function useAppPreview({
       live = false;
       off();
     };
-  }, [enabled, project, apply]);
+  }, [enabled, project, apply, isCurrent]);
 
   const loadPages = useCallback(async () => {
     const result = await getLivePreviewPages();
+    if (!isCurrent()) return;
     setPages(result.pages);
     setDevCommand(result.devCommand);
-    stackRef.current = result.stack ?? null;
-    setStack(stackRef.current);
+    setStack(result.stack ?? null);
     setAppDir(result.appDir);
     setHasWebApp(result.hasWebApp);
     hasWebAppRef.current = result.hasWebApp;
-    return result;
-  }, []);
+  }, [isCurrent]);
 
   // The stack, before the panel opens: the Tools panel's start key says it too.
   useEffect(() => {
@@ -245,10 +203,11 @@ export function useAppPreview({
     void (async () => {
       try {
         await loadPages();
+        if (!live || !isCurrent()) return;
         const s = await startLivePreview(undefined, { inApp: true });
         if (live) apply(s);
       } catch (e) {
-        if (!live) return;
+        if (!live || !isCurrent()) return;
         setError(e instanceof Error ? e.message : String(e));
         setPhase("error");
       }
@@ -256,7 +215,7 @@ export function useAppPreview({
     return () => {
       live = false;
     };
-  }, [enabled, open, project, loadPages, apply]);
+  }, [enabled, open, session, project, loadPages, apply, isCurrent]);
 
   // While open: is the dev server still up, or (not running yet) has one started?
   const runningPreview = status?.running ?? false;
@@ -291,6 +250,7 @@ export function useAppPreview({
     sawRun.current = false;
     startLivePreview(undefined, { inApp: true })
       .then((s) => {
+        if (!isCurrent()) return;
         if (s.running) {
           apply(s);
           return;
@@ -299,20 +259,10 @@ export function useAppPreview({
         setError(s.error ?? "It didn't start. The chat says why.");
         setPhase("off");
       })
-      .catch(() => setPhase("off"));
-  }, [phase, running, apply]);
-
-  // A switch closes the old conversation's preview with its session: open this
-  // one's at once instead of showing "isn't running" until the next check.
-  const shownSession = useRef(session);
-  useEffect(() => {
-    const was = shownSession.current;
-    shownSession.current = session;
-    if (!enabled || !open || session === null || was === session) return;
-    startLivePreview(undefined, { inApp: true })
-      .then(apply)
-      .catch(() => {});
-  }, [session, enabled, open, apply]);
+      .catch(() => {
+        if (isCurrent()) setPhase("off");
+      });
+  }, [phase, running, apply, isCurrent]);
 
   // Pages are listed where the running server serves them (a plain site may
   // serve one of its folders), so a new dev server lists them again.
@@ -335,6 +285,7 @@ export function useAppPreview({
     const pending = new Map<string, string[]>();
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const off = subscribe((e) => {
+      if (!isCurrent()) return;
       const d = (e.data ?? {}) as Record<string, unknown>;
       if (e.type === "tool_call_start") {
         const name = String(d.name ?? "");
@@ -383,7 +334,7 @@ export function useAppPreview({
       off();
       for (const t of timers) clearTimeout(t);
     };
-  }, [enabled, project]);
+  }, [enabled, project, isCurrent]);
 
   const start = useCallback(() => {
     setError(null);
@@ -391,15 +342,17 @@ export function useAppPreview({
     sawRun.current = false;
     phaseRef.current = "starting";
     setPhase("starting");
-    onStartDevServer(stackRef.current);
-  }, [onStartDevServer]);
+    onStartDevServer(stack);
+  }, [onStartDevServer, stack]);
 
   const disconnect = useCallback(() => {
     setOpen(false);
     stopLivePreview()
       .then(apply)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
-  }, [setOpen, apply]);
+      .catch((e: unknown) => {
+        if (isCurrent()) setError(e instanceof Error ? e.message : String(e));
+      });
+  }, [setOpen, apply, isCurrent]);
 
   return {
     open,

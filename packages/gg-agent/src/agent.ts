@@ -1,5 +1,5 @@
 import { EventStream, type Message } from "@kenkaiiii/gg-ai";
-import { agentLoop } from "./agent-loop.js";
+import { agentLoop, isTerminalTransportError } from "./agent-loop.js";
 import type { AgentEvent, AgentOptions, AgentResult } from "./types.js";
 
 // ── AgentStream ─────────────────────────────────────────────
@@ -29,6 +29,8 @@ export class AgentStream implements AsyncIterable<AgentEvent> {
       this.resolveResult = resolve;
       this.rejectResult = reject;
     });
+    // Iteration-only callers handle failures through events, without awaiting the result.
+    this.resultPromise.catch(() => {});
     this.pump(generator, onDone);
   }
 
@@ -37,13 +39,19 @@ export class AgentStream implements AsyncIterable<AgentEvent> {
     onDone: () => void,
   ): Promise<void> {
     try {
+      let transportError: Error | undefined;
       let next = await generator.next();
       while (!next.done) {
-        this.events.push(next.value);
+        const event = next.value;
+        if (event.type === "error" && isTerminalTransportError(event.error)) {
+          transportError = event.error;
+        }
+        this.events.push(event);
         next = await generator.next();
       }
       this.events.close();
-      this.resolveResult(next.value);
+      if (transportError) this.rejectResult(transportError);
+      else this.resolveResult(next.value);
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       this.events.abort(error);
@@ -138,8 +146,8 @@ export class Agent {
 
     const optionsWithQueues: AgentOptions = {
       ...this.options,
-      getSteeringMessages: async () => {
-        const callerResult = (await this.options.getSteeringMessages?.()) ?? [];
+      getSteeringMessages: async (context) => {
+        const callerResult = (await this.options.getSteeringMessages?.(context)) ?? [];
         const queued = this.steeringQueue.splice(0);
         const all = [...(callerResult ?? []), ...queued];
         return all.length > 0 ? all : null;

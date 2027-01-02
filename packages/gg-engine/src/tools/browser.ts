@@ -14,24 +14,21 @@ export const MAX_BROWSER_IMAGES = 4;
 
 // Wording and API tuned in bench/browser-tools: one script per flow took about
 // half the turns of one tool call per step (Opus and Haiku).
-const DESCRIPTION = `Test a web page in a real browser by running a short async JavaScript script that does several steps in one call. Return a value or log() what you want to see. New console errors and failed or slow requests are reported automatically; screenshots are attached. The page stays open between calls. Scripts run in a sandbox with only these functions, plus fetch (runs in the page).
-API (target = a ref like "e12", visible text, or {role, name} | {label} | {selector}, optional nth):
-  open(url) → controls with refs
-  snapshot({interactiveOnly}) → page tree with refs
-  click(target, {double}) → what changed on the page
-  fill({Label: value, ...} or [{...target, value, type: "checkbox"|"radio"|"combobox"}], {submit}) → what changed
-  check({text | texts | url | page_title | ...target, state, value, count, timeout_ms}) → {pass, detail}; retries until timeout_ms (default 3000)
-  resize(width, height) → elements that appeared or disappeared
-  screenshot({full_page, element, as, if_changed, annotate}) → saved path; image attached. as: "before" keeps it for compare(); if_changed: true skips an identical shot; annotate: [target | {target, label}] draws labelled boxes
-  variants({widths: [1280, 390], schemes: ["light", "dark"]}) → one grid image of every combination, plus sideways-scroll warnings
-  compare({before, after}) → side-by-side of two named shots (after defaults to the page now)
-  scheme("light" | "dark" | null) → emulate prefers-color-scheme on every tab
-  record({title, steps}) → start an annotated video; it spans calls until stop()
-  note(text) → caption shown in the video at this moment
-  stop({verdict: "pass"|"fail"|"partial", title, lines}) → saved video with cursor, clicks, captions and an end slide
-  evaluate(fnOrExpression, arg) → value from the page
-  problems() → every console error and failed request so far
-Output over ${MAX_BROWSER_OUTPUT.toLocaleString("en")} characters is cut: return only what you need.`;
+const DESCRIPTION = `Test a real web page in one multi-step async JS call. Return or log() results. Page persists. Screenshots, new console errors and failed/slow requests attached. Sandbox: only these functions and in-page fetch.
+Target: ref "e12", visible text, {role,name}, {label} or {selector}; optional nth.
+open(url) → controls with refs
+snapshot({interactiveOnly}) → tree with refs
+click(target,{double}), fill({Label:value,...} or [{...target,value,type:"checkbox"|"radio"|"combobox"}],{submit}) → changes
+check({text|texts|url|page_title|...target,state,value,count,timeout_ms}) → {pass,detail}; retries for 3000ms by default
+resize(width,height) → shown/hidden elements
+screenshot({full_page,element,as,if_changed,annotate}) → path; as names a shot, if_changed skips duplicates, annotate:[target|{target,label}] draws boxes
+variants({widths:[1280,390],schemes:["light","dark"]}) → grid + overflow warnings
+compare({before,after}) → named shots side by side (after defaults to current page)
+scheme("light"|"dark"|null) → emulate prefers-color-scheme across tabs
+record({title,steps}) starts video across calls; note(text) captions it; stop({verdict:"pass"|"fail"|"partial",title,lines}) saves with cursor, clicks and end slide
+evaluate(fnOrExpression,arg) → page result
+problems() → all console errors and failed requests
+Return only needed output; cut at ${MAX_BROWSER_OUTPUT.toLocaleString("en")} characters.`;
 
 const BrowserParams = z.object({
   code: z.string().min(1).describe("Async function body; use await and return"),

@@ -2,7 +2,9 @@ import { describe, it, expect } from "vitest";
 import {
   buildEnvDeltaMessage,
   buildKnowledgeUpdateMessage,
+  buildPhonePromptNote,
   fingerprintEnvironment,
+  toldByNotes,
 } from "./env-delta.js";
 
 describe("buildEnvDeltaMessage", () => {
@@ -93,17 +95,63 @@ describe("fingerprintEnvironment", () => {
 });
 
 describe("user away note", () => {
-  it("tells the model the user is away and to end with a Proof", () => {
-    const msg = buildEnvDeltaMessage({}, { userAway: "scheduled" });
-    expect(String(msg?.content)).toContain("The user is away (a scheduled run)");
-    expect(String(msg?.content)).toContain("Proof");
+  it("asks for one screenshot-first Proof for visible changes from a phone", () => {
+    const msg = buildPhonePromptNote();
+    expect(msg.provenance).toMatchObject({ source: "runtime", visibility: "hidden" });
+    expect(msg.content).toContain("preceding user message only");
+    expect(msg.content).toContain("from their paired phone");
+    expect(msg.content).toContain("For visible changes");
+    expect(msg.content).toContain("end with one Proof");
+    expect(msg.content).toContain("Prefer screenshots");
   });
 
-  it("says when the user is back, and nothing while it stays the same", () => {
-    expect(String(buildEnvDeltaMessage({ userAway: "phone" }, {})?.content)).toContain(
-      "The user is back and watching",
-    );
-    expect(buildEnvDeltaMessage({ userAway: "goal" }, { userAway: "goal" })).toBeNull();
+  it.each(["scheduled", "play", "goal", "fix_all"] as const)(
+    "does not request Proof or video for %s",
+    (userAway) => {
+      const msg = buildEnvDeltaMessage({}, { userAway });
+      expect(msg?.content).toContain("Being away alone does not call for a Proof or video");
+      expect(msg?.content).not.toMatch(/end with|show screenshots|before a PR/);
+      expect(buildEnvDeltaMessage({ userAway }, { userAway })).toBeNull();
+    },
+  );
+
+  it("does not assume a human is watching the next run", () => {
+    const msg = buildEnvDeltaMessage({ userAway: "scheduled" }, {});
+    expect(msg?.content).toContain("previous unattended run has ended");
+    expect(msg?.content).not.toContain("watching");
+  });
+});
+
+describe("TLDR note", () => {
+  it("sends the TLDR rules when it turns on", () => {
+    const msg = buildEnvDeltaMessage({}, { tldr: true });
+    expect(msg?.provenance).toMatchObject({ visibility: "hidden" });
+    expect(String(msg?.content)).toContain("TLDR mode is on");
+    expect(String(msg?.content)).toContain("outcome in one line");
+    expect(String(msg?.content)).toContain("under 80 words");
+  });
+
+  it("says normal length is back when it turns off", () => {
+    const content = String(buildEnvDeltaMessage({ tldr: true }, { tldr: false })?.content);
+    expect(content).toContain("TLDR mode is off: reply at your normal length");
+    expect(content).not.toContain("TLDR mode is on");
+  });
+
+  it("sends nothing while it stays the same, and treats unset as off", () => {
+    expect(buildEnvDeltaMessage({ tldr: true }, { tldr: true })).toBeNull();
+    expect(buildEnvDeltaMessage({}, { tldr: false })).toBeNull();
+  });
+
+  it("reads what the notes left in the history last said, never a person's own words", () => {
+    const on = buildEnvDeltaMessage({}, { tldr: true, userAway: "fix_all" })!;
+    const off = buildEnvDeltaMessage({ tldr: true, userAway: "fix_all" }, {})!;
+    expect(toldByNotes([])).toEqual({});
+    expect(toldByNotes([on, { role: "user", content: "hi" }])).toEqual({
+      tldr: true,
+      userAway: "fix_all",
+    });
+    expect(toldByNotes([on, off])).toEqual({ tldr: false, userAway: undefined });
+    expect(toldByNotes([{ role: "user", content: String(on.content) }])).toEqual({});
   });
 });
 

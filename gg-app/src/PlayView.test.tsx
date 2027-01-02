@@ -30,7 +30,7 @@ import {
   playThreadOf,
 } from "./PlayView";
 import { PlayChannelNew, validChannelName } from "./PlayChannelNew";
-import { PlayProjectsKey, PlayProjectsPane } from "./PlayProjectsPane";
+import { PlayProjectsPane } from "./PlayProjectsPane";
 import type { PlayChannelState, PlayRiskyKind, PlayState } from "./agent";
 
 const critter = { body: "round", ears: "none", eyes: "big", tint: "sky" } as const;
@@ -132,6 +132,17 @@ const rowNames = (): (string | undefined)[] =>
     .map((b) => b.getAttribute("aria-label")?.split(",")[0]);
 
 describe("PlaySidebar", () => {
+  it("opens with New channel and Search, each with its shortcut", () => {
+    const onNewChannel = vi.fn();
+    sidebar({ onNewChannel });
+    const top = document.querySelector<HTMLElement>(".side-top")!;
+    const fresh = within(top).getByRole("button", { name: "New channel" });
+    expect(fresh.getAttribute("aria-keyshortcuts")).toMatch(/^(Meta|Control)\+N$/);
+    fireEvent.click(fresh);
+    expect(onNewChannel).toHaveBeenCalledOnce();
+    expect(within(top).getByRole("searchbox", { name: "Search channels and coders" })).toBeTruthy();
+  });
+
   it("lists each channel as a group: its captain, then its live coders", () => {
     const props = sidebar();
     expect(screen.getByRole("region", { name: "#crew" })).toBeTruthy();
@@ -319,7 +330,7 @@ describe("PlaySidebar", () => {
 
   it("offers New channel when there are none, and says why the channels couldn't load", () => {
     sidebar({ state: { channels: [], requests: [] } });
-    expect(screen.getByText("No channels yet. Use + to start one.")).toBeTruthy();
+    expect(screen.getByText("No channels yet. Choose New channel to start one.")).toBeTruthy();
     cleanup();
     const onRetry = vi.fn();
     sidebar({ state: null, loadError: "daemon gone", onRetry });
@@ -545,7 +556,12 @@ describe("PlayView", () => {
     expect(retry).toHaveBeenCalled();
     cleanup();
     const onNewChannel = vi.fn();
-    render(<PlayView error={null} onRetry={retry} onNewChannel={onNewChannel} />);
+    const { container } = render(
+      <PlayView error={null} onRetry={retry} onNewChannel={onNewChannel} />,
+    );
+    expect(container.querySelector(".session-dunes")).toBeNull();
+    expect(container.querySelector(".hero, .yaa")).toBeNull();
+    expect(container.querySelector(".dot-critter")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "New channel" }));
     expect(onNewChannel).toHaveBeenCalled();
   });
@@ -559,18 +575,24 @@ describe("PlayView", () => {
     cleanup();
     render(<PlayChannelEmpty channel={STATE.channels[0]!} onAddProjects={onAddProjects} />);
     expect(screen.getByRole("status").textContent).toBe("Reading 1 project…");
+    expect(document.querySelector(".play-view-face .dot-critter")).toBeTruthy();
+    expect(document.querySelector(".yaa")).toBeNull();
     expect(within(screen.getByRole("list", { name: "Projects being read" })).getByText("site"));
   });
 });
 
 describe("PlayProjectsPane", () => {
+  function openApprovals() {
+    fireEvent.click(screen.getByRole("button", { name: "Open another view" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Approvals" }));
+    expect(screen.getByRole("tab", { name: "Approvals", selected: true })).toBeTruthy();
+  }
   const crew = STATE.channels[0]!;
   const pane = (over: Partial<Parameters<typeof PlayProjectsPane>[0]> = {}) => {
     const props = {
       channel: crew,
       open: true,
       overlay: false,
-      paneKey: <PlayProjectsKey open onToggle={vi.fn()} />,
       onAdd: vi.fn(async () => {}),
       onRemove: vi.fn(async () => {}),
       onSetAbout: vi.fn(async () => {}),
@@ -639,7 +661,7 @@ describe("PlayProjectsPane", () => {
 
   it("lets each kind of risky step ask first or go ahead, at once", async () => {
     const props = pane({ channel: { ...crew, allowSteps: ["install"] } });
-    fireEvent.click(screen.getByRole("tab", { name: "Approvals" }));
+    openApprovals();
     const group = screen.getByRole("group", { name: "Approvals in #crew" });
     const asks = (name: string) =>
       within(group).getByRole("switch", { name }).getAttribute("aria-checked");
@@ -658,7 +680,7 @@ describe("PlayProjectsPane", () => {
   it("shows every step asking when an older sidecar sends no approvals", () => {
     const { allowSteps: _gone, ...older } = crew;
     pane({ channel: older as typeof crew });
-    fireEvent.click(screen.getByRole("tab", { name: "Approvals" }));
+    openApprovals();
     const group = screen.getByRole("group", { name: "Approvals in #crew" });
     for (const s of within(group).getAllByRole("switch")) {
       expect(s.getAttribute("aria-checked")).toBe("true");
@@ -670,7 +692,7 @@ describe("PlayProjectsPane", () => {
       throw new Error("Unknown channel");
     });
     pane({ onSetApprovals });
-    fireEvent.click(screen.getByRole("tab", { name: "Approvals" }));
+    openApprovals();
     fireEvent.click(screen.getByRole("switch", { name: "Ask before merges" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Unknown channel");
     expect(
@@ -706,13 +728,26 @@ describe("PlayProjectsPane", () => {
     expect(caret).not.toHaveBeenCalled();
   });
 
-  it("puts its head in the title row when that runs across the window, as Map does", () => {
+  it("heads with tabs, then a tools row naming the channel", () => {
+    pane();
+    const region = screen.getByRole("region", { name: "#crew's space" });
+    const tabs = screen.getByRole("tablist", { name: "Space" });
+    expect(tabs.closest(".open-tabs .sp-tabs")).toBeTruthy();
+    const tools = within(region).getByRole("toolbar", { name: "Space" }).closest(".sp-tools")!;
+    expect(tools.querySelector(".sp-meta")?.textContent).toBe("#crew");
+    expect(tabs.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const t of within(tabs).getAllByRole("tab")) expect(t.getAttribute("title")).toBeTruthy();
+  });
+
+  it("puts its tools in the title row when that runs across the window, as Map does", () => {
     const host = document.createElement("div");
     document.body.append(host);
     pane({ toolsHost: host });
     expect(host.querySelector('[role="toolbar"][aria-label="Space"]')).toBeTruthy();
-    expect(within(host).getByRole("button", { name: /^Space/ })).toBeTruthy();
     expect(within(host).getByRole("button", { name: "Add" })).toBeTruthy();
+    // The tabs stay at the top of the pane.
+    expect(within(host).queryByRole("tab")).toBeNull();
+    expect(screen.getByRole("tablist", { name: "Space" })).toBeTruthy();
     cleanup();
     // Hidden, nothing of it stays in the title row.
     pane({ toolsHost: host, open: false });
@@ -720,20 +755,20 @@ describe("PlayProjectsPane", () => {
     host.remove();
   });
 
-  it("offers Add projects when empty, says why a change failed, and its key toggles it", async () => {
-    const onToggle = vi.fn();
+  it("offers Add projects when empty, says why a change failed, and the panel key closes it", async () => {
     const onAdd = vi.fn(async () => {
       throw new Error("not a folder");
     });
-    pane({
+    const props = pane({
       channel: { ...crew, folders: [], about: {}, reading: [] },
       onAdd,
-      paneKey: <PlayProjectsKey open onToggle={onToggle} />,
     });
     fireEvent.click(screen.getByRole("button", { name: "Add projects" }));
     expect((await screen.findByRole("alert")).textContent).toBe("not a folder");
-    fireEvent.click(screen.getByRole("button", { name: /^Space/ }));
-    expect(onToggle).toHaveBeenCalled();
+    const close = screen.getByRole("button", { name: "Close the space" });
+    expect(close.getAttribute("title")).toBe("Hide panel");
+    fireEvent.click(close);
+    expect(props.onClose).toHaveBeenCalled();
   });
 
   it("shows projects, memory and approvals in tabs, with Add only on Projects", () => {
@@ -749,7 +784,8 @@ describe("PlayProjectsPane", () => {
     expect(screen.getByRole("region", { name: "#crew's memory" })).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Projects" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
-    fireEvent.click(tab("Approvals"));
+    expect(screen.queryByRole("tab", { name: "Approvals" })).toBeNull();
+    openApprovals();
     expect(screen.getByRole("group", { name: "Approvals in #crew" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "#crew's memory" })).toBeNull();
     expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(tab("Approvals").id);

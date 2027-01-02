@@ -34,6 +34,28 @@ describe("AgentNotificationQueue", () => {
     expect(q.drain()).toHaveLength(2);
   });
 
+  it("acknowledges only covered process checkpoints, not concurrent wakes or exits", () => {
+    const q = new AgentNotificationQueue();
+    q.enqueue("process", "one", "new output", { processOffset: 20 });
+    q.acknowledgeProcess("one", 10, false);
+    expect(q.size).toBe(1);
+    q.enqueue("process", "one", "failure wake", { urgent: true });
+    q.acknowledgeProcess("one", 20, false);
+    expect(q.hasUrgent()).toBe(true);
+    q.enqueue("process", "one", "exit 1", { terminal: true, urgent: true, processOffset: 20 });
+    q.acknowledgeProcess("one", 20, false);
+    expect(q.hasUrgent()).toBe(true);
+    q.acknowledgeProcess("one", 20, true);
+    expect(q.size).toBe(0);
+  });
+
+  it("retires a pending wake when the final read beats the exit notification", () => {
+    const q = new AgentNotificationQueue();
+    q.enqueue("process", "one", "still running", { urgent: true });
+    q.acknowledgeProcess("one", 20, true);
+    expect(q.drain()).toEqual([]);
+  });
+
   it("preserves queue position when an entry is updated", () => {
     const q = new AgentNotificationQueue();
     q.enqueue("process", "p1", "old");

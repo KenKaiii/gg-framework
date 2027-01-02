@@ -93,7 +93,7 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
   {
     value: "anthropic",
     label: "Anthropic",
-    description: "Claude Fable 5.2, Fable 5.2 Fast, Opus 5.5, Opus 5.5 Fast, Sonnet 5.5, Haiku 5.5",
+    description: "Claude Fable 5.2, Fable 5.2 Fast, Opus 5.6, Sonnet 5.6, Haiku 5.5",
     methods: ["oauth", "apikey"],
     apiKeyLabel: "Anthropic",
     methodDetails: {
@@ -116,7 +116,7 @@ const ALL_AUTH_PROVIDERS: AuthProviderMeta[] = [
     value: "openai",
     label: "OpenAI",
     description:
-      "GPT-6.2 Astra, GPT-6.2 Astra Fast, GPT-6.2 Sol, GPT-6.2 Sol Fast, GPT-6.1 Terra, GPT-6.1 Terra Fast, GPT-6 Luna, GPT-6 Luna Fast",
+      "GPT-6.3 Astra, GPT-6.3 Astra Fast, GPT-6.2 Sol, GPT-6.2 Sol Fast, GPT-6.1 Terra, GPT-6.1 Terra Fast, GPT-6 Luna, GPT-6 Luna Fast",
     methods: ["oauth", "apikey"],
     apiKeyLabel: "OpenAI",
     methodDetails: {

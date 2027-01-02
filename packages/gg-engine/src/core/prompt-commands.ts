@@ -19,7 +19,7 @@ const IS_GG_APP = isGgApp();
 // (AGENTS.override.md > AGENTS.md > CLAUDE.md > …; CLAUDE.md when none exists),
 // so the notice stays filename-agnostic — /init picks the file at run time.
 const CLAUDE_MD_RESTART_NOTICE = IS_GG_APP
-  ? "> ⚠️ The project context file was created/updated. GG App loads it fresh per session, so start a new session (**New session** in the **More** panel) before continuing. Without a new session, I won't see the new context."
+  ? "> ⚠️ The project context file was created/updated. GG App loads it fresh per session, so start a new session (the **New session** pencil, or Cmd/Ctrl+N) before continuing. Without a new session, I won't see the new context."
   : "> ⚠️ The project context file was created/updated. ggcoder loads it at startup, so **exit and restart ggcoder** (`/quit` then run `ggcoder` again) before continuing. Without a restart, I won't see the new context.";
 
 /**
@@ -29,6 +29,11 @@ const CLAUDE_MD_RESTART_NOTICE = IS_GG_APP
 const spawnParallel = (count: string | number): string =>
   `in parallel using the subagent tool (call the subagent tool ${count} times in a single response)`;
 
+const COMMIT_REVIEW_FIXES = `Fix every confirmed review finding (confidence >= 80) without asking for approval.
+   After any fixes, rerun the project's checks and tests and verify each fix.
+   If a check fails or a finding remains unresolved and cannot be fixed safely, stop before committing and report the blocker.
+   Once clear, continue straight to staging, commit and push without asking again.`;
+
 export const PROMPT_COMMANDS: PromptCommand[] = [
   {
     name: "expand",
@@ -36,81 +41,65 @@ export const PROMPT_COMMANDS: PromptCommand[] = [
     description: "Find exciting new features to add",
     prompt: `# Expand: Exciting Feature Discovery
 
-Find the most exciting new features this project should add by comparing it to similar, adjacent, and best-in-class repositories/tools/products/services. This command is project-agnostic: infer what THIS project is before choosing comparisons. This command is report-first and feature-first — the only deliverable is a single ranked table of exciting, user-facing features. Do not edit, install, or implement anything until the user chooses an option at the end.
+Find the new features this project's users would get most excited about, by comparing it with similar, adjacent and best-in-class products. The deliverable is one ranked table. Do not start implementing until the user chooses at the end.
 
-Focus on what users actually get excited about: the new, killer, user-facing capabilities that make a product stand out. Security audits, refactors, code-quality cleanups, tests, CI, and ops/DX hygiene are OUT OF SCOPE here — exclude them unless a specific item is itself an exciting user-facing feature.
+Only user-facing features count: capabilities that make the product stand out. Security, refactors, tests, CI and other internal work are out of scope, unless an item is itself an exciting feature for users.
 
 ## Phase 0: Profile this project first
 
-Before external research, inspect the local project and write a private working profile:
+Before any web research, inspect the project and note for yourself:
 
-- What the project does, who its users are, and how they use it.
-- Core user-facing surfaces, workflows, commands/routes/screens, and the features that already exist.
-- The feature categories most relevant to THIS project. Do not assume a stack or product type.
+- What it does, who uses it and how. Don't assume a stack or product type.
+- Its screens, commands, workflows and the features that already exist.
+- The feature areas that matter most here.
 
-Use this profile to decide which features are relevant and genuinely missing. If the user passed arguments to /expand, treat them as a focus area and prioritize that lens while still validating relevance.
+If the user passed arguments to /expand, treat them as the focus area.
 
 ## Phase 1: Parallel feature research
 
-Spawn exactly 5 sub-agents ${spawnParallel(5)}. Give each sub-agent the project profile and a different feature-hunting lens:
+Spawn exactly 5 sub-agents ${spawnParallel(5)}. They see none of this conversation, so give each the project profile, the rules below and one lens:
 
-**Agent 1 - Direct competitor killer features**: The standout, most-loved user-facing features in the closest peer projects/tools/products that this project lacks.
-
-**Agent 2 - Adjacent & emerging tools**: Exciting user-facing features from adjacent products that would translate well to this project.
-
-**Agent 3 - User demand signals**: Highly requested or trending features — top-voted issues, roadmap items, community asks, reviews, discussions — that point at what users want next.
-
-**Agent 4 - Platform & ecosystem trends**: New user-facing capabilities unlocked by recent framework/API/model/platform releases that this project has not adopted yet.
-
-**Agent 5 - Differentiators & wow-factor**: Novel or innovative features that would make this project stand out, even if no single peer has shipped them yet.
+1. **Direct competitors**: the most-loved features in the closest peers that this project lacks.
+2. **Adjacent products**: features from neighbouring tools that would translate well.
+3. **User demand**: what people ask for most in issues, roadmaps, reviews and discussions.
+4. **Platform changes**: capabilities that recent framework, API, model or platform releases made possible and this project hasn't used.
+5. **Differentiators**: ideas that would set it apart even if no peer has shipped them, grounded in a real demand signal.
 
 Each sub-agent must:
 
-1. Use current sources: prefer repos/releases/changelogs/docs/articles updated within the last 6 months. Drop old or stale sources unless they are canonical and still actively maintained.
-2. Return only user-facing FEATURES that appear absent in this project — not refactors, hardening, tooling, tests, or internal cleanup.
-3. Include source names/URLs, freshness date (commit/release/article/doc date), and the local search anchors they used or recommend to verify the feature is absent.
-4. Rank its own candidates by how exciting and valuable they would be to users, and state why each is exciting.
-5. Avoid generic wishlist items. Every feature must be grounded in an external comparison or a real user-demand signal and relevant to this project profile.
+- Use sources updated within the last 6 months; older ones only when canonical and still maintained.
+- Return at most 6 features that look absent here, best first, each with why users would love it, the source URL and its date, and what to search for in this repo to confirm it's missing.
+- Skip generic wishlist items: every feature needs an outside comparison or a real demand signal.
 
-## Phase 2: Main-agent validation against this repo
+## Phase 2: Check every candidate against this repo
 
-For every candidate from the sub-agents, validate it yourself before reporting:
+For each candidate, validate it yourself before reporting:
 
-1. Confirm the external source is relevant to this project and fresh enough (normally within 6 months).
-2. Search this repo with grep/find and language-aware anchors to confirm the feature is not already present under another name.
-3. Check routes, CLI commands, UI surfaces, package exports, config, docs, and examples before calling a feature missing.
-4. Use the \`steroids\` tool (\`search\`, then \`show\` to read the full file) when a code-level look clarifies how peers actually ship the feature. Use literal imports, functions, config keys, CLI flags, route names, or package names — not conceptual phrases.
-5. Drop anything already present, irrelevant, too vague, too stale, or that is not a real user-facing feature.
-6. Merge duplicates and keep only the most exciting 5–10 features.
+- Open the source: is it real, fresh and relevant to this project?
+- Search the repo under other names too: routes, commands, screens, exports, config, docs and examples. Drop it if it already exists.
+- When how it works matters, read the peer's source or official examples instead of guessing.
+- Drop what's vague or stale, merge duplicates, and keep the best 5–10.
 
 ## Final output
 
-Output ONLY a single table, ranked most exciting (rank 1) to least exciting. No prose before or after the table except the options below. Include 5–10 rows. The table must have exactly 3 columns:
+Output ONLY this table, most exciting first, with nothing before or after it. The table must have exactly 3 columns:
 
 | Rank | Feature | Why it's exciting + evidence |
 |---|---|---|
-| 1 | concise feature name + what it does | why users would love it, which peers/tools have it, source + fresh date, and local proof it is missing |
+| 1 | name, what it does, rough size (small, medium, large) | why users would love it, who has it, source link and date, and what shows it's missing here |
 
-Rules:
+Keep cells short but specific. If nothing survives the checks, output one row saying no fresh validated features were found.
 
-- 5–10 rows, ordered most exciting first (rank 1 = most exciting).
-- Only user-facing features. No security, refactor, ops, tooling, or test rows.
-- The table must have exactly 3 columns. Put source URL/date/evidence and local absence proof inside the cells, not extra columns.
-- Keep each cell concise but specific enough to be actionable.
-- If no exciting validated features are found, output one row saying no fresh validated features were found.
-
-After the table, ask the user what to do with the \`ask_user\` tool: one \`choice\` question (\`id: "scope"\`, question "What should I do?") with these options, each carrying a one-line hint:
+After the table, ask what to do with the \`ask_user\` tool: one \`choice\` question (\`id: "scope"\`, question "What should I do?") with these options, each with a one-line hint:
 
 - Build all of these features in plan mode
 - Build only the top priority ones in plan mode
 
-Leave the free-text escape on so they can pick specific ranks or re-scope. The card is the ONLY ask: do not also list the options as text, and do not end with an asking line. Only if \`ask_user\` is unavailable, ask the same question in prose as a lettered list.
+Leave the free-text escape on so they can pick ranks or change the scope. The card is the ONLY ask: don't list the options as text or end with a question. Only if \`ask_user\` is unavailable, ask in prose as a lettered list.
 
-Do not start implementing until the user chooses.
+If they choose all or the top ones (ranks 1-3), first call the enter_plan tool, then design the plan. Per feature it covers what the user will see, the files it touches, the approach and how it will be verified. Write it to .gg/plans/<name>.md, then call exit_plan with the plan path; build only once it's approved.
 
-If they choose all or the top ones, do not implement directly. First call the enter_plan tool, then research and design an implementation plan for the selected features (all of them, or the top 3 most exciting — ranks 1-3). The plan must cover, per feature: the user-facing behavior, the local files/anchors it touches, the implementation approach (compared against real-world examples via the steroids tool using literal code tokens), and how it will be verified. Write the plan to .gg/plans/<name>.md, then call exit_plan with the plan path so the user can review and approve it. Do not begin implementing until the user approves the plan.
-
-If they answer with anything else, follow what they asked — specific features by rank, a refined or re-scoped list, or skipping — and do not implement anything until they say so.`,
+If they answer anything else, do what they asked: specific ranks, a different scope, or nothing.`,
   },
   {
     name: "init",
@@ -304,19 +293,15 @@ One line: first run or update, how many entries you wrote, changed and removed, 
     // so step 1 defers to it.
     name: "commit",
     aliases: [],
-    description: "Run checks, review, commit with AI message, and push",
+    description: "Run checks, review and fix issues, then commit and push",
     prompt: `# Commit: check, review, commit and push
 
-1. If \`.gg/commands/commit.md\` exists, read it and follow it instead of these steps: it is this project's own commit procedure. If it runs no tests while the project has some, run them too. If its review step does not make the reviewer read the whole diff (for example it says "be fast"), run step 4 and its check in step 5 in place of that step.
+1. If \`.gg/commands/commit.md\` exists, read it and follow it instead of these steps: it is this project's own commit procedure. Exception: step 5's automatic fixes and verification always apply. Replace any older instruction to ask whether to fix findings or to proceed with known issues; do not rewrite the project file. If it runs no tests while the project has some, run them too. If its review step does not make the reviewer read the whole diff (for example it says "be fast"), run step 4 and its check in step 5 in place of that step.
 2. Run the project's checks: everything under Verification in your instructions, plus the tests. If none are listed, use the project's own scripts (package.json \`check\`/\`typecheck\`, \`lint\`, \`format:check\`, \`test\`; pyproject, go.mod or Cargo.toml equivalents). Run each standalone, unpiped. Fix every failure (auto-fix formatting/lint where the project has a fix script), then re-run what failed.
 3. Review changes: run \`git status\`, \`git diff --staged\` and \`git diff\`.
 4. Review gate: write the full diff to a temp file (staged, unstaged, and each new file via \`git diff --no-index /dev/null <file>\`), then spawn ONE subagent. Brief it with the file path and the list of changed files only, never a summary of the changes. Instructions: read the WHOLE diff file, paging through it if long, and open the changed source where a hunk needs context. Review it for real bugs, regressions, leftover debug code and unintended changes. Score each issue 0-100 confidence (pre-existing issues and stylistic nitpicks are false positives, score low). Report ONLY issues with confidence >= 80, with file:line and a one-line fix. End with a \`Read:\` line naming every changed file you reviewed. If no issues, reply "CLEAR" plus that line.
 5. A CLEAR counts only if its \`Read:\` line names every changed file and its receipt shows it read the diff. Otherwise no review happened: read the diff yourself and judge it by the same bar before going on.
-   If CLEAR: continue to step 6 without asking anything.
-   If issues >= 80 were reported: show them and ask with \`ask_user\` (one \`choice\` question, \`id: "land"\`) offering exactly:
-   - "Fix it first, then commit & push" (recommended, hint: keeps the branch green)
-   - "Commit & push anyway" (hint: issue stays open in the log)
-   On fix-first: fix, re-run step 2, then continue (no re-review).
+   ${COMMIT_REVIEW_FIXES}
 6. Stage the relevant files with \`git add <specific files>\`; never \`git add -A\`. Never stage secrets or files the user did not change on purpose.
 7. Commit message: one line, starting with Add/Update/Fix/Remove/Refactor, specific and concise.
 8. \`git commit -m "<message>"\`, never with \`--no-verify\`; if a hook fails, fix the cause and commit again. Then \`git push\` if the branch has an upstream; if it has none, say so instead of pushing.
@@ -346,12 +331,12 @@ Create the directory \`.gg/commands/\` if it doesn't exist, then write \`.gg/com
 \`\`\`markdown
 ---
 name: commit
-description: Run checks, agent code review, commit with AI message, and push
+description: Run checks, review and fix issues, then commit and push
 ---
 
 1. Run quality checks:
    [PROJECT-SPECIFIC LINT/TYPECHECK/TEST COMMANDS]
-   Fix ALL errors before continuing. Use auto-fix commands where available.
+   Fix ALL errors without asking, then rerun the checks. Stop before committing if a check cannot pass.
 
 2. Review changes: run git status and git diff --staged and git diff
 
@@ -366,13 +351,7 @@ description: Run checks, agent code review, commit with AI message, and push
 
 4. A CLEAR counts only if "Read:" names every changed file and the receipt shows it read
    the diff; otherwise review the diff yourself first.
-   If CLEAR: proceed straight to step 5 and push WITHOUT asking the user anything.
-   If issues >= 80 were reported: STOP, show the issues, and ask with the \`ask_user\`
-   tool — one \`choice\` question (\`id: "land"\`, question "Want me to fix this first, or commit and push anyway?") with:
-   - "Fix it first, then commit & push" (recommended, hint: keeps the branch green)
-   - "Commit & push anyway" (hint: issue stays open in the log)
-   The card is the ONLY ask: show the issues, then stop — do not restate the two options as text or end with an asking line. Only if \`ask_user\` is unavailable, ask the same two options in prose.
-   On fix-first: fix, re-run step 1, then continue (no re-review). Otherwise continue as-is.
+   ${COMMIT_REVIEW_FIXES}
 
 5. Stage relevant files with git add (specific files, not -A)
 
@@ -395,51 +374,7 @@ ${checklistSetupStep(["commit-gate"])}
 
 ## Step 4: Confirm
 
-Report that /commit is now available with quality checks, an agent code review gate, and AI-generated commit messages, and mention which local scripts/docs verified the commands.`,
-  },
-  {
-    name: "steroids",
-    aliases: [],
-    description: "Index real repos like this project",
-    prompt: `# Steroids: build a code corpus that matches THIS project
-
-Goal: fill the local \`steroids\` corpus with real, current, well-maintained repos that do what this project does, in the same stack, so later work can read proven code instead of guessing.
-
-If the \`steroids\` tool is not available, stop and tell the user to install Agent Steroids first (Home screen, Steroids button). Do not improvise with bash.
-
-## Phase 0: Profile the project
-
-Inspect the local project (manifests, top-level layout, README, main entry points) and write a short private profile:
-
-- What it is and does, and who uses it.
-- Primary language(s) and the frameworks/libraries that define it (not every dependency, the ones that shape the code).
-- Its shape: CLI, web app, desktop app, API, library, game, firmware, pipeline, etc.
-- The 3-5 hardest or most central technical topics (e.g. "Tauri sidecar lifecycle", "streaming LLM tool calls", "trigram search index").
-
-If the user passed arguments to /steroids, treat them as the focus and let them override the profile.
-
-## Phase 1: Discover candidates
-
-Call \`steroids\` \`repos\` once so you know what is already indexed. Then run 3-6 \`steroids\` \`discover\` queries WITHOUT \`add\`, each targeting a different angle from the profile: the framework (\`topic:<framework> language:<lang>\`), the product category (peer projects), and the central technical topics. Queries are GitHub repo searches, so keep each one SHORT: one \`topic:\` plus \`language:\`, or 2-3 keywords. A sentence like "llm streaming tool calls sdk" returns nothing. \`limit\` 10-15 per query. Never pass \`add\`.
-
-Merge the results, drop anything already indexed, and rank by fit with this project first, then stars and recent \`pushed_at\`. Keep at most 20.
-
-## Phase 2: Present and ask
-
-FIRST print ONE markdown table of the ranked candidates: rank, repo, stars, last push, and a one-line "why it fits" tied to the profile. The user decides from this table, so it is never optional and never summarised away. ONLY THEN ask with the \`ask_user\` tool: one \`choice\` question (\`id: "count"\`, question "How many of these should I index?") with these options, each with a one-line hint on disk/time cost:
-
-- All of them
-- Top 10
-- Top 5
-- None
-
-Mark Top 10 as recommended. Leave the free-text escape on so they can name specific ranks. The card is the ONLY ask: do not also list the options as text, and do not end with an asking line. Only if \`ask_user\` is unavailable, ask the same question in prose as a lettered list.
-
-Do not index anything until the user answers.
-
-## Phase 3: Index
-
-Tell the user indexing is starting and can take a few minutes (each repo is a full download). Then index exactly the chosen repos with \`steroids\` \`add\` (\`repos\` = owner/name list, \`tag\` = a short slug for this project, e.g. its directory name), 2-3 repos per call so progress is visible and a cancel loses little. Then confirm with \`steroids\` \`repos\` filtered by that tag and report what was added, what failed, and the new corpus size. Suggest one concrete \`steroids\` \`search\` the user could run next against the new repos.`,
+Report that /commit now checks, reviews and fixes issues automatically before committing and pushing, and mention which local scripts/docs verified the commands.`,
   },
 ];
 

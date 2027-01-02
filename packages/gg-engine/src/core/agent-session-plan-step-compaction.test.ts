@@ -118,7 +118,15 @@ function planRun(tokens: readonly number[]): ScriptedTurn[] {
   ];
 }
 
-async function runApprovedPlan(): Promise<{ internals: PlanStepInternals }> {
+async function runApprovedPlan(route: "key" | "plan" = "key", followUp = false) {
+  if (route === "key") {
+    await fs.writeFile(
+      path.join(tmpHome, ".gg", "auth.json"),
+      JSON.stringify({
+        openai: { accessToken: "test-key", refreshToken: "", expiresAt: Date.now() + 3_600_000 },
+      }),
+    );
+  }
   const { AgentSession } = await import("./agent-session.js");
   const session = new AgentSession({
     provider: "openai",
@@ -128,11 +136,19 @@ async function runApprovedPlan(): Promise<{ internals: PlanStepInternals }> {
     transient: true,
     selfCorrectionHooks: false,
   });
-  await session.initialize();
-  await session.setApprovedPlan(planPath);
-  await session.prompt("Implement the approved plan now.");
-  await session.dispose();
-  return { internals: session as unknown as PlanStepInternals };
+  try {
+    await session.initialize();
+    await session.setApprovedPlan(planPath);
+    await session.prompt("Implement the approved plan now.");
+    const usage = session.getContextUsage();
+    if (followUp) {
+      expect(compactMock).not.toHaveBeenCalled();
+      await session.prompt("Review the result.");
+    }
+    return { internals: session as unknown as PlanStepInternals, usage };
+  } finally {
+    await session.dispose();
+  }
 }
 
 beforeEach(async () => {
@@ -202,7 +218,7 @@ afterEach(async () => {
 
 describe("plan-step compaction inside one approved-plan run", () => {
   it("compacts mid-run at the step boundary when the cost rule says it pays", async () => {
-    // Sol over GG auth: 272K window, size trigger at 231,200 — never reached here.
+    // The API key keeps the cache-cost rule below its 231,200-token size trigger.
     scriptStream(planRun([20_000, 40_000, 60_000, 70_000, 80_000, 90_000]));
 
     const { internals } = await runApprovedPlan();
@@ -222,6 +238,30 @@ describe("plan-step compaction inside one approved-plan run", () => {
     // Mid-run and post-turn observation never double-count steps or requests.
     expect([...internals.planStepState.doneSteps].sort()).toEqual([1, 2, 3, 4]);
     expect(internals.planStepState.compactions).toBe(1);
+  });
+
+  it("on a ChatGPT plan waits past step markers and the 400K cap until the next request", async () => {
+    scriptStream([
+      ...planRun([20_000, 40_000, 60_000, 270_000, 410_000, 449_800]),
+      { text: "Reviewed.", inputTokens: 100_000 },
+    ]);
+    const { usage } = await runApprovedPlan("plan", true);
+    expect(usage).toMatchObject({ size: 500_000, used: 450_000 });
+    expect(compactMock).toHaveBeenCalledTimes(1);
+    expect(compactMock.mock.calls[0]?.[1]).toMatchObject({
+      contextWindow: 500_000,
+      targetTokens: 450_000,
+    });
+    expect(JSON.stringify(requests[5])).not.toContain(SUMMARY);
+    expect(JSON.stringify(requests[6])).toContain(SUMMARY);
+  });
+
+  it("on a ChatGPT plan still compacts between tool calls at the size limit", async () => {
+    scriptStream(planRun([20_000, 40_000, 60_000, 410_000, 450_000, 460_000]));
+    await runApprovedPlan("plan");
+    expect(compactMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(requests[4])).not.toContain(SUMMARY);
+    expect(JSON.stringify(requests[5])).toContain(SUMMARY);
   });
 
   it("does not compact when the context is too small for a shrink to pay", async () => {

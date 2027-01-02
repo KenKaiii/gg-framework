@@ -17,7 +17,7 @@ GG Coder keeps its data in one folder in the user's home directory, `~/.gg/`. Th
 Settings and sign-ins:
 
 - `~/.gg/settings.json`: agent settings such as the chosen model, thinking level, keep-awake and the trust choices for project MCP servers. Shared with the CLI.
-- `~/.gg/gg-app.json`: desktop-app settings, such as the projects folder and per-project app options like autopilot.
+- `~/.gg/gg-app.json`: desktop-app settings, such as the projects folder and per-project app options like autopilot, and TLDR mode (one setting for all Code sessions).
 - `~/.gg/gg-app-workspace.json`: a record of which windows were open, with their project, chat and position. The app uses it to reopen windows after a restart.
 - `~/.gg/auth.json`: sign-ins and API keys for AI providers. Every app window and the CLI share it. This is a credential file. Never share it.
 - `~/.gg/openai-host-id` and `~/.gg/openai-chatgpt-client.json`: identity data for the ChatGPT sign-in. Treat them as credentials.
@@ -39,7 +39,6 @@ Work and history:
 - `~/.gg/tool-output`: full tool outputs kept for recovery. The app deletes them after 48 hours.
 - `~/.gg/diagnostics/sessions`: diagnostic records. The app deletes them after 30 days.
 - `~/.gg/skills`: the user's global skills.
-- `~/.gg/progress.json` and `~/.gg/trophies.json`: progress and earned trophies.
 
 Logs and housekeeping:
 
@@ -70,7 +69,7 @@ Each project can have its own `.gg/` folder:
 
 Not signed in, or a sign-in stopped working:
 
-- When a chat starts with no provider connected, the app shows "Connect an AI provider first." Connect a provider from the providers screen with **Connect** or **Sign in**.
+- When a chat starts with no provider connected, the app shows "Connect an AI provider first." Connect a provider from the providers screen with **Connect**.
 - If an old sign-in has been retired, the providers screen shows a notice with **Reconnect** and **Dismiss**. **Reconnect** opens that provider's login. **Dismiss** removes only the retired sign-in.
 - If the providers list fails to load, the screen shows "Couldn't read your AI providers." with **Try again**.
 - Sign-ins are shared, so connecting or disconnecting in one window updates every window.
@@ -89,8 +88,9 @@ Common error headlines and what to do:
 - "<provider> usage limit reached": wait for the reset shown in **Details**, or switch to another provider or model with the picker next to the notice. If the provider also has an API key saved, GG uses the key until the subscription resets.
 - "<provider> is limiting requests": wait a moment, then try again.
 - "<provider> sign-in needs attention": reconnect the account in the AI Providers settings.
-- "Couldn't reach the provider": check your internet connection, then try again.
+- "Couldn't reach the provider": GG retries a dropped OpenAI Responses stream with a fresh connection each time. For other providers it refreshes the connection after two consecutive failures before a reply starts. Other chats keep running. If the error persists, check your connection and try again.
 - "The response kept stalling": try again, ask for smaller pieces of work, or pick another model.
+- "Something went wrong": open **Details**. If it says the tool input was too large or repeatedly empty after two retries, the failed call didn't run. Continue in the same chat and ask for one file or edit at a time, or switch models.
 - "This conversation is too large": compact the conversation or send a smaller request.
 - "The local server rejected its key": check the endpoint's key under Local models in the AI Providers settings.
 
@@ -148,6 +148,9 @@ A: The desktop app's agent log is `~/.gg/gg-app-sidecar.log`. It starts fresh ea
 Q: GG says I'm out of usage, what now?
 A: Wait for the reset time shown under **Details**, or pick another provider or model from the picker next to the notice. If you also saved an API key for that provider, GG uses the key until the subscription resets.
 
+Q: A chat says "Prompt caching isn't working". What does that mean?
+A: The provider stopped reusing its cached copy of the conversation: three requests in a row read almost nothing from cache, with no model switch, compaction or long break to explain it. Each step then re-sends the whole conversation at full price, so the chat uses up your plan or credits much faster. GG Coder says this once per chat per model. Switch to another model or start a new chat if it keeps happening, and report it with the `cache` lines from `~/.gg/gg-app-sidecar.log`.
+
 Q: Where does GG Coder keep my data?
 A: In `~/.gg/` in your home folder, shared by the app and the CLI. Each project can also have its own `.gg/` folder for MCP servers, skills and commands.
 
@@ -158,10 +161,10 @@ Q: The window is stuck loading.
 A: The background agent may have failed to start; the window shows the reason when it gives up. Check `~/.gg/gg-app-sidecar.log`, fix the cause it names (often file permissions on `~/.gg/`), then relaunch.
 
 Q: Every chat says I'm not signed in.
-A: Open the AI Providers settings and click **Connect** or **Sign in** for a provider. If a provider shows **Reconnect**, click it to log in again.
+A: Open the AI Providers settings and click **Connect** for a provider. If a provider shows **Reconnect**, click it to log in again.
 
 Q: My MCP server won't connect.
-A: Open Settings, MCP and read the error under the server's row. Click **Sign in** if it needs a login, and for project servers make sure the project is trusted by adding the server for that project.
+A: Start the server, then click **Refresh** in Settings → MCP to reconnect open sessions. If it still fails, read the error under the server's row. Click **Sign in** if it needs a login, and for project servers make sure the project is trusted by adding the server for that project.
 
 Q: The update failed.
 A: Click **Retry** at the foot of the sidebar. Hover **Update failed** to see why; if it says antivirus may have blocked the update, allow GG Coder in the antivirus first. If it still fails, click **Download** next to it to get the latest release from GitHub.

@@ -55,24 +55,32 @@ describe("prompt commands", () => {
     expect(commit).toContain("run step 4 and its check in step 5 in place of that step");
   });
 
+  it("automatically fixes and verifies findings before committing, even with old project commands", () => {
+    const commit = PROMPT_COMMANDS.find((command) => command.name === "commit")!.prompt;
+    const setup = PROMPT_COMMANDS.find((command) => command.name === "setup-commit")!.prompt;
+    const generated = setup.split("```markdown")[1]?.split("```")[0];
+    expect(commit).toContain("step 5's automatic fixes and verification always apply");
+    expect(commit).toContain("Replace any older instruction to ask whether to fix findings");
+    for (const prompt of [commit, generated]) {
+      expect(prompt).not.toMatch(/ask_user|fix it first|push anyway|continue as-is/i);
+      expect(prompt).toContain(
+        "Fix every confirmed review finding (confidence >= 80) without asking",
+      );
+      expect(prompt).toContain("rerun the project's checks and tests and verify each fix");
+      expect(prompt).toContain("stop before committing and report the blocker");
+      expect(prompt).toContain("continue straight to staging, commit and push without asking");
+    }
+  });
+
   it("makes /setup-commit include the project's tests", () => {
     const cmd = PROMPT_COMMANDS.find((command) => command.name === "setup-commit");
     expect(cmd?.prompt).toContain("[PROJECT-SPECIFIC LINT/TYPECHECK/TEST COMMANDS]");
     expect(cmd?.prompt).toContain("tests included");
   });
 
-  it("defines /steroids as profile, discover, ask, then index only what was chosen", () => {
-    const cmd = PROMPT_COMMANDS.find((command) => command.name === "steroids");
-    expect(cmd?.prompt).toContain("Profile the project");
-    expect(cmd?.prompt).toContain("`discover` queries WITHOUT `add`");
-    expect(cmd?.prompt).toContain("`ask_user` tool");
-    expect(cmd?.prompt).toContain("Do not index anything until the user answers");
-    expect(cmd?.prompt).toContain("`steroids` `add`");
-  });
-
-  it("routes real-code comparison through the native steroids tool", () => {
+  it("grounds /expand in peer sources and official examples", () => {
     const cmd = PROMPT_COMMANDS.find((command) => command.name === "expand");
-    expect(cmd?.prompt).toContain("`steroids`");
+    expect(cmd?.prompt).toContain("source or official examples");
     expect(cmd?.prompt).not.toContain("kencode");
   });
 
@@ -85,7 +93,7 @@ describe("prompt commands", () => {
       const init = appPromptCommands.find((command) => command.name === "init");
 
       // The app's real label; "+ New" never existed.
-      expect(init?.prompt).toContain("**New session** in the **More** panel");
+      expect(init?.prompt).toContain("the **New session** pencil, or Cmd/Ctrl+N");
       expect(init?.prompt).not.toContain('"+ New"');
       expect(init?.prompt).not.toContain("restart ggcoder");
       expect(init?.prompt).not.toContain("/quit");
@@ -300,7 +308,6 @@ describe("prompt commands", () => {
       "knowledge",
       "commit",
       "setup-commit",
-      "steroids",
     ]);
   });
 

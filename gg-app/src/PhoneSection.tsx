@@ -10,9 +10,10 @@ import {
 } from "./agent";
 import { Modal } from "./Modal";
 import { ModalDismissButton } from "./modal-embed";
-import { FormActions, Pill, SetNote, SetRow, SetSection, Val } from "./settings-ui";
+import { TESTFLIGHT_URL } from "./phone-app";
+import { FormActions, LinkPill, Pill, SetNote, SetRow, SetSection, Val } from "./settings-ui";
 import { toast } from "./toast";
-import { withViewTransition } from "./view-transition";
+import { exitModal } from "./modal-exit";
 
 /** How often the page re-reads the link: quickly while a code waits for a phone. */
 const POLL_PAIRING_MS = 1500;
@@ -21,7 +22,13 @@ const POLL_IDLE_MS = 5000;
 const VISIBLE_PHONES = 4;
 
 /** The pairing link as a QR code: dark modules on a light plate, as scanners need. */
-export function PairingQr({ value }: { readonly value: string }): React.ReactElement {
+export function PairingQr({
+  value,
+  label = "Pairing code. Scan it with GG Coder on your phone",
+}: {
+  readonly value: string;
+  readonly label?: string;
+}): React.ReactElement {
   const { data, size } = encode(value, { ecc: "M", border: 0 });
   const cells: string[] = [];
   data.forEach((row, y) =>
@@ -34,7 +41,7 @@ export function PairingQr({ value }: { readonly value: string }): React.ReactEle
       className="phone-qr"
       viewBox={`-4 -4 ${size + 8} ${size + 8}`}
       role="img"
-      aria-label="Pairing code. Scan it with GG Coder on your phone"
+      aria-label={label}
       shapeRendering="crispEdges"
     >
       <rect x={-4} y={-4} width={size + 8} height={size + 8} className="phone-qr-plate" />
@@ -86,9 +93,11 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
   const [status, setStatus] = useState<PhoneStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [getAppCode, setGetAppCode] = useState(false);
   const [, tick] = useState(0);
   const phonesBefore = useRef<Set<string> | null>(null);
-  const codeShown = useRef(false);
+  const codeRef = useRef<HTMLDivElement>(null);
+  const [pairing, setPairing] = useState<PhoneStatus["pairing"]>(null);
   // A code closed here stays closed even if a poll already in flight still has it.
   const dropped = useRef<string | null>(null);
 
@@ -100,11 +109,10 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
       if (added) toast(`${added.name} paired.`, "success");
     }
     phonesBefore.current = new Set(next.phones.map((p) => p.id));
-    // Used or expired: the code's dialog leaves the way a dismissed one does.
-    const closing = codeShown.current && !next.pairing;
-    codeShown.current = next.pairing !== null;
-    if (closing) withViewTransition(() => setStatus(next));
-    else setStatus(next);
+    setStatus(next);
+    // Only retain the QR, never an older poll's phone list or connection status.
+    if (next.pairing || !codeRef.current) setPairing(next.pairing);
+    else exitModal(codeRef.current, () => setPairing(null));
   }, []);
 
   useEffect(() => {
@@ -122,7 +130,6 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const pairing = status?.pairing ?? null;
   const loaded = status !== null;
   const pairingUrl = pairing?.url ?? null;
   useEffect(() => {
@@ -143,11 +150,10 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
     };
   }, [loaded, pairingUrl, apply]);
 
-  // Runs inside the dialog's exit transition: hide now, tell the bridge after.
   function closeCode(): void {
-    dropped.current = status?.pairing?.url ?? null;
-    codeShown.current = false;
-    setStatus((s) => s && { ...s, pairing: null });
+    if (!pairing || codeRef.current?.inert) return;
+    dropped.current = pairing.url;
+    exitModal(codeRef.current, () => setPairing(null));
     void cancelPhonePairing()
       .then(apply)
       .catch(() => {});
@@ -181,19 +187,38 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
 
   return (
     <>
+      <SetSection title="Get the app">
+        <SetRow
+          name="GG Coder for iPhone"
+          desc="In beta on TestFlight. iPhone only for now; scan the code with your iPhone's camera"
+        >
+          <Pill onClick={() => setGetAppCode(true)}>QR code</Pill>
+          <LinkPill href={TESTFLIGHT_URL}>TestFlight</LinkPill>
+        </SetRow>
+        {getAppCode && (
+          <Modal
+            title="Get GG Coder for iPhone"
+            className="phone-pair-modal"
+            onClose={() => setGetAppCode(false)}
+          >
+            <PairingQr
+              value={TESTFLIGHT_URL}
+              label="TestFlight link. Scan it with your iPhone's camera"
+            />
+            <FormActions>
+              <span className="phone-pair-left">Install TestFlight first, then scan</span>
+              <ModalDismissButton onClick={() => setGetAppCode(false)}>Done</ModalDismissButton>
+            </FormActions>
+          </Modal>
+        )}
+      </SetSection>
       <SetSection title="Phone">
         <SetRow
           name="Link"
           desc={status?.online ? "Reachable from your phones" : "On while a phone is paired"}
           on={status?.online ?? false}
         >
-          {status?.online ? (
-            <Val glyph={"✓"} tone="ok">
-              Online
-            </Val>
-          ) : (
-            <Val>Off</Val>
-          )}
+          {status?.online ? <Val tone="ok">Online</Val> : <Val>Off</Val>}
         </SetRow>
         <SetRow name="Pair a phone" desc="Scan a code with GG Coder on your phone">
           <Pill
@@ -208,11 +233,20 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
           </Pill>
         </SetRow>
         {pairing && (
-          <Modal title="Pair a phone" className="phone-pair-modal" onClose={closeCode}>
+          <Modal
+            key={pairing.url}
+            title="Pair a phone"
+            className="phone-pair-modal"
+            dialogRef={codeRef}
+            onClose={closeCode}
+            animateDismiss={false}
+          >
             <PairingQr value={pairing.url} />
             <FormActions>
               <span className="phone-pair-left">Expires in {clock(left)}</span>
-              <ModalDismissButton onClick={closeCode}>Cancel</ModalDismissButton>
+              <ModalDismissButton onClick={closeCode} animateDismiss={false}>
+                Cancel
+              </ModalDismissButton>
               <Pill
                 onClick={() =>
                   void navigator.clipboard
@@ -238,13 +272,7 @@ export function PhoneSection({ onRead }: { readonly onRead: () => void }): React
                 desc={`${platformName(p.platform)} · ${lastSeen(p)}`}
                 on={p.connected}
               >
-                {p.connected ? (
-                  <Val glyph={"✓"} tone="ok">
-                    Connected
-                  </Val>
-                ) : (
-                  <Val>Not connected</Val>
-                )}
+                {p.connected ? <Val tone="ok">Connected</Val> : <Val>Not connected</Val>}
                 <Pill
                   disabled={busy !== null}
                   aria-label={`Unpair ${p.name}`}

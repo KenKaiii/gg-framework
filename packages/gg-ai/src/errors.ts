@@ -150,6 +150,14 @@ export class ProviderError extends GGAIError {
   }
 }
 
+// A locally detected EOF is not an HTTP 504 from the gateway.
+export class IncompleteStreamError extends ProviderError {
+  constructor(provider: string, message: string) {
+    super(provider, message, { statusCode: 504 });
+    this.name = "IncompleteStreamError";
+  }
+}
+
 /**
  * Display names for every provider we support. Used in headlines so users
  * see "OpenAI returned an error." rather than the slug "openai".

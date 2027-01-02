@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { asciiFluidStyle } from "./ascii-metrics";
 import { createHeat, paintHeat } from "./ascii-heat";
 import { useHomeBackgroundEnabled } from "./home-background";
@@ -6,6 +6,7 @@ import { PerchedCritters } from "./PerchedCritters";
 import { studioMotionAllowed } from "./studio-ticker";
 import { pickTerrain, TERRAINS, terrainText } from "./terrain";
 import { TerrainGround } from "./TerrainGround";
+import { HomeYaa } from "./Yaa";
 import { readMotionLevel, subscribeMotion } from "./window-motion";
 import {
   dissolve,
@@ -15,7 +16,8 @@ import {
 } from "./vendor/ascii-rest/dissolve";
 import type { Frame } from "./vendor/ascii-rest/types";
 
-/** The phrases the hero's dissolve cycles through. */
+export const HOME_PHRASES = ["WELCOME HOME", "WHAT'S NEXT", "LET'S GET STARTED"] as const;
+
 export const HERO_PHRASES = [
   "LET'S HAVE SOME FUN",
   "LET'S MAKE SOME MONEY",
@@ -39,8 +41,8 @@ export const MOTION_PHRASES = [
   "ROLL THE CAMERA",
 ] as const;
 
-/** The New goal page's heading, set on the left above the form. */
 export const GOAL_WORDS = ["NEW GOAL", "START A GOAL", "SET A GOAL"] as const;
+export const PLAY_PHRASES = ["LET'S PLAY", "TEAM UP", "LET'S BUILD TOGETHER"] as const;
 
 /**
  * Plays an ascii.rest piece in a <pre> at its own frame rate, while the
@@ -117,6 +119,17 @@ export function usePiece(
  * says it in words.
  */
 const WORD_COLS = 176;
+// Only the sampled time varies on re-entry; baking the same lettering blocks the switch.
+const lettering = new WeakMap<readonly string[], { words: Frame; intro: DissolveIntro }>();
+function heroLettering(phrases: readonly string[]) {
+  let piece = lettering.get(phrases);
+  if (!piece) {
+    const options = { words: phrases, cols: WORD_COLS, rows: 9 };
+    piece = { words: dissolve(options), intro: dissolveIntro(options) };
+    lettering.set(phrases, piece);
+  }
+  return piece;
+}
 
 export function AsciiHero({
   phrases = HERO_PHRASES,
@@ -141,25 +154,20 @@ export function AsciiHero({
   }, []);
   const [terrain] = useState(pickTerrain);
   // Keyed on the phrases, so a chat turning into a code session swaps them.
-  const words = useMemo(() => dissolve({ words: phrases, cols: WORD_COLS, rows: 9 }), [phrases]);
+  const piece = heroLettering(phrases);
   // The first phrase condenses from dust on mount; a later swap of phrases just cycles.
   const [mountPhrases] = useState(phrases);
-  const intro = useMemo(
-    () =>
-      phrases === mountPhrases
-        ? dissolveIntro({ words: phrases, cols: WORD_COLS, rows: 9 })
-        : undefined,
-    [phrases, mountPhrases],
-  );
+  const intro = phrases === mountPhrases ? piece.intro : undefined;
   // Settings → Effects can hold the hero still.
   const still = !useHomeBackgroundEnabled();
-  const wordsRef = usePiece(words, dissolveMeta.fps, still, true, intro);
+  const wordsRef = usePiece(piece.words, dissolveMeta.fps, still, true, intro);
   return (
     <div
       className="hero"
       data-fonts={fontsReady || undefined}
       style={{ "--hero-heat": `var(--play-${TERRAINS[terrain].topInk})` } as React.CSSProperties}
     >
+      <HomeYaa key={heading} />
       <div className="hero-text">
         <h1 className="sr-only">{heading}</h1>
         <div className="hero-stage">

@@ -388,15 +388,39 @@ function fmtMs(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
 }
 
+function promptTokens(
+  usage: Pick<TurnDiagnostics, "inputTokens" | "cacheRead" | "cacheWrite">,
+): number {
+  return usage.inputTokens + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
+}
+
+function cacheSummary(records: readonly SessionDiagnosticsRecord[]): string {
+  let reported = 0;
+  let retained = 0;
+  let cached = 0;
+  let coveredPrompt = 0;
+  for (const record of records) {
+    // Totals span the session, but only retained turns distinguish missing reads from zero.
+    retained += record.turns.length;
+    for (const turn of record.turns) {
+      if (turn.cacheRead == null) continue;
+      reported++;
+      cached += turn.cacheRead;
+      coveredPrompt += promptTokens(turn);
+    }
+  }
+  const reuse = coveredPrompt > 0 ? `${pct(cached, coveredPrompt)} on reporting turns` : "unknown";
+  return `Cache reuse ${reuse} (reads reported for ${reported}/${retained} retained turns).`;
+}
+
 export function summarizeRecord(r: SessionDiagnosticsRecord): string {
   const lines: string[] = [];
   const t = r.totals;
-  const promptTotal = t.inputTokens + t.cacheRead;
   lines.push(
     `Session ${r.sessionId} (${r.provider}/${r.model}) — ${t.turns} turns, ${t.toolCalls} tool calls (${t.toolErrors} errors).`,
   );
   lines.push(
-    `Tokens: ${t.inputTokens + t.cacheRead} prompt (${t.cacheRead} cached, ${pct(t.cacheRead, promptTotal)} reuse), ${t.outputTokens} output.`,
+    `Tokens: ${promptTokens(t)} prompt (${t.cacheRead} cached, ${t.cacheWrite ?? 0} written), ${t.outputTokens} output. ${cacheSummary([r])}`,
   );
   if (r.modelSwitches.length) {
     lines.push(
@@ -483,8 +507,7 @@ export function aggregateRecentDiagnostics(limit = 20, dir?: string): Diagnostic
   >();
   const clusterAgg = new Map<string, number>();
   const repeatAgg = new Map<string, number>();
-  let input = 0;
-  let cacheRead = 0;
+  let promptTotal = 0;
   let toolCalls = 0;
   let toolErrors = 0;
   let truncations = 0;
@@ -493,8 +516,7 @@ export function aggregateRecentDiagnostics(limit = 20, dir?: string): Diagnostic
   const ttfts: number[] = [];
 
   for (const r of records) {
-    input += r.totals.inputTokens;
-    cacheRead += r.totals.cacheRead;
+    promptTotal += promptTokens(r.totals);
     toolCalls += r.totals.toolCalls;
     toolErrors += r.totals.toolErrors;
     truncations += r.truncations.length;
@@ -517,9 +539,8 @@ export function aggregateRecentDiagnostics(limit = 20, dir?: string): Diagnostic
     }
   }
 
-  const promptTotal = input + cacheRead;
   findings.push(
-    `${records.length} sessions — ${toolCalls} tool calls, ${toolErrors} errors (${pct(toolErrors, toolCalls)}), cache reuse ${pct(cacheRead, promptTotal)} across ${(promptTotal / 1000).toFixed(0)}k prompt tokens.`,
+    `${records.length} sessions — ${toolCalls} tool calls, ${toolErrors} errors (${pct(toolErrors, toolCalls)}), ${promptTotal} prompt tokens. ${cacheSummary(records)}`,
   );
 
   // 1. Error clusters — reliability, ranked by count.

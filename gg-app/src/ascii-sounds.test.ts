@@ -2,8 +2,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /** A Web Audio stand-in that records when each source stops. */
-function fakeAudio(): { stops: number[]; started: () => number } {
+function fakeAudio() {
   const stops: number[] = [];
+  const buffers: Float32Array[][] = [];
   let started = 0;
   const param = () => ({
     value: 0,
@@ -33,10 +34,14 @@ function fakeAudio(): { stops: number[]; started: () => number } {
     createBiquadFilter = node;
     createOscillator = source;
     createBufferSource = source;
-    createBuffer = (_c: number, len: number) => ({ getChannelData: () => new Float32Array(len) });
+    createBuffer = (count: number, len: number, rate: number) => {
+      const channels = Array.from({ length: count }, () => new Float32Array(len));
+      buffers.push(channels);
+      return { duration: len / rate, getChannelData: (i: number) => channels[i] };
+    };
   }
   vi.stubGlobal("AudioContext", FakeContext);
-  return { stops, started: () => started };
+  return { stops, buffers, started: () => started };
 }
 
 afterEach(() => {
@@ -48,11 +53,39 @@ describe("ascii sounds", () => {
   it("keeps every cue short, so nothing rings on", async () => {
     const audio = fakeAudio();
     const { playSynth } = await import("./ascii-sounds");
-    for (const s of ["click", "hover", "done", "warning", "error", "updateReady", "xp"] as const) {
+    for (const s of [
+      "click",
+      "hover",
+      "done",
+      "warning",
+      "error",
+      "updateReady",
+      "lift",
+      "slot",
+      "drop",
+    ] as const) {
       playSynth(s, 0.3);
     }
     expect(audio.started()).toBeGreaterThan(10);
     expect(Math.max(...audio.stops)).toBeLessThan(0.7);
+  });
+
+  it("reuses the Velvet click and lets its stereo completion chord fade out", async () => {
+    const audio = fakeAudio();
+    const { playSynth } = await import("./ascii-sounds");
+    for (const cue of ["click", "click", "done", "done"] as const) playSynth(cue, 0.55);
+    expect(audio.started()).toBe(4);
+    expect(audio.buffers).toHaveLength(2);
+    const [[click], [left, right]] = audio.buffers;
+    expect(click).toHaveLength(4380);
+    expect(left).toHaveLength(43037);
+    expect(click[624]).toBeCloseTo(0.10428, 4);
+    expect(left[4320]).toBeCloseTo(-0.0205, 4);
+    expect(right[4320]).toBeCloseTo(-0.02568, 4);
+    for (const channel of [left, right]) {
+      expect(channel.subarray(33600).every((sample) => Math.abs(sample) < 0.002)).toBe(true);
+      expect(channel[channel.length - 1]).toBe(0);
+    }
   });
 
   it("is silent where Web Audio is missing", async () => {

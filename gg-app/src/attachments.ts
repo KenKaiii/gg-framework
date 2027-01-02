@@ -1,4 +1,4 @@
-import type { Attachment, AttachmentChip } from "./agent";
+import type { Attachment, AttachmentChip, StoppedDraft } from "./agent";
 
 /** Raw bytes one message may attach. Matches MAX_DROPPED_FILE_BYTES (files.rs)
  *  and the sidecar's MAX_PROMPT_ATTACHMENT_BYTES, which sizes the /prompt body cap. */
@@ -74,4 +74,42 @@ export function attachmentToPending(a: Attachment): PendingAttachment {
     id: nextId(),
     previewUrl: a.kind === "image" ? `data:${a.mediaType};base64,${a.data}` : undefined,
   };
+}
+
+export function stoppedAttachments(draft: StoppedDraft): PendingAttachment[] {
+  if (!Array.isArray(draft.attachments)) return [];
+  return draft.attachments.flatMap((a) => {
+    if (
+      !a ||
+      !["image", "video", "file"].includes(a.kind) ||
+      typeof a.name !== "string" ||
+      typeof a.mediaType !== "string" ||
+      !Array.isArray(a.chunks) ||
+      !a.chunks.every((part) => typeof part === "string" && /^[A-Za-z0-9+/=]*$/.test(part))
+    )
+      return [];
+    return [
+      attachmentToPending({
+        kind: a.kind,
+        name: a.name,
+        mediaType: a.mediaType,
+        data: a.chunks.join(""),
+      }),
+    ];
+  });
+}
+
+/** A text file attachment built from a string (UTF-8). */
+export function textAttachment(
+  name: string,
+  text: string,
+  mediaType = "text/markdown",
+): PendingAttachment {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  // Chunked: spreading a large array into fromCharCode overflows the stack.
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return attachmentToPending({ kind: "file", name, mediaType, data: btoa(binary) });
 }

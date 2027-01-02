@@ -106,9 +106,10 @@ function harness(acceptOutcome: "ok" | "refused"): {
 }
 
 async function openReview(emit: (event: SidecarEvent) => void): Promise<void> {
-  await screen.findByRole("combobox");
+  // A loaded machine outlasts the 1s default.
+  await screen.findByRole("combobox", {}, { timeout: 5_000 });
   act(() => emit({ type: "plan_review", data: { planPath: "/tmp/plan.md", content: PLAN } }));
-  await screen.findByRole("dialog", { name: "Review plan" });
+  await screen.findByRole("dialog", { name: "Review plan" }, { timeout: 5_000 });
 }
 
 describe("plan review accept", () => {
@@ -142,7 +143,7 @@ describe("plan review accept", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Review plan" })).toBeNull());
   });
 
-  it("leads the fresh transcript with the decision when the accept resets it", async () => {
+  it("shows the decision when the build starts", async () => {
     const { emit } = harness("ok");
     render(<App />);
     await openReview(emit);

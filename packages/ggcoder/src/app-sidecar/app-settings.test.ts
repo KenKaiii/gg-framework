@@ -12,8 +12,14 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, default: { ...actual, homedir: () => home } };
 });
 
-const { appSettingsFile, saveAutopilot, saveProjectModelPrefs, updateAppSettings } =
-  await import("./app-settings.js");
+const {
+  appSettingsFile,
+  loadTldr,
+  saveAutopilot,
+  saveProjectModelPrefs,
+  saveTldr,
+  updateAppSettings,
+} = await import("./app-settings.js");
 
 beforeEach(async () => {
   home = await fs.mkdtemp(path.join(os.tmpdir(), "gg-app-settings-"));
@@ -64,5 +70,24 @@ describe("gg-app.json writes from the sidecar", () => {
     });
     expect(saved.hiddenProjects).toEqual(["/c"]);
     await expect(fs.access(`${appSettingsFile()}.lock`)).rejects.toThrow();
+  });
+});
+
+describe("TLDR mode setting", () => {
+  it("is off by default, saves app-wide and keeps other keys", async () => {
+    expect(await loadTldr()).toBe(false);
+    await saveAutopilot("/proj", true);
+    await saveTldr(true);
+    expect(await loadTldr()).toBe(true);
+    expect((await readFile()).autopilot).toEqual({ [path.resolve("/proj")]: true });
+    await saveTldr(false);
+    expect(await loadTldr()).toBe(false);
+    expect((await readFile()).tldr).toBeUndefined();
+  });
+
+  it("ignores a non-boolean value", async () => {
+    await fs.mkdir(path.dirname(appSettingsFile()), { recursive: true });
+    await fs.writeFile(appSettingsFile(), JSON.stringify({ tldr: "yes" }));
+    expect(await loadTldr()).toBe(false);
   });
 });

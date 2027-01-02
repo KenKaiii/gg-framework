@@ -1,4 +1,4 @@
-/* ── The turn's lane: under the reply being written (Zeron's message lane) ──
+/* ── The turn's lane: under the reply being written (the message lane) ──
    A fixed strip after the chat's last row. While GG works it holds the working
    line; once the turn's last reply shows its own time lane (the same height,
    Studio.css) the slot folds to nothing in that same frame, so the chat never

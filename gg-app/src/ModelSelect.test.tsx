@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { setProviderVisible } from "./provider-visibility";
 import { ModelSelect, loadModelsWithRetry, loadModelsInto } from "./ModelSelect";
 import { supportsNativeSelectPopup } from "./platform";
 import type { ModelOption } from "./agent";
@@ -59,8 +60,8 @@ describe("ModelSelect — compact recovery action", () => {
 
 describe("ModelSelect — models that change what you pay", () => {
   const paid: ModelOption = {
-    id: "claude-opus-5-5-fast",
-    name: "Claude Opus 5.5 Fast",
+    id: "claude-fable-5-2-fast",
+    name: "Claude Fable 5.2 Fast",
     provider: "anthropic",
     billing: {
       label: "bills usage credits",
@@ -90,7 +91,7 @@ describe("ModelSelect — models that change what you pay", () => {
       );
       if (!native) fireEvent.click(screen.getByRole("button", { name: "Choose model" }));
       const role = native ? "option" : "menuitemradio";
-      expect(screen.queryByRole(role, { name: /Claude Opus 5\.5 Fast/ })).toBeNull();
+      expect(screen.queryByRole(role, { name: /Claude Fable 5\.2 Fast/ })).toBeNull();
       expect(screen.getByRole(role, { name: "GPT-6 Luna Fast · 2.5x plan usage" })).toBeTruthy();
     },
   );
@@ -100,7 +101,7 @@ describe("ModelSelect — models that change what you pay", () => {
     render(
       <ModelSelect
         models={[...MODELS, paid]}
-        currentModel="claude-opus-5-5-fast"
+        currentModel="claude-fable-5-2-fast"
         onSelect={vi.fn()}
         title="Switch model"
         label="Choose model"
@@ -108,7 +109,7 @@ describe("ModelSelect — models that change what you pay", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Choose model" }));
     expect(
-      screen.getByRole("menuitemradio", { name: "Claude Opus 5.5 Fast · bills usage credits" }),
+      screen.getByRole("menuitemradio", { name: "Claude Fable 5.2 Fast · bills usage credits" }),
     ).toBeTruthy();
   });
 });
@@ -358,4 +359,29 @@ describe("ModelSelect — in-webview menu", () => {
       screen.getByRole("menuitemradio", { name: "gemma4:e2b" }).getAttribute("aria-checked"),
     ).toBe("true");
   });
+});
+
+it.each([true, false])("keeps the active label but hides its options (native=%s)", (native) => {
+  supportsNativeMock.mockReturnValue(native);
+  setProviderVisible("anthropic", false);
+  try {
+    render(
+      <ModelSelect
+        models={MODELS}
+        currentModel={MODELS[0].id}
+        onSelect={vi.fn()}
+        title="Switch model"
+      />,
+    );
+    expect(
+      screen.getByText(/Sonnet 5/, { selector: native ? "span.model-select-text" : "button" }),
+    ).toBeTruthy();
+    if (!native) fireEvent.click(screen.getByRole("button"));
+    const role = native ? "option" : "menuitemradio";
+    expect(screen.queryByRole(role, { name: /Sonnet/ })).toBeNull();
+    expect(screen.getByRole(role, { name: /Grok/ })).toBeTruthy();
+  } finally {
+    cleanup();
+    setProviderVisible("anthropic", true);
+  }
 });

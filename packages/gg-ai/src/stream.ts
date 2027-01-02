@@ -1,8 +1,9 @@
-import type { Message, MessageProvenanceKind, StreamOptions } from "./types.js";
+import type { Message, MessageProvenanceKind, StreamOptions, ToolResultContent } from "./types.js";
 import { GGAIError, VideoUnsupportedError } from "./errors.js";
 import type { StreamResult } from "./utils/event-stream.js";
 import { streamAnthropic } from "./providers/anthropic.js";
 import { streamOpenAI } from "./providers/openai.js";
+import { acceptsOpenAIMedia } from "./providers/openai-media.js";
 import { streamOpenAIResponses } from "./providers/openai-responses.js";
 import { streamXaiResponses } from "./providers/xai-responses.js";
 import { streamGemini } from "./providers/gemini.js";
@@ -66,7 +67,7 @@ providerRegistry.register("openai", {
   stream: (options) => {
     // OpenAI itself — the ChatGPT plan (accountId) or an API key — rides the
     // Responses API; a custom OpenAI-compatible server stays on Chat Completions.
-    if (options.accountId || isOpenAIHost(options.baseUrl)) {
+    if (usesOpenAIResponses(options)) {
       return streamOpenAIResponses(options);
     }
     return streamOpenAI(options);
@@ -281,8 +282,14 @@ providerRegistry.register("local", {
     ),
 });
 
-function isOpenAIHost(baseUrl: string | undefined): boolean {
-  if (!baseUrl) return true;
+export function usesOpenAIResponses(route: {
+  provider: string;
+  baseUrl?: string;
+  accountId?: string;
+}): boolean {
+  if (route.provider !== "openai") return false;
+  const { baseUrl, accountId } = route;
+  if (accountId || !baseUrl) return true;
   try {
     return new URL(baseUrl).hostname === "api.openai.com";
   } catch {
@@ -317,7 +324,7 @@ function requireLocalBaseUrl(baseUrl: string | undefined): string {
  *
  * ```ts
  * // Stream events
- * for await (const event of stream({ provider: "anthropic", model: "claude-sonnet-5", messages })) {
+ * for await (const event of stream({ provider: "anthropic", model: "claude-sonnet-5-6", messages })) {
  *   if (event.type === "text_delta") process.stdout.write(event.text);
  * }
  *
@@ -326,7 +333,7 @@ function requireLocalBaseUrl(baseUrl: string | undefined): string {
  * ```
  */
 export function stream(requested: StreamOptions): StreamResult {
-  // Fast-mode ids (`claude-opus-5-5-fast`, `gpt-6.2-sol-fast`) are the base
+  // Fast-mode ids (`claude-fable-5-2-fast`, `gpt-6.2-sol-fast`) are the base
   // model at a faster speed tier — rewrite here so every call site (agent
   // loop, compaction, sub-agents) and every model-id check below sees the real id.
   const fastMode = resolveFastModeModel(requested.provider, requested.model);
@@ -343,10 +350,11 @@ export function stream(requested: StreamOptions): StreamResult {
   // model can't watch it (e.g. a video read under Kimi/Gemini left in history,
   // then the user switched to a text-only model). Without this, the provider
   // rejects the video block with an opaque "invalid tag 'video'" API error.
-  if (options.supportsVideo !== true && messagesContainVideo(options.messages)) {
+  const history = mediaForRoute(options);
+  if (options.supportsVideo !== true && messagesContainVideo(history)) {
     throw new VideoUnsupportedError();
   }
-  const wireMessages = stripMessageProvenance(options.messages);
+  const wireMessages = stripMessageProvenance(history);
   // Unpaired surrogates (split emoji in tool args, char-indexed truncation, odd
   // shell bytes) make the JSON body unparseable for every provider — and stay in
   // history, so retries and model switches fail identically. Scrub them here,
@@ -433,6 +441,38 @@ function stripMessageProvenance(messages: Message[]): Message[] {
     stripped[index] = wireMessage;
   }
   return stripped ?? messages;
+}
+
+// A route change must not replay audio as an image or send key-only media to a plan.
+function mediaForRoute(options: StreamOptions): Message[] {
+  const { messages } = options;
+  if (acceptsOpenAIMedia(options)) return messages;
+  const omit = (part: { type: string }) =>
+    part.type === "audio" || (part.type === "video" && options.provider === "openai");
+  function filter(content: ToolResultContent): ToolResultContent {
+    if (typeof content === "string" || !content.some(omit)) return content;
+    return content.map((part) =>
+      omit(part)
+        ? { type: "text", text: `(${part.type} omitted: unavailable on this connection)` }
+        : part,
+    );
+  }
+  let updated: Message[] | undefined;
+  for (const [i, message] of messages.entries()) {
+    if (message.role === "user") {
+      const content = filter(message.content);
+      if (content !== message.content) (updated ??= messages.slice())[i] = { ...message, content };
+    } else if (message.role === "tool") {
+      let results: typeof message.content | undefined;
+      for (const [j, result] of message.content.entries()) {
+        const content = filter(result.content);
+        if (content !== result.content)
+          (results ??= message.content.slice())[j] = { ...result, content };
+      }
+      if (results) (updated ??= messages.slice())[i] = { ...message, content: results };
+    }
+  }
+  return updated ?? messages;
 }
 
 /** True if any message carries a video block, in user content or a tool result. */

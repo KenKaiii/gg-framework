@@ -188,8 +188,6 @@ pub fn run() {
             commands::agent::agent_delete_memory,
             commands::agent::agent_jiwa,
             commands::agent::agent_delete_jiwa,
-            commands::agent::agent_progress,
-            commands::agent::agent_trophies,
             commands::agent::agent_background_sessions,
             commands::agent::agent_pr_status,
             commands::agent::agent_keep_awake_get,
@@ -202,6 +200,7 @@ pub fn run() {
             commands::agent::agent_ken_prompt,
             commands::agent::agent_ken_cancel,
             commands::agent::agent_autopilot_set,
+            commands::agent::agent_tldr_set,
             commands::agent::agent_shell_run,
             commands::agent::agent_add_dir,
             commands::agent::agent_remove_dir,
@@ -220,10 +219,13 @@ pub fn run() {
             commands::agent::agent_kill_task,
             commands::agent::agent_import_transcript,
             commands::agent::agent_cancel_queued,
+            commands::agent::agent_queued_mode,
+            commands::agent::agent_queued_send_now,
             commands::agent::agent_radio_state,
             commands::agent::agent_radio_set,
             commands::agent::agent_radio_volume,
             commands::agent::agent_tasks,
+            commands::agent::agent_next_steps,
             commands::agent::agent_checklist,
             commands::agent::agent_feature_map,
             commands::agent::agent_feature_map_act,
@@ -231,8 +233,13 @@ pub fn run() {
             commands::agent::agent_fix_all_start,
             commands::agent::agent_fix_all_control,
             commands::agent::agent_git_overview,
+            commands::agent::agent_git_github_page,
+            commands::agent::agent_git_investigate,
             commands::agent::agent_git_branches,
             commands::agent::agent_git_switch_branch,
+            commands::agent::agent_git_undo,
+            commands::agent::agent_git_review,
+            commands::agent::agent_git_merge_impact,
             commands::agent::agent_git_ship_state,
             commands::agent::agent_git_ship_message,
             commands::agent::agent_git_ship,
@@ -249,12 +256,14 @@ pub fn run() {
             commands::agent::agent_enhance_prompt,
             commands::agent::agent_commands,
             commands::agent::agent_skills,
+            commands::agent::agent_conversation_references,
             windows::setup_windows,
             windows::new_window,
             windows::open_session_window,
             windows::open_whatsnew_window,
             windows::reveal_whatsnew_window,
             windows::reveal_window,
+            windows::finish_onboarding,
             windows::select_project,
             commands::agent_admin::agent_projects,
             commands::agent_admin::agent_goals,
@@ -295,6 +304,7 @@ pub fn run() {
             commands::agent_admin::agent_phone_unpair,
             commands::agent_admin::agent_local,
             commands::agent_admin::agent_local_scan,
+            commands::agent_admin::agent_provider_tools,
             commands::agent_admin::agent_openrouter_catalog,
             commands::agent_admin::agent_local_endpoint_add,
             commands::agent_admin::agent_local_endpoint_remove,
@@ -305,6 +315,7 @@ pub fn run() {
             commands::agent_admin::agent_serve_status,
             commands::agent_admin::agent_serve_start,
             commands::agent_admin::agent_serve_stop,
+            commands::proof::agent_share_review,
             commands::proof::agent_proofs,
             commands::proof::agent_proof,
             commands::proof::agent_proof_media,
@@ -316,8 +327,6 @@ pub fn run() {
             commands::live_preview::live_preview_stop,
             commands::live_preview::live_preview_status,
             commands::live_preview::live_preview_pages,
-            commands::agent_admin::agent_steroids_status,
-            commands::agent_admin::agent_steroids_install,
             commands::agent_admin::agent_mcp_list,
             commands::agent_admin::agent_mcp_add,
             commands::agent_admin::agent_mcp_import_sources,
@@ -339,7 +348,6 @@ pub fn run() {
             close_guard::quit_app,
             close_guard::running_agent_count,
             tray::set_update_available,
-            tray::set_remote_active,
             tray::set_tray_background
         ])
         .setup(|app| {
@@ -378,6 +386,10 @@ pub fn run() {
             }
             tauri::WindowEvent::Destroyed => {
                 let app = window.app_handle();
+                app.state::<window_zoom::ZoomState>()
+                    .0
+                    .lock_or_recover()
+                    .remove(window.label());
                 // A target can remain pending when a webview closes before mount.
                 let target = remove_restore_target(
                     &mut app.state::<RestoreTargets>().map.lock_or_recover(),

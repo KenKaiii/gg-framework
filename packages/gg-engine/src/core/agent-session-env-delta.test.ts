@@ -58,7 +58,9 @@ afterEach(async () => {
 
 /** Reach the hook the agent loop drives through its options. */
 interface SessionInternals {
-  getHookSteeringMessages: () => Array<{ role: string; content: unknown }> | null;
+  getHookSteeringMessages: (context?: {
+    atStop: boolean;
+  }) => Array<{ role: string; content: unknown }> | null;
   settingsManager: {
     set: (key: string, value: unknown) => Promise<void>;
   };
@@ -123,15 +125,122 @@ describe("AgentSession environment drift", () => {
     const { session, internals } = await makeSession();
     try {
       const before = String(session.getMessages()[0]?.content ?? "");
-      session.setUserAway("telegram");
+      session.setUserAway("scheduled");
       const messages = internals.getHookSteeringMessages();
       expect(messages).toHaveLength(1);
-      expect(messages![0]!.content).toContain("The user is away (a Telegram message)");
+      expect(messages![0]!.content).toContain("The user is away (a scheduled run)");
       expect(internals.getHookSteeringMessages()).toBeNull();
       expect(String(session.getMessages()[0]?.content ?? "")).toBe(before);
       expect(before).not.toContain("The user is away");
       session.setUserAway(null);
-      expect(internals.getHookSteeringMessages()![0]!.content).toContain("The user is back");
+      expect(internals.getHookSteeringMessages()![0]!.content).toContain(
+        "unattended run has ended",
+      );
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
+  it("does not leak a queued phone command into a background prompt", async () => {
+    const { session, internals } = await makeSession();
+    try {
+      session.queueMessage("/help", [], { fromPhone: true, next: true });
+      expect(internals.getHookSteeringMessages()).toBeNull();
+      const next = session.takeNextQueuedMessage()!;
+      expect(next.fromPhone).toBe(true);
+      await session.prompt(next.text, undefined, { fromPhone: next.fromPhone });
+      await session.prompt("Background task", {
+        source: "runtime",
+        kind: "automation",
+        visibility: "hidden",
+      });
+      expect(internals.getHookSteeringMessages()).toBeNull();
+      expect(JSON.stringify(session.getMessages().slice(1))).not.toMatch(
+        /paired phone|back and watching/,
+      );
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
+  it("marks only phone requests in mixed steering batches", async () => {
+    const { session, internals } = await makeSession();
+    try {
+      session.queueMessage("phone one", [], { fromPhone: true });
+      session.queueMessage("desktop one");
+      session.queueMessage("phone two", [], { fromPhone: true });
+      session.queueMessage("desktop two");
+      const messages = internals.getHookSteeringMessages()!;
+      expect(messages.map((m) => m.content)).toEqual([
+        expect.stringContaining("phone one"),
+        expect.stringContaining("preceding user message only"),
+        expect.stringContaining("desktop one"),
+        expect.stringContaining("phone two"),
+        expect.stringContaining("preceding user message only"),
+        expect.stringContaining("desktop two"),
+      ]);
+      expect(internals.getHookSteeringMessages()).toBeNull();
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
+  it("tells the model once when TLDR mode turns on, without touching the prompt", async () => {
+    const { session, internals } = await makeSession();
+    try {
+      const before = String(session.getMessages()[0]?.content ?? "");
+      session.setTldr(true);
+      const messages = internals.getHookSteeringMessages();
+      expect(messages).toHaveLength(1);
+      expect(messages![0]!.content).toContain("TLDR mode is on");
+      expect(internals.getHookSteeringMessages()).toBeNull();
+      expect(String(session.getMessages()[0]?.content ?? "")).toBe(before);
+      expect(before).not.toContain("TLDR");
+      session.setTldr(false);
+      expect(internals.getHookSteeringMessages()![0]!.content).toContain("TLDR mode is off");
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
+  it("holds a TLDR switch made mid-reply for the next turn instead of restarting the reply", async () => {
+    const { session, internals } = await makeSession();
+    try {
+      session.setTldr(true);
+      expect(internals.getHookSteeringMessages({ atStop: true })).toBeNull();
+      const next = internals.getHookSteeringMessages();
+      expect(next).toHaveLength(1);
+      expect(next![0]!.content).toContain("TLDR mode is on");
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
+  it("repeats the TLDR rules right before every prompt, then once says they are off", async () => {
+    const { session, internals } = await makeSession();
+    try {
+      session.setTldr(true);
+      await session.prompt("one");
+      await session.prompt("two");
+      // Already told before the prompt: steering would cost Claude Code a second reply.
+      expect(internals.getHookSteeringMessages()).toBeNull();
+      session.setTldr(false);
+      await session.prompt("three");
+      await session.prompt("four");
+      expect(
+        session
+          .getMessages()
+          .slice(1)
+          .map((m) => m.content),
+      ).toEqual([
+        expect.stringContaining("TLDR mode is on"),
+        "one",
+        expect.stringContaining("TLDR mode is on"),
+        "two",
+        expect.stringContaining("TLDR mode is off"),
+        "three",
+        "four",
+      ]);
     } finally {
       await session.dispose();
     }

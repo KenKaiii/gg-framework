@@ -2,6 +2,23 @@
    The page is Settings rows (Studio.css); this sheet draws the figures and
    the calendar. Every class here is About's own, so load order never matters. */
 
+.about-credits {
+  display: grid;
+  gap: var(--space-4);
+  font-size: var(--fs-base);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.about-credits p,
+.about-credits h4 {
+  margin: 0;
+}
+.about-credits h4 {
+  padding-top: var(--space-4);
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+
 /* Four figures in a row: what you're on, and how far it has come. */
 .about-stats {
   display: grid;

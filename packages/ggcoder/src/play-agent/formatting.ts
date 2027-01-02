@@ -1,9 +1,9 @@
 /** The rich blocks GG Coder's chat draws: tables, mermaid, charts, static html and math. */
 const RICH_BLOCKS = [
-  "Replies render as rich Markdown in GG Coder. Use it when it says more than prose:",
-  "- A table for structured facts. A feature comparison has three or more columns and exactly ✓ or — in each option cell.",
+  "Use rich Markdown where clearer:",
+  "- Tables for facts; feature comparisons: 3+ columns, exactly ✓ or — in each option cell.",
   "- A ```mermaid block for diagrams and flows.",
-  "- To show numbers as a trend, share or ranking, draw a ```chart block instead of a table, list or text art, and don't repeat its values in a table:",
+  "- For trends, shares or rankings draw a ```chart block; don't repeat its values in a table:",
   "```chart",
   "type: bar",
   "title: Revenue",
@@ -12,9 +12,9 @@ const RICH_BLOCKS = [
   "Jan,120,80",
   "Feb,140,95",
   "```",
-  "  Types that draw: bar, line, area, pie. Options: title, unit (a currency code, %, or a word), stacked: true, horizontal: true. The first column holds labels or YYYY-MM-DD dates, then up to 8 number columns; a pie has one.",
+  "  Types that draw: bar, line, area, pie. Options: title, unit (currency code, %, word), stacked: true, horizontal: true. Labels or YYYY-MM-DD first, then 1–8 numeric columns (pie: 1).",
   "- A ```html block shows as a static page: inline CSS, inline SVG and data: URLs only, no scripts and nothing loaded from the network.",
-  "- Math in $…$ inline, or $$…$$ on lines of its own.",
+  "- Math in $…$ inline, $$…$$ on separate lines.",
 ];
 
 /**

@@ -1,3 +1,4 @@
+import { matchQueue, reconcileQueue } from "./queued-bubble";
 import { proofFromDetails, upsertProof, videosFromDetails } from "./proof-items";
 import { stoppedText } from "./run-stopped";
 import { useCallback, useEffect, useRef } from "react";
@@ -6,7 +7,8 @@ import { isHookKind, type HookKind } from "./HookNotice";
 import { continueSession } from "./session-continuations";
 import {
   getState,
-  listCommands,
+  isCacheWarningEvent,
+  isSessionContinuation,
   listModels,
   type SidecarEvent,
   type SubAgentStatePayload,
@@ -16,12 +18,12 @@ import {
   type AttachmentChip,
   type ProjectTask,
   type QueuedMessage,
-  type SlashCommand,
   type PrCardData,
   type PlayBubble,
   type PlayState,
 } from "./agent";
 import { prCardItem, withPrCards } from "./pr-card";
+import { cacheWarningText } from "./cache-warning";
 import {
   askItemFor,
   closeAsks,
@@ -38,10 +40,16 @@ import { parseRunProgress } from "./task-activity";
 import { filledReply } from "./live-text";
 import type { LiveToolEntry, ToolRow } from "./transcript-item";
 import { inToolBlock } from "./tool-summary";
+import { addModelSwitch } from "./model-switch";
 
 /** Pure: an approved plan's progress, from a `plan_progress` event or a state frame. */
-export function parsePlanProgress(value: unknown): { total: number; completed: Set<number> } {
-  const d = (value ?? {}) as { total?: unknown; completed?: unknown };
+export function parsePlanProgress(value: unknown): {
+  total: number;
+  completed: Set<number>;
+  /** Step titles in order; may be shorter than `total` (an older sidecar sends none). */
+  steps: string[];
+} {
+  const d = (value ?? {}) as { total?: unknown; completed?: unknown; steps?: unknown };
   const total =
     typeof d.total === "number" && Number.isFinite(d.total) ? Math.max(0, Math.floor(d.total)) : 0;
   const completed = new Set(
@@ -52,7 +60,10 @@ export function parsePlanProgress(value: unknown): { total: number; completed: S
         )
       : [],
   );
-  return { total, completed };
+  const steps = Array.isArray(d.steps)
+    ? d.steps.slice(0, total).map((step) => (typeof step === "string" ? step : ""))
+    : [];
+  return { total, completed, steps };
 }
 
 /** Pure: the message queue from a state frame; null when the sidecar didn't send one. */
@@ -74,7 +85,13 @@ export function parseQueued(value: unknown): { count: number; messages: QueuedMe
 /** Recent tool calls kept for the live views (the floating current-tool line
  *  and a goal's tally of GG Goals' own hands-on work). */
 const LIVE_TOOL_PANEL_ROWS = 3;
-import { type SubAgentLine } from "./SubAgentFeed";
+import { isWorking, type SubAgentLine } from "./SubAgentFeed";
+import {
+  withAgentsSettled,
+  withAgentState,
+  withAgentUpdate,
+  withNewAgent,
+} from "./subagent-groups";
 import { playSound } from "./sounds";
 import { takeNewSecurityNotices, withSecurityRow } from "./security-notices";
 import { toast } from "./toast";
@@ -154,6 +171,33 @@ export function withToolEnd(
   return prev;
 }
 
+/** How a tool call ended. */
+export interface EndedCall {
+  isError: boolean;
+  result?: string;
+}
+
+/**
+ * Pure: settle rows a loaded transcript still shows as going, though their call ended while it
+ * was read. No later event would: a failed image's placeholder stayed until the run ended.
+ */
+export function withCallsEnded(items: Item[], ended: ReadonlyMap<string, EndedCall>): Item[] {
+  let next = items;
+  for (const [id, { isError, result }] of ended) {
+    if (next.some((it) => it.kind === "generating_image" && it.toolCallId === id))
+      next = next.filter((it) => it.kind !== "generating_image" || it.toolCallId !== id);
+    const going = next.some(
+      (it) =>
+        it.kind === "tools" && it.tools.some((t) => t.toolCallId === id && t.status === "running"),
+    );
+    if (going) next = withToolEnd(next, id, isError, result);
+    next = withAgentUpdate(next, id, (agent) =>
+      isWorking(agent) ? { ...agent, status: isError ? "error" : "done" } : agent,
+    );
+  }
+  return next;
+}
+
 /**
  * Pure: close a run's tool blocks. Rows still running are done (the run is
  * over), and the run's last block carries the turn's time for its header.
@@ -163,6 +207,7 @@ export function withToolsClosed(
   fromItemId: number,
   endedAt: number,
   turnMs: number,
+  questionWaitMs = 0,
 ): Item[] {
   let lastIndex = -1;
   for (let i = prev.length - 1; i >= 0; i--) {
@@ -179,6 +224,7 @@ export function withToolsClosed(
       ...it,
       endedAt,
       ...(i === lastIndex ? { turnMs } : {}),
+      ...(i === lastIndex && questionWaitMs > 0 ? { questionWaitMs } : {}),
       tools: it.tools.map((t) => (t.status === "running" ? { ...t, status: "done" as const } : t)),
     };
   });
@@ -227,13 +273,14 @@ export interface AgentEventsDeps {
   setThinkingStartTs: Dispatch<SetStateAction<number | null>>;
   setThinkingAccumMs: Dispatch<SetStateAction<number>>;
   setPlanTotal: Dispatch<SetStateAction<number>>;
+  setPlanSteps: Dispatch<SetStateAction<string[]>>;
   setPlanDone: Dispatch<SetStateAction<Set<number>>>;
   setPlanReview: Dispatch<SetStateAction<string | null>>;
   setQueuedCount: Dispatch<SetStateAction<number>>;
   /** Pending queued messages (id + text) for the cancel affordance. */
   setQueuedMessages: Dispatch<SetStateAction<QueuedMessage[]>>;
   setAttachments: Dispatch<SetStateAction<PendingAttachment[]>>;
-  setCommands: Dispatch<SetStateAction<SlashCommand[]>>;
+  refreshCommandList: () => void;
   setModels: Dispatch<SetStateAction<ModelOption[]>>;
 
   stateRef: MutableRefObject<AgentState | null>;
@@ -241,7 +288,7 @@ export interface AgentEventsDeps {
   planTotalRef: MutableRefObject<number>;
   planReviewPathRef: MutableRefObject<string | null>;
   pendingPlanTotalRef: MutableRefObject<number | null>;
-  /** A plan decision whose session_reset is due: its row leads the fresh transcript. */
+  /** A plan decision waiting for the build checkpoint. */
   pendingPlanDecisionRef: MutableRefObject<PlanDecision | null>;
   stickToBottomRef: MutableRefObject<boolean>;
   /** Where the streaming reply's text grows until it ends (live-text.ts). */
@@ -261,6 +308,8 @@ export interface AgentEvents {
   pushItem: (item: Item) => void;
   /** Flush buffered assistant text + end the streaming section (used by App too). */
   endStreamingText: () => void;
+  /** The window left this session: its compaction and sub-agents aren't the next one's. */
+  forgetSession: () => void;
 }
 
 export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
@@ -284,12 +333,13 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     setThinkingStartTs,
     setThinkingAccumMs,
     setPlanTotal,
+    setPlanSteps,
     setPlanDone,
     setPlanReview,
     setQueuedCount,
     setQueuedMessages,
     setAttachments,
-    setCommands,
+    refreshCommandList,
     setModels,
     stateRef,
     planDoneRef,
@@ -312,16 +362,10 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
   const pendingChunksRef = useRef<string>("");
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Transcript id of the active sub-agent group for this run (null until the
-  // first subagent spawns). The per-agent map keeps late async lifecycle events
-  // attached to their original transcript group after a newer run starts.
-  // Queued-message texts the sidecar has actually acknowledged, with the highest
-  // pending count seen for each. A bubble is marked queued optimistically before
-  // that ack arrives, and clearing the flag is one-way, so this gates the clear
-  // to messages we know really entered the queue.
-  const ackedQueueTextsRef = useRef<Map<string, number>>(new Map());
+  // first subagent spawns). Only new agents join it: a known agent's updates
+  // find its row by agent id, in an earlier run's group or a restored one.
   const queueSnapshotRef = useRef<QueuedMessage[]>([]);
   const subagentGroupIdRef = useRef<number | null>(null);
-  const subagentGroupByAgentRef = useRef<Map<string, number>>(new Map());
   // subagent_state snapshots arrive per tool/turn event PER AGENT — with
   // several parallel agents that's a steady burst of full-transcript setItems,
   // which saturates the main thread and makes scrolling janky mid-run. Buffer
@@ -336,6 +380,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
   // Transcript id of the in-flight compaction notice, so compaction_end can
   // flip the same row from shimmer → summary instead of pushing a new line.
   const compactionIdRef = useRef<number | null>(null);
+  // The stream said this session's latest compaction ended, so an older state read can't reopen it.
+  const compactionEndedRef = useRef(false);
   const runStartRef = useRef<number>(0);
   // Whether a run is open, and whether it hit an error frame. A run that
   // errored ends with the error sound instead of the done sound; an error
@@ -601,88 +647,10 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
   // flushed in the same tick batch into a single React render.
   const applySubagentSnapshot = useCallback(
     (snapshot: SubAgentStatePayload, bufferedActivities: readonly string[]): void => {
-      const status: SubAgentLine["status"] =
-        snapshot.state === "starting"
-          ? "starting"
-          : snapshot.state === "running"
-            ? "running"
-            : snapshot.state === "completed"
-              ? "idle"
-              : snapshot.state === "interrupted"
-                ? "interrupted"
-                : snapshot.state === "closed" && !snapshot.error
-                  ? "done"
-                  : "error";
-      const appendActivities = (existing: readonly string[]): string[] => {
-        const next = [...existing];
-        for (const activity of bufferedActivities) {
-          if (activity !== next[next.length - 1]) next.push(activity);
-        }
-        return next.slice(-12);
-      };
-      const updateAgent = (agent: SubAgentLine): SubAgentLine => ({
-        ...agent,
-        status,
-        toolUseCount: snapshot.tool_use_count,
-        tokenUsage: snapshot.token_usage,
-        durationMs: snapshot.elapsed_ms,
-        activities: appendActivities(agent.activities),
-      });
-      const mappedGroupId = subagentGroupByAgentRef.current.get(snapshot.agent_id);
-      const activeGroupId = subagentGroupIdRef.current;
-      const shouldCreateGroup = mappedGroupId === undefined && activeGroupId === null;
-      const groupId = mappedGroupId ?? activeGroupId ?? nextId();
-      if (mappedGroupId === undefined) {
-        subagentGroupByAgentRef.current.set(snapshot.agent_id, groupId);
-        if (shouldCreateGroup) subagentGroupIdRef.current = groupId;
-      }
-      if (shouldCreateGroup) {
-        pushItem({
-          kind: "subagent_group",
-          id: groupId,
-          agents: [
-            {
-              toolCallId: snapshot.agent_id,
-              agentName: snapshot.task_name,
-              status,
-              async: true,
-              activities: appendActivities([]),
-              toolUseCount: snapshot.tool_use_count,
-              tokenUsage: snapshot.token_usage,
-              durationMs: snapshot.elapsed_ms,
-            },
-          ],
-        });
-      } else {
-        setItems((previous) =>
-          previous.map((item) => {
-            if (item.kind !== "subagent_group" || item.id !== groupId) return item;
-            const found = item.agents.some((agent) => agent.toolCallId === snapshot.agent_id);
-            return {
-              ...item,
-              agents: found
-                ? item.agents.map((agent) =>
-                    agent.toolCallId === snapshot.agent_id ? updateAgent(agent) : agent,
-                  )
-                : [
-                    ...item.agents,
-                    {
-                      toolCallId: snapshot.agent_id,
-                      agentName: snapshot.task_name,
-                      status,
-                      async: true,
-                      activities: appendActivities([]),
-                      toolUseCount: snapshot.tool_use_count,
-                      tokenUsage: snapshot.token_usage,
-                      durationMs: snapshot.elapsed_ms,
-                    },
-                  ],
-            };
-          }),
-        );
-      }
+      const groupId = (subagentGroupIdRef.current ??= nextId());
+      setItems((prev) => withAgentState(prev, groupId, snapshot, bufferedActivities));
     },
-    [nextId, pushItem, setItems],
+    [nextId, setItems],
   );
 
   const SUBAGENT_FLUSH_MS = 150;
@@ -711,6 +679,13 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     }
     pendingSubagentRef.current.clear();
   }, []);
+
+  const forgetSession = useCallback(() => {
+    compactionIdRef.current = null;
+    compactionEndedRef.current = false;
+    dropPendingSubagentSnapshots();
+    subagentGroupIdRef.current = null;
+  }, [dropPendingSubagentSnapshots]);
 
   // No timer may outlive the hook (window close / project switch).
   useEffect(
@@ -758,6 +733,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       if (typeof d.contextTokens === "number") setContextTokens(d.contextTokens);
       const progress = d.running === true ? parseRunProgress(d.runProgress) : null;
       if (fresh) {
+        runStartRef.current = progress?.startedAt ?? 0;
         tokensRef.current = progress?.outputTokens ?? 0;
         setTokens(tokensRef.current);
       } else if (progress && progress.outputTokens > tokensRef.current) {
@@ -765,7 +741,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
         setTokens(progress.outputTokens);
       }
       if (d.planProgress !== undefined) {
-        const { total, completed } = parsePlanProgress(d.planProgress);
+        const { total, completed, steps } = parsePlanProgress(d.planProgress);
+        setPlanSteps(steps);
         planTotalRef.current = total;
         planDoneRef.current = completed;
         setPlanTotal(total);
@@ -776,13 +753,6 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
         setQueuedCount(queue.count);
         setQueuedMessages(queue.messages);
         queueSnapshotRef.current = queue.messages;
-        // The window rebuilds these bubbles from the same list, so they
-        // clear as the agent takes them, like ones sent from here.
-        for (const m of queue.messages) {
-          const seen = queue.messages.filter((q) => q.text === m.text).length;
-          if (seen > (ackedQueueTextsRef.current.get(m.text) ?? 0))
-            ackedQueueTextsRef.current.set(m.text, seen);
-        }
       }
     },
     [
@@ -790,6 +760,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       setTokens,
       setPlanTotal,
       setPlanDone,
+      setPlanSteps,
       setQueuedCount,
       setQueuedMessages,
       planTotalRef,
@@ -829,7 +800,11 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             );
             if (armedHooksRef.current.size === 0) releaseHeldText();
           }
-          if (d.compacting === true && compactionIdRef.current === null) {
+          if (
+            d.compacting === true &&
+            compactionIdRef.current === null &&
+            !(d.fromState === true && compactionEndedRef.current)
+          ) {
             const id = nextId();
             compactionIdRef.current = id;
             pushItem({ kind: "compaction", id, status: "running" });
@@ -873,6 +848,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
         case "run_stopped":
           pushItem({ kind: "info", id: nextId(), text: stoppedText(d.source as string | null) });
           break;
+        case "next_steps_prompt":
         case "live_preview_prompt":
         case "phone_prompt": {
           // Sent from the live preview chat on the running web app, or from a
@@ -898,6 +874,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             id: nextId(),
             text,
             at: Date.now(),
+            ...(d.queued === true && e.type === "phone_prompt" ? { queued: true } : {}),
             ...(images.length > 0 ? { images } : {}),
             ...(chips.length > 0 ? { attachments: chips } : {}),
           });
@@ -913,7 +890,6 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           );
           endStreamingText();
           subagentGroupIdRef.current = null;
-          compactionIdRef.current = null;
           runStartRef.current = Date.now();
           runOpenRef.current = true;
           runErroredRef.current = false;
@@ -1053,21 +1029,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
               toolUseCount: 0,
               tokenUsage: { input: 0, output: 0 },
             };
-            const groupId = subagentGroupIdRef.current;
-            if (groupId !== null) {
-              setItems((prev) =>
-                prev.map((it) =>
-                  it.kind === "subagent_group" && it.id === groupId
-                    ? { ...it, agents: [...it.agents, newAgent] }
-                    : it,
-                ),
-              );
-            } else {
-              const id = nextId();
-              subagentGroupIdRef.current = id;
-              endStreamingText();
-              pushItem({ kind: "subagent_group", id, agents: [newAgent] });
-            }
+            const groupId = (subagentGroupIdRef.current ??= nextId());
+            setItems((prev) => withNewAgent(prev, groupId, newAgent));
           }
           // Image generation: show a shimmering square placeholder while the
           // tool runs. It gets replaced by the real image on tool_call_end.
@@ -1096,42 +1059,32 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
                 tokenUsage?: SubAgentLine["tokenUsage"];
               }
             | undefined;
-          const groupId = subagentGroupIdRef.current;
-          if (!update || groupId === null) break;
+          // Most updates are progress from some other tool (every stdout chunk of
+          // a shell command is one): those leave the transcript alone.
+          if (
+            !update ||
+            (update.toolUseCount === undefined &&
+              update.currentActivity === undefined &&
+              update.tokenUsage === undefined)
+          )
+            break;
           const activity = update.currentActivity;
-          setItems((prev) => {
-            const index = prev.findIndex((it) => it.kind === "subagent_group" && it.id === groupId);
-            if (index === -1) return prev;
-            const group = prev[index];
-            if (group.kind !== "subagent_group") return prev;
-            const agentIndex = group.agents.findIndex((a) => a.toolCallId === id);
-            if (agentIndex === -1) return prev;
-            const agent = group.agents[agentIndex];
-            const last = agent.activities[agent.activities.length - 1];
-            const activities =
-              activity && activity !== last ? [...agent.activities, activity] : agent.activities;
-            const toolUseCount = update.toolUseCount ?? agent.toolUseCount;
-            const tokenUsage = update.tokenUsage ?? agent.tokenUsage;
-            // Most updates are progress from some other tool (every stdout
-            // chunk of a shell command is one). One that changes nothing leaves
-            // the transcript as it is, so React has nothing to render.
-            const unchanged =
-              toolUseCount === agent.toolUseCount &&
-              tokenUsage === agent.tokenUsage &&
-              activities === agent.activities &&
-              agent.activities.length <= 12;
-            if (unchanged) return prev;
-            const next = [...prev];
-            next[index] = {
-              ...group,
-              agents: group.agents.map((a, i) =>
-                i === agentIndex
-                  ? { ...a, toolUseCount, tokenUsage, activities: activities.slice(-12) }
-                  : a,
-              ),
-            };
-            return next;
-          });
+          setItems((prev) =>
+            withAgentUpdate(prev, id, (agent) => {
+              const last = agent.activities[agent.activities.length - 1];
+              const activities =
+                activity && activity !== last
+                  ? [...agent.activities, activity].slice(-12)
+                  : agent.activities;
+              const toolUseCount = update.toolUseCount ?? agent.toolUseCount;
+              const tokenUsage = update.tokenUsage ?? agent.tokenUsage;
+              const unchanged =
+                toolUseCount === agent.toolUseCount &&
+                tokenUsage === agent.tokenUsage &&
+                activities === agent.activities;
+              return unchanged ? agent : { ...agent, toolUseCount, tokenUsage, activities };
+            }),
+          );
           break;
         }
         case "tool_call_end": {
@@ -1140,34 +1093,16 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           const result = typeof d.result === "string" ? d.result : undefined;
           const details = d.details;
           // Finalize a sub-agent's in-chat row: flip status + record duration.
-          const groupId = subagentGroupIdRef.current;
-          if (groupId !== null) {
-            const endDetails = details as
-              { durationMs?: number; tokenUsage?: SubAgentLine["tokenUsage"] } | undefined;
-            const durationMs = endDetails?.durationMs;
-            const finalTokens = endDetails?.tokenUsage;
-            setItems((prev) =>
-              prev.map((it) => {
-                // Only the active group, and only when the ended tool is actually
-                // one of its agents (tool_call_end carries no name to filter on).
-                if (it.kind !== "subagent_group" || it.id !== groupId) return it;
-                if (!it.agents.some((a) => a.toolCallId === id)) return it;
-                return {
-                  ...it,
-                  agents: it.agents.map((a) =>
-                    a.toolCallId === id
-                      ? {
-                          ...a,
-                          status: isError ? ("error" as const) : ("done" as const),
-                          durationMs: durationMs ?? a.durationMs,
-                          tokenUsage: finalTokens ?? a.tokenUsage,
-                        }
-                      : a,
-                  ),
-                };
-              }),
-            );
-          }
+          const endDetails = details as
+            { durationMs?: number; tokenUsage?: SubAgentLine["tokenUsage"] } | undefined;
+          setItems((prev) =>
+            withAgentUpdate(prev, id, (agent) => ({
+              ...agent,
+              status: isError ? "error" : "done",
+              durationMs: endDetails?.durationMs ?? agent.durationMs,
+              tokenUsage: endDetails?.tokenUsage ?? agent.tokenUsage,
+            })),
+          );
           setItems((prev) => withToolEnd(prev, id, isError, result));
           // The goal board's feed: the entry flips to done in place.
           setLiveToolFeed((prev) =>
@@ -1192,6 +1127,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             pushItem({
               kind: "images",
               id: nextId(),
+              toolCallId: id,
               images: previews.map((p) => ({
                 src: `data:${p.mediaType};base64,${p.base64}`,
                 path: p.path,
@@ -1273,8 +1209,16 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
         case "compaction_start": {
           const id = nextId();
           compactionIdRef.current = id;
+          compactionEndedRef.current = false;
           endStreamingText();
           pushItem({ kind: "compaction", id, status: "running" });
+          break;
+        }
+        case "session_continued": {
+          if (!isSessionContinuation(e)) break;
+          const { from, to } = e.data;
+          continueSession(from, to);
+          setState((s) => (s?.sessionPath === from ? { ...s, sessionPath: to } : s));
           break;
         }
         case "compaction_end": {
@@ -1282,6 +1226,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           const newCount = typeof d.newCount === "number" ? d.newCount : undefined;
           const id = compactionIdRef.current;
           compactionIdRef.current = null;
+          compactionEndedRef.current = true;
           setItems((prev) =>
             d.compacted === false
               ? prev.filter((it) => !(it.kind === "compaction" && it.id === id))
@@ -1327,9 +1272,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           );
           endStreamingText();
           finalizeThinking();
-          // The queue drained into this run — un-dim any messages that were
-          // waiting, since the agent has now consumed them.
-          //
+          // Held messages survive run_end, including a model waiting for retry.
+          const remaining = queueSnapshotRef.current;
           // A question band closes ONLY on a cancelled run, which is the case
           // the sidecar answers with `asks.cancelAll()`. A plain run_end must
           // leave it live: autopilot emits one per injected round while the
@@ -1340,44 +1284,60 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           const runErrored = runErroredRef.current || d.failed === true;
           runOpenRef.current = false;
           runErroredRef.current = false;
-          setItems((prev) =>
-            prev.map((it) => {
-              if (it.kind === "user" && it.queued) return { ...it, queued: false };
+          setItems((prev) => {
+            const pending = matchQueue(prev, remaining);
+            return prev.map((it) => {
+              if (it.kind === "user" && it.queued && !pending.has(it.id))
+                return { ...it, queued: false };
               if (runCancelled && it.kind === "ask" && !it.sent && !it.cancelled) {
                 return { ...it, cancelled: true };
               }
               return it;
-            }),
-          );
+            });
+          });
           // Exit the tool panel (mirrors ggcoder).
           setLiveToolFeed([]);
           {
             const endedAt = Date.now();
             const turnMs = runStartRef.current ? endedAt - runStartRef.current : 0;
             const fromItemId = runFromItemRef.current;
-            setItems((prev) => withToolsClosed(prev, fromItemId, endedAt, turnMs));
+            const source = d.completedReply as
+              { conversationId?: unknown; runId?: unknown } | undefined;
+            const completedReply =
+              !runCancelled &&
+              !runErrored &&
+              !d.unverified &&
+              typeof source?.conversationId === "string" &&
+              typeof source.runId === "string"
+                ? { conversationId: source.conversationId, runId: source.runId }
+                : undefined;
+            setItems((prev) => {
+              const closed = withToolsClosed(
+                prev,
+                fromItemId,
+                endedAt,
+                turnMs,
+                typeof d.questionWaitMs === "number" && Number.isFinite(d.questionWaitMs)
+                  ? d.questionWaitMs
+                  : 0,
+              );
+              if (!completedReply) return closed;
+              for (let i = closed.length - 1; i >= 0; i--) {
+                const last = closed[i];
+                if (last.id <= fromItemId || last.kind !== "assistant") continue;
+                const next = closed.slice();
+                next[i] = { ...last, completedReply };
+                return next;
+              }
+              return closed;
+            });
           }
           // Safety: clear any lingering image-generation placeholders in case
           // tool_call_end didn't fire (e.g. hard cancel mid-fetch).
           setItems((prev) => prev.filter((it) => it.kind !== "generating_image"));
-          // Mark any still-running sub-agents in this run's group as aborted.
-          const saGroupId = subagentGroupIdRef.current;
-          if (saGroupId !== null) {
-            setItems((prev) =>
-              prev.map((it) =>
-                it.kind === "subagent_group" && it.id === saGroupId
-                  ? {
-                      ...it,
-                      aborted: d.cancelled ? true : it.aborted,
-                      agents: it.agents.map((a) =>
-                        a.status === "running" && !a.async
-                          ? { ...a, status: d.cancelled ? ("error" as const) : ("done" as const) }
-                          : a,
-                      ),
-                    }
-                  : it,
-              ),
-            );
+          {
+            const runGroupId = subagentGroupIdRef.current;
+            setItems((prev) => withAgentsSettled(prev, runGroupId, runCancelled));
           }
           onRunEnd?.({
             startedAt: runStartRef.current || Date.now(),
@@ -1419,6 +1379,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
               planTotalRef.current = 0;
               planDoneRef.current = new Set();
               setPlanTotal(0);
+              setPlanSteps([]);
               setPlanDone(new Set());
             }
             // The agent couldn't continue: the error cue, not "done". A cancel
@@ -1428,13 +1389,17 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             // A run may have created/removed `.gg/commands/*.md` (e.g.
             // /setup-commit writing commit.md). Refresh so the top-right
             // commit button flips /setup-commit → /commit without a restart.
-            void listCommands().then((cmds) => {
-              if (cmds.length > 0) setCommands(cmds);
-            });
+            refreshCommandList();
           }
           break;
         }
-        case "model_change":
+        case "model_change": {
+          const from = stateRef.current?.model;
+          const to = typeof d.model === "string" ? d.model : undefined;
+          if (from && to && from !== to) setItems((prev) => addModelSwitch(prev, from, to));
+          setState((s) => (s ? { ...s, ...(d as Partial<AgentState>) } : s));
+          break;
+        }
         case "chat_agent_change":
           setState((s) => (s ? { ...s, ...(d as Partial<AgentState>) } : s));
           break;
@@ -1443,6 +1408,10 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
         // kenModelOverride) match AgentState, so a spread is enough.
         case "ken_model_change":
           setState((s) => (s ? { ...s, ...(d as Partial<AgentState>) } : s));
+          break;
+        // TLDR mode is app-wide: another window turned it on or off.
+        case "tldr":
+          setState((s) => (s ? { ...s, tldr: d.tldr === true } : s));
           break;
         case "thinking_change":
           setState((s) =>
@@ -1519,7 +1488,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
                 answers[key] = value as string[];
               }
             }
-            setItems((prev) => completeAskFromSidecar(prev, promptId, answers, nextId));
+            const by = d.by === "ken" ? "ken" : "user";
+            setItems((prev) => completeAskFromSidecar(prev, promptId, answers, nextId, by));
           }
           break;
         case "ask_user_left":
@@ -1542,7 +1512,8 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           // stays accurate even if implementation expands or rewrites `## Steps`.
           // It is authoritative over the approval-time count and local streamed
           // marker detection, both of which can be stale between tool calls.
-          const { total, completed } = parsePlanProgress(d);
+          const { total, completed, steps } = parsePlanProgress(d);
+          setPlanSteps(steps);
           planTotalRef.current = total;
           planDoneRef.current = completed;
           setPlanTotal(total);
@@ -1618,74 +1589,35 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           const list = Array.isArray(d.messages) ? (d.messages as QueuedMessage[]) : [];
           setQueuedMessages(list);
           const previousQueue = queueSnapshotRef.current;
-          const cancelled = previousQueue.find((m) => m.id === d.cancelledId);
-          const cancelledIndex = cancelled
-            ? previousQueue
-                .filter((m) => m.text === cancelled.text)
-                .findIndex((m) => m.id === cancelled.id)
-            : -1;
+          const removed = new Set<unknown>(Array.isArray(d.returnedIds) ? d.returnedIds : []);
+          if (typeof d.cancelledId === "string") removed.add(d.cancelledId);
           queueSnapshotRef.current = list;
-          // This event also fires when the agent CONSUMES queued steering at a
-          // turn boundary (the sidecar re-broadcasts `queue_drained` here), so
-          // drop the pending affordance from bubbles that have left the queue.
-          // Waiting for run_end instead would keep a message marked "queued" for
-          // minutes after the agent already acted on it, which reads as though it
-          // were still waiting and prompts a needless cancel.
-          //
-          // Matching is by COUNT per text, not set membership, because bubbles
-          // carry no queue id: with two identical queued messages and one
-          // consumed, the text is still present and a set test would clear
-          // neither. Comparing counts clears exactly one.
-          const pendingByText = new Map<string, number>();
-          for (const m of list) pendingByText.set(m.text, (pendingByText.get(m.text) ?? 0) + 1);
-
-          // A bubble is marked queued optimistically, before the sidecar acks the
-          // enqueue. Clearing one that has never appeared in a pending list would
-          // be permanent (nothing ever re-sets the flag), so only texts we have
-          // actually seen queued are eligible.
-          for (const [text, count] of pendingByText) {
-            const seen = ackedQueueTextsRef.current.get(text) ?? 0;
-            if (count > seen) ackedQueueTextsRef.current.set(text, count);
-          }
-
-          setItems((prev) => {
-            // Remove only a server-confirmed cancellation, before counting drains.
-            // Match its ordinal in the previous queue so duplicate text is safe.
-            if (cancelled && cancelledIndex >= 0) {
-              let index = 0;
-              prev = prev.filter((it) => {
-                if (it.kind !== "user" || !it.queued || it.text !== cancelled.text) return true;
-                return index++ !== cancelledIndex;
-              });
-            }
-            // How many queued bubbles exist per text, so the number the agent has
-            // taken is (bubbles - still pending).
-            const bubbleCount = new Map<string, number>();
-            for (const it of prev) {
-              if (it.kind !== "user" || !it.queued) continue;
-              if (!ackedQueueTextsRef.current.has(it.text)) continue;
-              bubbleCount.set(it.text, (bubbleCount.get(it.text) ?? 0) + 1);
-            }
-            const toClear = new Map<string, number>();
-            for (const [text, bubbles] of bubbleCount) {
-              const consumed = bubbles - (pendingByText.get(text) ?? 0);
-              if (consumed > 0) toClear.set(text, consumed);
-            }
-            if (toClear.size === 0) return prev;
-
-            // Clear from the FRONT: the queue is FIFO, so the earliest matching
-            // bubble is the one the agent just consumed. `promoted` marks the
-            // bubble for one animation beat so it morphs into a normal one
-            // instead of snapping out of the dim/dashed queued look.
-            return prev.map((it) => {
-              if (it.kind !== "user" || !it.queued) return it;
-              const left = toClear.get(it.text) ?? 0;
-              if (left <= 0) return it;
-              toClear.set(it.text, left - 1);
-              return { ...it, queued: false, promoted: true };
-            });
-          });
+          setItems((prev) => reconcileQueue(prev, previousQueue, list, removed));
           schedulePromotionEnd();
+          break;
+        }
+        case "turn_review": {
+          if (
+            typeof d.runId !== "string" ||
+            typeof d.conversationId !== "string" ||
+            typeof d.count !== "number" ||
+            !Number.isSafeInteger(d.count) ||
+            d.count < 0
+          )
+            break;
+          const turn = {
+            runId: d.runId,
+            conversationId: d.conversationId,
+            count: d.count,
+            uncertain: d.uncertain !== false,
+            omitted: typeof d.omitted === "string" ? d.omitted : undefined,
+          };
+          const id = nextId();
+          setItems((prev) =>
+            prev.some((it) => it.kind === "turn_review" && it.turn.runId === turn.runId)
+              ? prev
+              : [...prev, { kind: "turn_review", id, turn }],
+          );
           break;
         }
         case "pr_card": {
@@ -1696,6 +1628,14 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           endStreamingText();
           const item = prCardItem(card, nextId());
           setItems((prev) => withPrCards(prev, [item]));
+          break;
+        }
+        case "cache_warning": {
+          // The prompt cache keeps missing, so every step costs full price.
+          if (isCacheWarningEvent(e)) {
+            endStreamingText();
+            pushItem({ kind: "info", id: nextId(), text: cacheWarningText(e.data) });
+          }
           break;
         }
         case "checkout_notice": {
@@ -1783,30 +1723,26 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
           break;
         }
         case "session_reset":
-          // Sidecar started a fresh session — clear the transcript + counters.
+          // Approval resets the model context, not the conversation on screen.
           // Buffered sub-agent snapshots are dropped, not flushed: a late
           // flush would recreate a stale group in the fresh transcript.
           dropPendingSubagentSnapshots();
-          // The transcript is going away, so acked queue texts from the old
-          // session must not gate clears in the new one.
-          ackedQueueTextsRef.current.clear();
           queueSnapshotRef.current = [];
           armedHooksRef.current.clear();
           heldTextRef.current = "";
           if (heldSegRef.current) heldSegRef.current.dropped = true;
           heldSegRef.current = null;
-          // Its row is going away with the transcript; nothing left to show.
           if (streamingIdRef.current !== null) liveText.release(streamingIdRef.current);
           stickToBottomRef.current = true;
           {
-            // An Accept's reset: its decision row leads the fresh transcript,
-            // ahead of the implementation run that starts right behind it.
             const decision = pendingPlanDecisionRef.current;
+            const approved =
+              typeof d.planTotal === "number" || pendingPlanTotalRef.current !== null;
             pendingPlanDecisionRef.current = null;
-            setItems(decision ? [{ kind: "plan_decision", id: nextId(), decision }] : []);
+            if (decision) pushItem({ kind: "plan_decision", id: nextId(), decision });
+            else if (!approved) setItems([]);
           }
-          // The empty transcript must show the welcome screen, not the previous
-          // run's status (for example "cancelled").
+          // Do not carry the previous run’s status into the new context.
           setStatus("ready");
           setLiveToolFeed([]);
           setTokens(0);
@@ -1826,6 +1762,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             planTotalRef.current = carriedTotal;
             planDoneRef.current = new Set();
             setPlanTotal(carriedTotal);
+            setPlanSteps([]);
             setPlanDone(new Set());
           }
           setAttachments([]);
@@ -1845,11 +1782,22 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
             const lastPath = stateRef.current?.sessionPath;
             if (typeof d.planTotal === "number" && lastPath && nextPath && lastPath !== nextPath)
               continueSession(lastPath, nextPath);
-            setState((s) => (s ? { ...s, sessionTitle: keptTitle, sessionPath: nextPath } : s));
+            const conversationId =
+              typeof d.conversationId === "string" ? d.conversationId : undefined;
+            setState((s) =>
+              s
+                ? {
+                    ...s,
+                    sessionTitle: keptTitle,
+                    sessionLabel: typeof d.planTotal === "number" ? s.sessionLabel : undefined,
+                    sessionPath: nextPath,
+                    conversationId,
+                  }
+                : s,
+            );
           }
           endStreamingText();
           subagentGroupIdRef.current = null;
-          subagentGroupByAgentRef.current.clear();
           break;
         case "models_change":
           // The set of usable models changed: local-model discovery landed
@@ -1940,11 +1888,12 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       setThinkingAccumMs,
       setPlanTotal,
       setPlanDone,
+      setPlanSteps,
       setPlanReview,
       setQueuedCount,
       setQueuedMessages,
       setAttachments,
-      setCommands,
+      refreshCommandList,
       setModels,
       stateRef,
       planDoneRef,
@@ -1961,7 +1910,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
     ],
   );
 
-  return { handleEvent, pushItem, endStreamingText };
+  return { handleEvent, pushItem, endStreamingText, forgetSession };
 }
 
 function isPlayState(value: unknown): value is PlayState {

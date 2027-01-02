@@ -114,6 +114,28 @@ describe("session entry storage normalization", () => {
     expect(toolMessage.content[0]!.content.at(-1)?.text).toContain("read the source again");
   });
 
+  it("keeps audio bytes out of JSONL and restores a pathless audio result", async () => {
+    const manager = new SessionManager(await makeTempDir());
+    const created = await manager.create("/project/audio", "openai", "gpt-6.3-astra");
+    const audio = {
+      type: "audio",
+      mediaType: "audio/mpeg",
+      data: Buffer.from("a recording").toString("base64"),
+    } as const;
+    await manager.appendEntry(
+      created.path,
+      messageEntry({
+        role: "tool",
+        content: [{ type: "tool_result", toolCallId: "listen", content: [audio] }],
+      }),
+    );
+    expect(await readFile(created.path, "utf8")).not.toContain(audio.data);
+    const restored = await manager.load(created.path);
+    expect(manager.getMessages(restored.entries)[0]).toMatchObject({
+      content: [{ content: [audio] }],
+    });
+  });
+
   it("externalizes reusable media assets, hydrates exact bytes, and degrades missing assets", async () => {
     const root = await makeTempDir();
     const manager = new SessionManager(root);

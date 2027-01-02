@@ -2,6 +2,27 @@ import { describe, expect, it } from "vitest";
 import { createRunProgress } from "./run-progress.js";
 
 describe("run progress", () => {
+  it("separates only time blocked on answers, without double-counting concurrent work", () => {
+    let t = 0;
+    const p = createRunProgress(() => t);
+    p.note("run_start", {});
+    p.note("tool_call_start", { name: "ask_user", toolCallId: "a" });
+    t = 1000;
+    p.note("tool_call_start", { name: "ask_user", toolCallId: "b" });
+    t = 2000;
+    p.note("tool_call_start", { name: "bash", toolCallId: "c" });
+    t = 4000;
+    p.note("tool_call_end", { toolCallId: "a" });
+    p.note("tool_call_end", { toolCallId: "c" });
+    t = 5000;
+    expect(p.questionWaitMs()).toBe(3000);
+    p.note("tool_call_end", { toolCallId: "b" });
+    t = 8000;
+    expect(p.questionWaitMs()).toBe(3000);
+    p.note("run_end", {});
+    p.note("run_start", {});
+    expect(p.questionWaitMs()).toBe(0);
+  });
   it("keeps the run's start, tokens and step from its events", () => {
     let t = 1_000;
     const p = createRunProgress(() => t);
@@ -38,6 +59,42 @@ describe("run progress", () => {
     p.note("run_end", {});
     p.note("run_start", { continued: true });
     expect(p.snapshot()).toEqual({ startedAt: 9_000, outputTokens: 0, step: null });
+  });
+
+  it.each(["done", "ignored", "human", "capped", "error"])(
+    "retains updates across a review and correction until autopilot_%s",
+    (verdict) => {
+      const p = createRunProgress(() => 99_000);
+      const update = { at: 2_000, now: "Checking" };
+      p.note("run_start", { startedAt: 1_000 });
+      p.note("work_update", update);
+      p.note("run_end", { reviewPending: true });
+      p.note("autopilot_review_start", {});
+      expect(p.snapshot()?.startedAt).toBe(1_000);
+      p.note("autopilot_prompted", {});
+      p.note("run_start", { continued: true });
+      expect(p.snapshot()).toMatchObject({ startedAt: 1_000, updates: [update] });
+      p.note("run_end", { reviewPending: true });
+      p.note(`autopilot_${verdict}`, {});
+      expect(p.snapshot()).toBeNull();
+    },
+  );
+
+  it("retains bounded status history across reconnects, never between runs", () => {
+    const p = createRunProgress(() => 100);
+    p.note("run_start", {});
+    p.note("work_update", { at: 120, now: "Checking" });
+    const first = p.snapshot();
+    for (let i = 0; i < 101; i++) p.note("work_update", { at: 130 + i, now: `Task ${i}` });
+    expect(first?.updates).toEqual([{ at: 120, now: "Checking" }]);
+    expect(p.snapshot()?.updates).toHaveLength(100);
+    expect(p.snapshot()?.updates?.at(-1)?.now).toBe("Task 100");
+    p.note("run_end", {});
+    p.note("work_update", { at: 300, now: "Late" });
+    p.note("run_start", {});
+    expect(p.snapshot()?.updates).toBeUndefined();
+    p.note("session_reset", {});
+    expect(p.snapshot()).toBeNull();
   });
 
   it("ignores events outside a run and malformed usage", () => {

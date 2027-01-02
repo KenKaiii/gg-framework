@@ -669,9 +669,11 @@ pub(crate) fn recreate_all_window_sessions(app: tauri::AppHandle) {
 pub(crate) fn restore_or_default_windows(app: &tauri::AppHandle) -> Result<(), String> {
     let ws = read_workspace();
     let entries = filter_restorable(ws.windows, |c| Path::new(c).exists());
+    let setup = needs_onboarding("main", !entries.is_empty(), || {
+        app_settings_get()["configured"] == true
+    });
     if entries.is_empty() {
-        // Fresh boot / nothing to restore: the usual single main window.
-        build_app_window(app, "main")?;
+        build_startup_window(app, "main", true, setup)?;
         start_window_session(
             app.clone(),
             "main".into(),

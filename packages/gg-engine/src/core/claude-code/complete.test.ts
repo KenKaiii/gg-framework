@@ -102,6 +102,17 @@ describe("claudeCodeComplete", () => {
     expect(seen.closed).toBe(1);
   });
 
+  it("uses adaptive thinking for Sonnet 5.6 helper requests without a level", async () => {
+    const { query, seen } = fakeQuery([assistant("m1", [{ type: "text", text: "ok" }]), result()]);
+    await claudeCodeComplete({
+      ...proc,
+      query,
+      model: "claude-sonnet-5-6",
+      messages: [{ role: "user", content: "help" }],
+    });
+    expect(seen.options).toMatchObject({ thinking: { type: "adaptive" }, effort: "medium" });
+  });
+
   it("collects built-in tool outputs and only allows the named built-ins", async () => {
     const output = { results: [{ content: [{ title: "Node", url: "https://nodejs.org" }] }] };
     const { query, seen } = fakeQuery([

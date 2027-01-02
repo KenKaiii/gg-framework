@@ -3,8 +3,7 @@
  * seeded channels, so Play can be tuned by eye without running agents. Nothing
  * reaches the sidecar or ~/.gg.
  *
- * Open it from Play's sidebar in a dev build ("Open the demo room"), or at
- * http://localhost:1420/play-demo.html in a browser. The "Demo" tab on the
+ * Open it at http://localhost:1420/play-demo.html in a dev build or browser. The "Demo" tab on the
  * right edge plays live moments and leads back to the app.
  */
 import type {

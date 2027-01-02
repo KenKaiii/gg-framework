@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  createDetachedSessions,
-  reattachConversation,
-  type DetachableSession,
-} from "./detached-sessions.js";
+import { createDetachedSessions, type DetachableSession } from "./detached-sessions.js";
 
 function setup() {
   const live = new Map<
@@ -125,9 +121,19 @@ describe("detached sessions", () => {
     const { add, reg } = setup();
     add("a", "/s/a.jsonl", true);
     reg.detach("a");
-    expect(reg.reattach("/s/b.jsonl", "code", "general")).toBeNull();
-    expect(reg.reattach("/s/a.jsonl", "chat", "general")).toBeNull();
-    expect(reg.reattach("/s/./a.jsonl", "code", "general")).toBe("a");
+    expect(reg.reattach("/s/b.jsonl", "code")).toBeNull();
+    expect(reg.reattach("/s/a.jsonl", "chat")).toBeNull();
+    expect(reg.reattach("/s/./a.jsonl", "code")).toBe("a");
+    expect(reg.size).toBe(0);
+  });
+
+  it("reattaches the same chat after a handoff in the background", () => {
+    const { add, reg } = setup();
+    const chat = add("a", "/s/a.jsonl", true, "chat");
+    reg.detach("a");
+    Object.assign(chat, { chatAgent: "therapist" });
+    expect(reg.list()[0]?.chatAgent).toBe("therapist");
+    expect(reg.reattach("/s/a.jsonl", "chat")).toBe("a");
     expect(reg.size).toBe(0);
   });
 
@@ -162,7 +168,7 @@ describe("detached sessions", () => {
     expect(close).not.toHaveBeenCalled();
     expect(reg.list()).toEqual([]);
     expect(announce).toHaveBeenLastCalledWith([]);
-    expect(reg.reattach("/s/a.jsonl", "code", "general")).toBe("a");
+    expect(reg.reattach("/s/a.jsonl", "code")).toBe("a");
   });
 
   it("keeps an idle session with a running app instead of closing it, and closes it once the app exits", () => {
@@ -193,7 +199,7 @@ describe("detached sessions", () => {
     expect(close).not.toHaveBeenCalled();
     expect(reg.list()).toEqual([]);
     expect(announce).toHaveBeenLastCalledWith([]);
-    expect(reg.reattach("/s/a.jsonl", "code", "general")).toBe("a");
+    expect(reg.reattach("/s/a.jsonl", "code")).toBe("a");
 
     // Switched away again from the open review box, then the plan is decided.
     expect(reg.detach("a")).toBe(true);
@@ -236,7 +242,7 @@ describe("detached sessions: how a run ended", () => {
     const { add, reg, announce } = setup();
     Object.assign(add("a", "/s/a.jsonl", true), { lastRunOutcome: () => "completed" as const });
     reg.detach("a");
-    reg.reattach("/s/a.jsonl", "code", "general");
+    reg.reattach("/s/a.jsonl", "code");
     expect(announce).toHaveBeenLastCalledWith([]);
   });
 });
@@ -256,34 +262,5 @@ describe("why a session stays without a window", () => {
     expect(reg.reasonFor("a")).toBe("waiting on the user");
     a.waiting = false;
     expect(reg.reasonFor("a")).toBeNull();
-  });
-});
-
-describe("reattachConversation", () => {
-  // Compaction moved the conversation to a new file while it worked in the
-  // background; a window reopening it by the old path must get that session back.
-  it("finds a detached session through the conversation's newest checkpoint", async () => {
-    const { add, reg } = setup();
-    add("a", "/s/compacted.jsonl", true);
-    reg.detach("a");
-    const newest = vi.fn(async () => "/s/compacted.jsonl");
-    await expect(
-      reattachConversation(reg, "/s/original.jsonl", "code", "general", newest),
-    ).resolves.toBe("a");
-    expect(reg.size).toBe(0);
-  });
-
-  it("skips the lookup when the path matches, and misses an unrelated conversation", async () => {
-    const { add, reg } = setup();
-    add("a", "/s/a.jsonl", true);
-    reg.detach("a");
-    const newest = vi.fn(async (p: string) => p);
-    await expect(reattachConversation(reg, "/s/a.jsonl", "code", "general", newest)).resolves.toBe(
-      "a",
-    );
-    expect(newest).not.toHaveBeenCalled();
-    await expect(
-      reattachConversation(reg, "/s/b.jsonl", "code", "general", newest),
-    ).resolves.toBeNull();
   });
 });

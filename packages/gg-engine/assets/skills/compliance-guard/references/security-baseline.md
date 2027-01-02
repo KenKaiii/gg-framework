@@ -13,7 +13,7 @@
 
 Security is the fastest route from "small app" to "regulatory incident": a breach triggers notification duties, class actions in states with a breach private right of action, and the deception theory that your privacy policy promised protection you did not provide. This file is the pre-deploy floor, weighted toward the failure modes that AI-generated and rapidly built apps produce most often.
 
-Snapshot **11 Aug 2026**, spot re-verified 3 Oct 2026 and 22 Oct 2026 (see `provenance.md`). Verify version numbers and vendor terms before asserting them.
+Snapshot **11 Aug 2026**; this file has not been re-checked since; later passes covered other files (see `provenance.md`). Verify version numbers and vendor terms before asserting them.
 
 ---
 

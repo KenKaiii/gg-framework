@@ -1,14 +1,62 @@
 // @vitest-environment jsdom
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { createRef, startTransition, useRef, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createChatLayoutMotion } from "./chat-layout-motion";
 import type { Item } from "./transcript-item";
+import { TURN_PAGE } from "./transcript-window";
 import { useTranscriptScroll } from "./useTranscriptScroll";
 
 const row = (id: number): Item => ({ kind: "user", id, text: `message ${id}` });
 
 describe("useTranscriptScroll", () => {
+  it("holds the same row through a prepend and new arrivals, then follows the latest page again", () => {
+    function Chat({ items }: { items: Item[] }): React.ReactElement {
+      const scrollRef = useRef<HTMLDivElement>(null);
+      const [chatLayout] = useState(() =>
+        createChatLayoutMotion(() => ({ transcript: scrollRef.current, surfaces: [] })),
+      );
+      const { visibleItems, firstNewId, onTranscriptScroll, onTranscriptWheel } =
+        useTranscriptScroll({ items, scrollRef, chatLayout });
+      return (
+        <div
+          ref={scrollRef}
+          onScroll={onTranscriptScroll}
+          onWheel={onTranscriptWheel}
+          data-new={firstNewId}
+        >
+          {visibleItems.map((it) => (
+            <p key={it.id}>{it.id}</p>
+          ))}
+        </div>
+      );
+    }
+    const history = Array.from({ length: TURN_PAGE + 3 }, (_, i) => row(i + 1));
+    const view = render(<Chat items={history} />);
+    const chat = view.container.firstElementChild as HTMLElement;
+    const anchor = chat.firstElementChild!;
+    expect(anchor.textContent).toBe("4");
+    Object.defineProperties(chat, { scrollHeight: { value: 2400 }, clientHeight: { value: 400 } });
+    anchor.getBoundingClientRect = () =>
+      new DOMRect(0, Array.from(chat.children).indexOf(anchor) * 100 - chat.scrollTop, 400, 100);
+    chat.scrollTop = 100;
+    fireEvent.wheel(chat, { deltaY: -100 });
+    fireEvent.scroll(chat);
+    expect(chat.firstElementChild?.textContent).toBe("1");
+    expect(chat.scrollTop).toBe(400);
+    expect(anchor.getBoundingClientRect().top).toBe(-100);
+    view.rerender(<Chat items={[...history, row(101), row(102)]} />);
+    expect(chat.dataset.new).toBe("101");
+    expect(chat.children[3]).toBe(anchor);
+    expect(chat.scrollTop).toBe(400);
+    chat.scrollTop = 2000;
+    fireEvent.scroll(chat);
+    expect(chat.dataset.new).toBeUndefined();
+    expect(chat.childElementCount).toBe(TURN_PAGE);
+    expect(chat.lastElementChild?.textContent).toBe("102");
+    view.unmount();
+  });
+
   // Regression: opening a session loads its history in a transition. A send
   // before that commits re-applied the send on every urgent render, so `items`
   // was new each time, and the pinned-chat reset asked for another render:
@@ -43,3 +91,67 @@ describe("useTranscriptScroll", () => {
     expect(view.getByText("message 30")).toBeTruthy();
   });
 });
+
+it.each([true, false])(
+  "jumps immediately with reduced motion or cancels on a newer wheel (reduced: %s)",
+  (reduced) => {
+    vi.stubGlobal("matchMedia", () => ({ matches: reduced }));
+    const items = Array.from({ length: 70 }, (_, i) => row(i + 1));
+    function Chat() {
+      const scrollRef = useRef<HTMLDivElement>(null);
+      const [chatLayout] = useState(() =>
+        createChatLayoutMotion(() => ({ transcript: scrollRef.current, surfaces: [] })),
+      );
+      const { visibleItems, jumpToPrompt, following, onTranscriptWheel } = useTranscriptScroll({
+        items,
+        scrollRef,
+        chatLayout,
+      });
+      return (
+        <>
+          <button onClick={() => jumpToPrompt(4)}>Jump</button>
+          <div
+            ref={scrollRef}
+            onWheel={onTranscriptWheel}
+            data-follow={following}
+            style={{ scrollPaddingTop: 40 }}
+          >
+            {visibleItems.map((it) => (
+              <p
+                key={it.id}
+                data-prompt-id={it.id}
+                ref={(el) => {
+                  if (el) el.getBoundingClientRect = () => new DOMRect(0, 150, 100, 30);
+                }}
+              >
+                {it.id}
+              </p>
+            ))}
+          </div>
+        </>
+      );
+    }
+    const view = render(<Chat />);
+    const chat = view.container.lastElementChild as HTMLElement;
+    expect(view.queryByText("4")).toBeNull();
+    const cancel = vi.fn();
+    const animate = vi.fn(() => ({ cancel }) as unknown as Animation);
+    chat.animate = animate;
+    try {
+      fireEvent.click(view.getByText("Jump"));
+      if (reduced) {
+        expect(animate).not.toHaveBeenCalled();
+        expect(view.getByText("4")).toBeTruthy();
+        expect(chat.scrollTop).toBe(102);
+        expect(chat.dataset.follow).toBe("false");
+      } else {
+        fireEvent.wheel(chat, { deltaY: 80 });
+        expect(cancel).toHaveBeenCalled();
+        expect(view.queryByText("4")).toBeNull();
+      }
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
+  },
+);

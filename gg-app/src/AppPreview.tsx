@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { SolarIcon } from "./SolarIcon";
-import type { SolarIconName } from "./solar-icons";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 import { createPortal } from "react-dom";
-import { parseEmbedMessage, type AppToPage, type PickedElement } from "../live-preview/protocol";
+import type { PreviewNotes } from "./preview-notes";
+import {
+  parseEmbedMessage,
+  previewUrl,
+  type Placement,
+  type AppToPage,
+  type PickedElement,
+} from "../live-preview/protocol";
 import { openUrl, type LivePreviewActivity, type LivePreviewPage } from "./agent";
 import {
   clampZoom,
+  devUrlFor,
   fitScale,
   groupPages,
   pageForUrl,
@@ -19,9 +27,11 @@ import {
 } from "./preview-pages";
 import type { AppPreview as Preview } from "./useAppPreview";
 import "./AppPreview.css";
+import "./SidePanel.css";
 import { previewStart } from "./preview-start";
 
 export interface PickedOnPage {
+  placement?: Placement;
   element: PickedElement;
   url: string;
   page: LivePreviewPage | null;
@@ -69,7 +79,7 @@ export function PreviewActivity({
             title="Dismiss"
             onClick={() => setHidden(at)}
           >
-            <SolarIcon name="close" />
+            <Icon name="close" />
           </button>
         </div>
         {activity.message && <pre className="pv-act-msg">{activity.message}</pre>}
@@ -111,7 +121,7 @@ function repaintFrame(frame: HTMLIFrameElement | null): void {
 const THUMB_SETTLE_MS = 220;
 const SPLIT_STEP = 24;
 
-const VIEWPORT_KEYS: ReadonlyArray<[Viewport, SolarIconName, string]> = [
+const VIEWPORT_KEYS: ReadonlyArray<[Viewport, IconName, string]> = [
   ["desktop", "monitor", "Desktop width"],
   ["tablet", "tablet", "Tablet width"],
   ["phone", "phone", "Phone width"],
@@ -135,10 +145,12 @@ export function AppPreview({
   project,
   overlay,
   toolsHost = null,
-  liveKey = null,
+  tabs = null,
   onClose,
   onPick,
+  notes,
 }: {
+  notes?: PreviewNotes;
   preview: Preview;
   /** The project's name, for the empty states. */
   project: string;
@@ -149,8 +161,8 @@ export function AppPreview({
    * page's tools go there, beside Live and Commit. Without it they get a row here.
    */
   toolsHost?: HTMLElement | null;
-  /** The Live key while the panel shows: it heads the panel's tools, at its left edge. */
-  liveKey?: React.ReactNode;
+  /** The side panel's tab row, over everything else. */
+  tabs?: React.ReactNode;
   onClose: () => void;
   onPick: (picked: PickedOnPage) => void;
 }): React.ReactElement {
@@ -189,20 +201,18 @@ export function AppPreview({
       data-tools-in-title={toolsHost ? "" : undefined}
     >
       {!overlay && <PreviewDivider />}
+      {tabs}
       {live ? (
         <LiveView
           key={preview.status?.url ?? ""}
           preview={preview}
           short={short}
           toolsTarget={headTarget}
-          lead={liveKey}
           onPick={onPick}
+          notes={notes}
         />
       ) : (
-        <>
-          {liveKey && <PaneHead target={headTarget} lead={liveKey} />}
-          <EmptyState preview={preview} project={project} onClose={onClose} />
-        </>
+        <EmptyState preview={preview} project={project} onClose={onClose} />
       )}
     </section>
   );
@@ -211,38 +221,46 @@ export function AppPreview({
 /** Where the panel's head goes: a row of its own, the title row, or nowhere (panel closed). */
 export type HeadTarget = "inline" | HTMLElement | null;
 
-/** The panel's head: its key (Live, Map) at its left, the panel's tools at its right. */
+/**
+ * The panel's tools row, under its tabs: a meta text on the left (the page's
+ * address, the map's stamp), quiet tool keys on the right. With the title row
+ * running across the window the tools move there instead.
+ */
 export function PaneHead({
   target,
-  lead,
   label = "Preview",
+  meta,
   children,
 }: {
   target: HeadTarget;
   label?: string;
-  lead: React.ReactNode;
+  /** Short status on the row's left. */
+  meta?: React.ReactNode;
   children?: React.ReactNode;
 }): React.ReactElement | null {
-  const head = (
-    <div
-      className="pv-tools"
-      role="toolbar"
-      aria-label={label}
-      data-lead={lead ? "" : undefined}
-      data-tauri-drag-region
-    >
-      {lead}
-      {lead && <span className="pv-tools-gap" data-tauri-drag-region />}
-      {children}
-    </div>
-  );
+  const metaNode = meta ? (
+    <span className="sp-meta" data-tauri-drag-region>
+      {meta}
+    </span>
+  ) : null;
   if (target === "inline")
     return (
-      <div className="pv-bar" data-tauri-drag-region>
-        {head}
+      <div className="pv-bar sp-tools" data-tauri-drag-region>
+        {metaNode}
+        <div className="pv-tools" role="toolbar" aria-label={label} data-tauri-drag-region>
+          {children}
+        </div>
       </div>
     );
-  return target ? createPortal(head, target) : null;
+  return target
+    ? createPortal(
+        <div className="pv-tools" role="toolbar" aria-label={label} data-tauri-drag-region>
+          {metaNode}
+          {children}
+        </div>,
+        target,
+      )
+    : null;
 }
 
 /** Every "nothing to show" case names its cause and offers one next step. */
@@ -340,15 +358,14 @@ function LiveView({
   preview,
   short,
   toolsTarget,
-  lead,
   onPick,
+  notes,
 }: {
+  notes?: PreviewNotes;
   preview: Preview;
   short: boolean;
   /** Where the tools go: a row of their own, the title row, or nowhere (panel closed). */
   toolsTarget: HeadTarget;
-  /** The Live key, ahead of the tools. */
-  lead: React.ReactNode;
   onPick: (picked: PickedOnPage) => void;
 }): React.ReactElement {
   const { pages, status, marks, updates } = preview;
@@ -379,6 +396,12 @@ function LiveView({
     },
     [origin],
   );
+
+  useEffect(() => {
+    if (preview.open || !picking) return;
+    setPicking(false);
+    post({ type: "gg-embed:picking", on: false });
+  }, [preview.open, picking, post]);
 
   const togglePick = (): void => {
     const next = !picking;
@@ -501,6 +524,21 @@ function LiveView({
   }, []);
   const percent = Math.round(scale * 100);
 
+  const visit = notes?.revisit;
+  const viewed = useRef<typeof visit>(null);
+  const noteView = notes?.view;
+  const target = notes?.draft.find((m) => m.id === visit?.id)?.url;
+  useEffect(() => {
+    if (!noteView || !origin) return;
+    const reveal = Boolean(visit && visit !== viewed.current);
+    if (reveal && target && target !== shownUrl && previewUrl(target, [origin])) {
+      go(target);
+      return;
+    }
+    viewed.current = visit;
+    post({ type: "gg-embed:marks", ...noteView(shownUrl, reveal) });
+  }, [visit, noteView, origin, target, shownUrl, go, post]);
+
   // Messages from the framed page: only its own window, only from the proxy's origin.
   const pagesRef = useRef(pages);
   const onPickRef = useRef(onPick);
@@ -512,17 +550,21 @@ function LiveView({
     const onMessage = (e: MessageEvent): void => {
       if (!origin || e.origin !== origin || e.source !== frameRef.current?.contentWindow) return;
       const msg = parseEmbedMessage(e.data);
-      if (!msg) return;
+      if (!msg || ("url" in msg && !previewUrl(msg.url, [origin]))) return;
       if (msg.type === "gg-embed:url") setShownUrl(msg.url);
-      else if (msg.type === "gg-embed:picking") setPicking(msg.on);
-      else if (msg.type === "gg-embed:zoom") {
+      else if (msg.type === "gg-embed:checked") notes?.check(msg.checks, shownUrl);
+      else if (msg.type === "gg-embed:picking") {
+        if (!msg.on) setPicking(false);
+      } else if (msg.type === "gg-embed:zoom") {
         // The page's own coordinates, unscaled: where they sit in the window now.
         const r = frameRef.current?.getBoundingClientRect();
         const s = scaleRef.current;
         if (r) zoomAtRef.current(msg.factor, r.left + msg.x * s, r.top + msg.y * s);
       } else {
         // Pick mode stays on: the page keeps picking until the key or Esc turns it off.
+        if (!picking || !preview.open || (msg.placement && msg.url !== shownUrl)) return;
         onPickRef.current({
+          ...(msg.placement ? { placement: msg.placement } : {}),
           element: msg.element,
           url: msg.url,
           page: pageForUrl(pagesRef.current, msg.url),
@@ -531,7 +573,7 @@ function LiveView({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [origin]);
+  }, [origin, notes, shownUrl, picking, preview.open]);
 
   // The open page's file changed: a soft ring says so as it hot-reloads.
   const currentUpdates = current ? (updates[current.route] ?? 0) : 0;
@@ -552,7 +594,7 @@ function LiveView({
         title={`Reload ${route}`}
         onClick={() => go(route)}
       >
-        <SolarIcon name="reload" />
+        <Icon name="reload" />
       </button>
       <div className="seg vp" role="group" aria-label="Page width">
         {VIEWPORT_KEYS.map(([key, icon, label]) => (
@@ -568,7 +610,7 @@ function LiveView({
               setZoom(null);
             }}
           >
-            <SolarIcon name={icon} />
+            <Icon name={icon} />
           </button>
         ))}
       </div>
@@ -581,7 +623,7 @@ function LiveView({
           disabled={scale <= ZOOM_MIN + 0.0005}
           onClick={() => zoomStep(-1)}
         >
-          <SolarIcon name="minus" />
+          <Icon name="minus" />
         </button>
         <button
           type="button"
@@ -602,7 +644,7 @@ function LiveView({
           disabled={scale >= ZOOM_MAX - 0.0005}
           onClick={() => zoomStep(1)}
         >
-          <SolarIcon name="add" />
+          <Icon name="add" />
         </button>
       </div>
       <button
@@ -610,10 +652,10 @@ function LiveView({
         className="key key-sm key-icon"
         aria-pressed={picking}
         aria-label="Pick an element"
-        title="Pick an element to ask about"
+        title="Click for a point or drag a region. Use arrows, Shift+arrows for a region, then Enter. Esc stops picking."
         onClick={togglePick}
       >
-        <SolarIcon name="cursor" />
+        <Icon name="cursor" />
       </button>
       {pages.length > 1 && (
         <button
@@ -625,7 +667,7 @@ function LiveView({
           title="Page strip"
           onClick={() => setStrip((s) => !s)}
         >
-          <SolarIcon name="file" />
+          <Icon name="file" />
         </button>
       )}
       <button
@@ -635,7 +677,7 @@ function LiveView({
         title="Open in browser"
         onClick={() => void openUrl(shownUrl)}
       >
-        <SolarIcon name="globe" />
+        <Icon name="globe" />
       </button>
       <button
         type="button"
@@ -644,13 +686,16 @@ function LiveView({
         title="Disconnect and hide the preview. Your dev server keeps running."
         onClick={preview.disconnect}
       >
-        <SolarIcon name="close" />
+        <Icon name="unlink" />
       </button>
     </>
   );
   return (
     <>
-      <PaneHead target={toolsTarget} lead={lead}>
+      <PaneHead
+        target={toolsTarget}
+        meta={devUrlFor(shownUrl, status?.target).replace(/^https?:\/\//, "")}
+      >
         {tools}
       </PaneHead>
       <div className="pv-view">
@@ -687,6 +732,11 @@ function LiveView({
                 style={{ width: size.width, height: size.height, transform: `scale(${scale})` }}
                 onLoad={() => {
                   post({ type: "gg-embed:hello" });
+                  if (noteView)
+                    post({
+                      type: "gg-embed:marks",
+                      ...noteView(shownUrl, Boolean(visit && target === shownUrl)),
+                    });
                   if (picking) post({ type: "gg-embed:picking", on: true });
                 }}
               />
@@ -699,6 +749,7 @@ function LiveView({
       {pages.length > 1 && (
         <PageStrip
           hidden={!strip}
+          open={preview.open}
           pages={pages}
           base={base}
           selected={current?.route ?? null}
@@ -718,110 +769,124 @@ function LiveView({
  * strip is still: each one boots the whole app on the thread that paints the
  * strip, so starting one mid-scroll made the scroll stutter.
  */
-function useThumbQueue(routes: readonly string[], stripRef: React.RefObject<HTMLElement | null>) {
+function useThumbQueue(
+  routes: readonly string[],
+  stripRef: React.RefObject<HTMLElement | null>,
+  enabled: boolean,
+) {
   const [started, setStarted] = useState<ReadonlySet<string>>(new Set());
-  const nodes = useRef(new Map<string, Element>());
-  const observer = useRef<IntersectionObserver | null>(null);
-  const queue = useRef({
-    routes,
-    visible: new Set<string>(),
-    loaded: new Set<string>(),
-    started: new Set<string>(),
-    moving: false,
-  });
-  const timers = useRef({ settle: 0, wait: 0 });
-
-  const pump = useCallback(function pump(): void {
-    const q = queue.current;
-    if (q.moving) return;
-    for (const r of q.started) if (!q.loaded.has(r)) return;
-    const next = q.routes.find((r) => q.visible.has(r) && !q.started.has(r));
-    if (!next) return;
-    q.started.add(next);
-    setStarted(new Set(q.started));
-    // A page that never finishes loading doesn't hold up the rest.
-    window.clearTimeout(timers.current.wait);
-    timers.current.wait = window.setTimeout(() => {
-      q.loaded.add(next);
-      pump();
-    }, THUMB_WAIT_MS);
-  }, []);
-  const done = useCallback(
-    (route: string): void => {
-      const q = queue.current;
-      if (q.loaded.has(route)) return;
-      q.loaded.add(route);
-      pump();
-    },
-    [pump],
-  );
-  useLayoutEffect(() => {
-    queue.current.routes = routes;
-  }, [routes]);
-
-  useEffect(() => {
-    const q = queue.current;
-    if (typeof IntersectionObserver === "undefined") {
-      for (const r of routes) q.visible.add(r);
-      queueMicrotask(pump);
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          const route = (e.target as HTMLElement).dataset.route;
-          if (route && e.isIntersecting) q.visible.add(route);
-        }
-        pump();
-      },
-      { rootMargin: "0px 120px" },
-    );
-    observer.current = io;
-    for (const el of nodes.current.values()) io.observe(el);
-    return () => {
-      io.disconnect();
-      observer.current = null;
-    };
-  }, [routes, pump]);
-
-  // Scrolling holds the queue; it picks up again once the strip settles.
+  const mounted = useRef(new Set<string>());
   useEffect(() => {
     const strip = stripRef.current;
-    if (!strip) return;
-    const t = timers.current;
-    const onScroll = (): void => {
-      queue.current.moving = true;
-      window.clearTimeout(t.settle);
-      t.settle = window.setTimeout(() => {
-        queue.current.moving = false;
+    const frames = mounted.current;
+    if (!strip || !enabled) {
+      frames.clear();
+      setStarted(new Set());
+      return;
+    }
+    const visible = new Set<string>();
+    let active = true;
+    let loading: string | undefined;
+    let wait = 0;
+    let settle = 0;
+    const pump = () => {
+      if (!active || settle) return;
+      let changed = false;
+      for (const route of frames) {
+        if (visible.has(route)) continue;
+        frames.delete(route);
+        changed = true;
+        if (loading === route) {
+          window.clearTimeout(wait);
+          loading = undefined;
+        }
+      }
+      if (!loading) {
+        loading = routes.find((r) => visible.has(r) && !frames.has(r));
+        if (loading) {
+          frames.add(loading);
+          changed = true;
+          wait = window.setTimeout(done, THUMB_WAIT_MS);
+        }
+      }
+      if (changed) setStarted(new Set(frames));
+    };
+    function done(event?: Event) {
+      if (event && (event.target as HTMLElement).dataset.route !== loading) return;
+      window.clearTimeout(wait);
+      loading = undefined;
+      pump();
+    }
+    const onScroll = () => {
+      window.clearTimeout(settle);
+      settle = window.setTimeout(() => {
+        settle = 0;
         pump();
       }, THUMB_SETTLE_MS);
     };
+    strip.addEventListener("load", done, true);
     strip.addEventListener("scroll", onScroll, { passive: true });
+    let io: IntersectionObserver | undefined;
+    if (typeof IntersectionObserver === "undefined") {
+      for (const r of routes) visible.add(r);
+      pump();
+    } else {
+      io = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) {
+            const route = (e.target as HTMLElement).dataset.route!;
+            if (e.isIntersecting) visible.add(route);
+            else visible.delete(route);
+          }
+          pump();
+        },
+        { root: strip, rootMargin: "0px 100px" },
+      );
+      for (const el of strip.querySelectorAll(".pv-thumb")) io.observe(el);
+    }
     return () => {
+      active = false;
+      io?.disconnect();
       strip.removeEventListener("scroll", onScroll);
-      window.clearTimeout(t.settle);
+      strip.removeEventListener("load", done, true);
+      window.clearTimeout(settle);
+      window.clearTimeout(wait);
     };
-  }, [stripRef, pump]);
-  useEffect(() => {
-    const t = timers.current;
-    return () => window.clearTimeout(t.wait);
-  }, []);
-
-  const watch = useCallback((route: string, el: Element | null) => {
-    const old = nodes.current.get(route);
-    if (old && old !== el) observer.current?.unobserve(old);
-    if (el) {
-      nodes.current.set(route, el);
-      observer.current?.observe(el);
-    } else nodes.current.delete(route);
-  }, []);
-
-  return { watch, shows: (r: string) => started.has(r), done };
+  }, [enabled, routes, stripRef]);
+  return started;
 }
 
-function PageStrip({
+function Thumbnail({
+  revision,
+  ...props
+}: React.IframeHTMLAttributes<HTMLIFrameElement> & { revision: number }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [version, setVersion] = useState(revision);
+  useEffect(() => {
+    if (version === revision || !frame.current?.contentWindow) return;
+    // A bare HTML fragment has no injected script. Reload only if it doesn't answer.
+    const { port1, port2 } = new MessageChannel();
+    const timer = setTimeout(() => setVersion(revision), 250);
+    port1.onmessage = () => {
+      clearTimeout(timer);
+      port1.close();
+    };
+    frame.current.contentWindow.postMessage(
+      "gg-embed:check-live",
+      new URL(frame.current.src).origin,
+      [port2],
+    );
+    return () => {
+      clearTimeout(timer);
+      port1.close();
+    };
+  }, [revision, version]);
+  return <iframe {...props} ref={frame} key={version} />;
+}
+
+const PageStrip = memo(function PageStrip({
   hidden,
+  open,
   pages,
   base,
   selected,
@@ -832,6 +897,7 @@ function PageStrip({
   onOpen,
 }: {
   hidden: boolean;
+  open: boolean;
   pages: readonly LivePreviewPage[];
   base: string;
   selected: string | null;
@@ -844,7 +910,7 @@ function PageStrip({
   const groups = useMemo(() => groupPages(pages), [pages]);
   const order = useMemo(() => groups.flatMap((g) => g.pages.map((p) => p.route)), [groups]);
   const stripRef = useRef<HTMLDivElement>(null);
-  const queue = useThumbQueue(order, stripRef);
+  const queue = useThumbQueue(order, stripRef, open && !hidden);
   const thumb = thumbSize(size, short);
   const focusable = selected && order.includes(selected) ? selected : order[0];
 
@@ -897,7 +963,6 @@ function PageStrip({
               return (
                 <button
                   key={p.route}
-                  ref={(el) => queue.watch(p.route, el)}
                   type="button"
                   role="tab"
                   className="pv-thumb"
@@ -917,10 +982,10 @@ function PageStrip({
                   onClick={() => onOpen(p.route)}
                 >
                   <span className="shot" aria-hidden="true">
-                    {queue.shows(p.route) && (
-                      <iframe
-                        // A new version reloads the thumbnail if its page has no hot reload.
-                        key={updates[p.route] ?? 0}
+                    {open && !hidden && queue.has(p.route) && (
+                      <Thumbnail
+                        revision={updates[p.route] ?? 0}
+                        data-route={p.route}
                         src={new URL(p.route, base).href}
                         title=""
                         tabIndex={-1}
@@ -930,7 +995,6 @@ function PageStrip({
                           height: size.height,
                           transform: `scale(${thumb.scale})`,
                         }}
-                        onLoad={() => queue.done(p.route)}
                       />
                     )}
                   </span>
@@ -946,7 +1010,7 @@ function PageStrip({
       ))}
     </div>
   );
-}
+});
 
 /** The edge between chat and preview: drag it, or use the arrow keys. */
 export function PreviewDivider({
@@ -995,6 +1059,7 @@ export function PreviewDivider({
     const move = (ev: PointerEvent): void => {
       value = Math.min(start.max, Math.max(start.min, start.value - (ev.clientX - x0)));
       slot.style.setProperty("--aside-w", `${value}px`);
+      slot.closest<HTMLElement>(".studio-win")?.style.setProperty("--aside-w", `${value}px`);
     };
     const up = (): void => {
       delete el.dataset.drag;

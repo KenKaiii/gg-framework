@@ -1,50 +1,55 @@
+<h1 align="center">
+  <img src="gg-app/installer/logo.png" alt="" width="96"><br>
+  GG Coder
+</h1>
+
 <p align="center">
-  <img src="gg-app/icon-source.png" alt="GG Coder app icon" width="128">
+  <strong>少ないトークンで、コーディングをより速く。</strong><br>
+  GG Coder は、デスクトップアプリと CLI を備えた、コーディング向けに最適化された AI フレームワークです。
 </p>
 
 <p align="center">
-  <img src="docs/art/home.png" alt="GG Coder desktop home screen">
+  <a href="https://github.com/KenKaiii/gg-framework/releases/latest"><img src="https://img.shields.io/github/v/release/KenKaiii/gg-framework?style=flat&amp;label=Download&amp;labelColor=1d62b5&amp;color=e4f2ff" alt="GG Coder desktop release"></a>
+  <a href="https://github.com/KenKaiii/gg-framework"><img src="https://img.shields.io/github/stars/KenKaiii/gg-framework?style=flat&amp;label=Stars&amp;labelColor=1d62b5&amp;color=e4f2ff" alt="Star GG Coder on GitHub"></a>
+  <a href="https://github.com/KenKaiii/gg-framework/releases"><img src="https://img.shields.io/github/downloads/KenKaiii/gg-framework/total?style=flat&amp;label=App%20downloads&amp;labelColor=1d62b5&amp;color=e4f2ff" alt="Desktop app downloads"></a>
 </p>
 
 <p align="center">
-  <strong>他のエージェントにイライラしたから。</strong>
+  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>日本語</strong> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a>
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <strong>日本語</strong> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt-BR.md">Português</a> | <a href="README.de.md">Deutsch</a> | <a href="README.fr.md">Français</a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/KenKaiii/gg-framework/releases/latest"><img src="https://img.shields.io/github/v/release/KenKaiii/gg-framework?style=for-the-badge&label=Download&color=b0b6ff" alt="GG Coder desktop release"></a>
-  <a href="https://github.com/KenKaiii/gg-framework"><img src="https://img.shields.io/github/stars/KenKaiii/gg-framework?style=for-the-badge&label=Stars&color=yellow" alt="Star GG Coder on GitHub"></a>
-  <a href="https://github.com/KenKaiii/gg-framework/releases"><img src="https://img.shields.io/github/downloads/KenKaiii/gg-framework/total?style=for-the-badge&label=App%20downloads&color=2ecc71" alt="Desktop app downloads"></a>
-  <a href="https://www.npmjs.com/package/@kenkaiiii/ggcoder"><img src="https://img.shields.io/npm/dm/@kenkaiiii/ggcoder?style=for-the-badge&label=CLI%20downloads&color=2ecc71" alt="ggcoder npm downloads per month"></a>
-  <a href="https://www.npmjs.com/package/@kenkaiiii/ggcoder"><img src="https://img.shields.io/npm/v/@kenkaiiii/ggcoder?style=for-the-badge&label=CLI&color=blue" alt="ggcoder npm version"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg?style=for-the-badge" alt="AGPL-3.0 License"></a>
-  <a href="https://youtube.com/@kenkaidoesai"><img src="https://img.shields.io/badge/YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="YouTube"></a>
-  <a href="https://www.skool.com/kenkai"><img src="https://img.shields.io/badge/Skool-Raid%2B-b0b6ff?style=for-the-badge" alt="Raid+ on Skool"></a>
+  <img src="docs/art/code.png" alt="GG Coder のコードモードで gg-coder プロジェクトの新規セッションを開いた画面" width="100%">
 </p>
 
 <sub>このページは翻訳版のため、英語版より更新が遅れる場合があります。内容に違いがある場合は [English README](README.md) が優先されます。</sub>
 
-GG Coder は、すでに払っている AI サブスクリプションからより多くを引き出すデスクトップ向けコーディングエージェントです。
-
-> ⭐ **GG Coder で時間やお金を節約できたら、ぜひスターをお願いします。** 他の開発者が GG Coder を見つける一番のきっかけになります。
+毎日何時間もコードを書くなら、余分なリクエストのたびにかかる時間とトークンは無視できません。タスクごとのトークンを減らせば、同じサブスクリプションの上限内でより多くの作業をこなせます。API を使う場合は料金を抑えられます。待ち時間が 1 日 25 分短くなるだけで、**週 5 日なら 2 時間以上**を取り戻せます。
 
 ## GG Coder を選ぶ理由
 
-大手 AI プロバイダーのコーディングエージェントは肥大化しています。リクエストのたびに巨大な組み込み指示を送り、スキルのような追加機能以外はほとんどカスタマイズできません。その無駄の分だけ使用量を払い、毎ステップ待たされます。
+**他のエージェントにイライラしたから。**
 
-GG Coder は同じ強力なモデルを、無駄なしで動かします。作業は早く終わり、使用量も少なく済みます。サブスクリプションをもっと活かせて、API の費用も下がります。
+既存のエージェントに新しい UI をかぶせても、モデルに送るプロンプトは変わりません。GG Coder は独自の[エージェントループ](packages/gg-agent/README.md)と[コーディングエンジン](packages/gg-engine/README.md)を備えています。どちらもデスクトップアプリなしで自分のプロジェクトに組み込めます。
 
-> [!NOTE]
-> **速さとは、1 秒あたりのトークン数のことではありません。** 下のエージェントはすべて同じモデルを使ったので、モデル自体の速さはどれも同じです。違いを生むのはエージェントです。モデルにどれだけ読ませ、書かせるか、そして完了までに何ステップかかるか。その両方が少ないほど、早く終わり、使用量も減ります。
+### モデルを替えても、作業手順はそのまま
 
-<img src="docs/art/readme-usage.webp" alt="使用量の行き先：肥大化したエージェントは毎回巨大な指示を送り直し、GG Coder はごく一部だけを送って少ないリクエストで終わる" width="100%">
+より良いモデルが登場するたびに、アプリを乗り換えたり設定をやり直したりする必要はありません。GG Coder では、同じプロジェクトで Claude に機能の実装計画を立ててもらい、GPT に差分のレビューを頼んだり、ローカルモデルを使ったりできます。
 
-同じモデルで 20 のエージェントを競わせたところ、GG Coder が最も早く終わり、使用量も最少でした。同じ作業で Claude Code は 39% 長くかかり、169% 多く使いました。
+テストコマンドをプロジェクトの指示に書き、リリース前のチェックリストをスキルにして、MCP で課題管理ツールを接続できます。プロバイダーを替えても、その設定を引き続き使えます。
+
+### GG Coder がトークンと時間を節約できる理由
+
+たとえば 1 行だけ直すなら、モデルはファイルの読み方と編集方法を知っていれば十分です。すべてのツールの説明は必要ありません。GG Coder は専門ツールを必要に応じて読み込み、プロンプトの冒頭を固定して、プロバイダーがキャッシュ済みのトークンを再利用できるようにします。
+
+<img src="docs/art/readme-usage.webp" alt="例：リクエストを 4 回送ると、組み込みの指示が毎回 100 トークンなら合計 400、毎回 1,000 トークンなら合計 4,000 になります。" width="100%">
+
+測定したのは 1 秒あたりのトークン数ではなく、**正しい結果が出るまでの時間**です。2026 年 11 月のベンチマークでは、20 のエージェントが Claude Haiku 5.5 で同じ 7 つのタスクに取り組みました。GG Coder は所要時間が最も短く、コストも最低でした。
 
 <img src="docs/art/readme-race.webp" alt="同じタスク、同じモデル：GG Coder は 102 秒・$0.014、Claude Code は 142 秒・$0.037" width="100%">
+
+<details>
+<summary>全 20 エージェントの結果と測定方法を見る</summary>
 
 | エージェント       | 完了までの時間 | 使用量          |
 | ------------------ | -------------- | --------------- |
@@ -71,11 +76,14 @@ GG Coder は同じ強力なモデルを、無駄なしで動かします。作�
 
 <sub>表：2026 年 11 月 4 日に行った 1 回の完全なレース。20 のエージェント（いずれも現行の安定版、GG Coder は v0.102.0）、7 タスク、各 5 回（計 700 回）、すべて Claude Haiku 5.5 で同じ思考設定。各エージェントには同じプロンプトを与え、毎回プロジェクトの新しいコピーを使い、GG Coder も含めて素の状態で実行しました。つまり組み込みのプロンプトとツールのみで、スキル、プラグイン、MCP サーバー、カスタム指示はなしです。タスクは小さなテストプロジェクトと、Vite のコードベース（v8.3.5）に関する質問 1 つなので、自分自身のコードを扱うエージェントはありません。隠しテストに合格するか、回答が正しい場合のみ成功とカウントしています。</sub>
 
+</details>
+
+> ⭐ **GG Coder で時間やお金を節約できたら、ぜひスターをお願いします。** 他の開発者が GG Coder を見つける一番のきっかけになります。
+
 ## その他の機能
 
-- **「完了」は検証済みという意味。** Ken Autopilot は、本当に検証が通るまで作業を続けます。
-- **初心者でも、きちんとリリース。** コーディングは仕事の一部にすぎません。セキュリティ、コンプライアンス、データ保護、アクセシビリティ、テストなどをワンクリックでチェックできるので、何を頼めばいいか知らなくても大丈夫です。
 - **お手持ちのサブスクリプションで。** Claude、ChatGPT、Kimi Code、MiniMax、MiMo のプラン、各種 API キー、ローカルモデルに対応。
+- **初心者でも、きちんとリリース。** コーディングは仕事の一部にすぎません。セキュリティ、コンプライアンス、データ保護、アクセシビリティ、テストなどをワンクリックでチェックできるので、何を頼めばいいか知らなくても大丈夫です。
 - **Play：** すべてのプロジェクトをひとつのチャンネルに。キャプテンが各ジョブを適切なプロジェクトの coder に渡し、CI とプルリクエストを見守り、危険な操作の前には必ずあなたの承認を待ちます。
   <br><img src="docs/art/readme-play.webp" alt="Play のチャンネル：キャプテンが修正を coder に任せ、push の前に確認し、結果を報告する" width="100%">
 - **GG Goals：** 目標をまるごと任せれば、ワーカーのチームが最後までやり遂げます。
@@ -107,6 +115,10 @@ GG Coder は同じ強力なモデルを、無駄なしで動かします。作�
 
 ## フレームワークで開発する
 
+<a href="https://www.npmjs.com/package/@kenkaiiii/ggcoder"><img src="https://img.shields.io/npm/v/@kenkaiiii/ggcoder?style=flat&amp;label=CLI&amp;labelColor=1d62b5&amp;color=e4f2ff" alt="ggcoder npm version"></a>
+<a href="https://www.npmjs.com/package/@kenkaiiii/ggcoder"><img src="https://img.shields.io/npm/dm/@kenkaiiii/ggcoder?style=flat&amp;label=CLI%20downloads&amp;labelColor=1d62b5&amp;color=e4f2ff" alt="ggcoder npm downloads per month"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-e4f2ff?style=flat&amp;labelColor=1d62b5" alt="AGPL-3.0 License"></a>
+
 デスクトップアプリなしでエンジンだけ使いたいですか？同じパッケージを自分のアプリで使えます。必要なものだけインストールしてください。
 
 - [**@kenkaiiii/gg-ai**](packages/gg-ai/README.md): AI プロバイダーに接続し、レスポンスをストリーミングします。
@@ -127,6 +139,8 @@ npm install @kenkaiiii/gg-ai @kenkaiiii/gg-agent
 バグ報告、アイデア、プルリクエストを歓迎します。始める前に [CONTRIBUTING.md](CONTRIBUTING.md) と[行動規範](CODE_OF_CONDUCT.md)をお読みください。
 
 ## 一緒に学ぼう
+
+[YouTube](https://youtube.com/@kenkaidoesai) · [Raid+](https://www.skool.com/kenkai)
 
 [Skool コミュニティ](https://www.skool.com/kenkai)で一緒に作りましょう。サポートを受けたり、作ったものを共有したり、AI をもっと活用する方法を学べます。
 

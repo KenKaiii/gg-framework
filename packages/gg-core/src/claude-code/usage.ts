@@ -15,9 +15,9 @@ export interface ClaudeCodeRateLimitInfo {
 }
 
 const USAGE_FILE = "usage.json";
-const WINDOWS: Record<string, Pick<SubscriptionUsageWindow, "kind" | "label">> = {
-  five_hour: { kind: "current", label: "5-hour" },
-  seven_day: { kind: "weekly", label: "Weekly" },
+const WINDOWS: Record<string, Pick<SubscriptionUsageWindow, "kind" | "label" | "durationMs">> = {
+  five_hour: { kind: "current", label: "5-hour", durationMs: 5 * 3600000 },
+  seven_day: { kind: "weekly", label: "Weekly", durationMs: 7 * 86400000 },
 };
 
 function finite(value: unknown): number | undefined {

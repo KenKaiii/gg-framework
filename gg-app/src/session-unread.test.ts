@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { BackgroundSession, WindowSession } from "./agent";
 import {
   finishedChannels,
+  clearUnlisted,
   finishedSessions,
   markRead,
   markUnread,
@@ -11,8 +12,10 @@ import {
   usePlayUnreadTracking,
   useUnreadSessions,
   useUnreadSnapshot,
+  useUnreadTracking,
   useUnreadViews,
 } from "./session-unread";
+import { continueSession } from "./session-continuations";
 import type { SidebarSession } from "./useWindowSessions";
 
 afterEach(() => localStorage.clear());
@@ -89,6 +92,50 @@ describe("unread sessions", () => {
     expect(out).toEqual({ read: [], unread: [] });
   });
 
+  it("doesn't count a background compaction's new file as finishing", () => {
+    const live = (sessionPath: string) => ({ ...bg(sessionPath), sessionId: "live-1" });
+    const out = step([[], [live("/s/a.jsonl")]], [[], [live("/s/a2.jsonl")]], true);
+    expect(out).toEqual({ read: [], unread: [] });
+  });
+
+  // Regression: the mark stayed on the file from before the compaction, so the rail's dot never went.
+  it("follows a chat to its new file, so opening it clears the mark", async () => {
+    const { renderHook, act } = await import("@testing-library/react");
+    const chat = (sessionPath: string): BackgroundSession => ({ ...bg(sessionPath), mode: "chat" });
+    const other = win("main", "/s/other.jsonl", "idle");
+    const views = renderHook(() => useUnreadViews());
+    const tracker = renderHook(
+      ({ ws, held }: { ws: WindowSession[]; held: BackgroundSession[] }) =>
+        useUnreadTracking(ws, held, "main"),
+      { initialProps: { ws: [other], held: [chat("/s/m1.jsonl")] } },
+    );
+    act(() => continueSession("/s/m1.jsonl", "/s/m2.jsonl"));
+    act(() => tracker.rerender({ ws: [other], held: [chat("/s/m2.jsonl")] }));
+    expect(views.result.current.size).toBe(0);
+    act(() => tracker.rerender({ ws: [other], held: [] }));
+    expect([...views.result.current]).toEqual(["chat"]);
+    // It compacts again before it's opened: the mark moves along.
+    act(() => continueSession("/s/m2.jsonl", "/s/m3.jsonl"));
+    expect(JSON.parse(localStorage.getItem("gg-sidebar-unread") ?? "[]")).toEqual(["/s/m3.jsonl"]);
+    act(() => markRead("/s/m3.jsonl"));
+    expect(views.result.current.size).toBe(0);
+  });
+
+  it("clears marks no listed session can clear, but not ones made since the list was read", async () => {
+    const { renderHook, act } = await import("@testing-library/react");
+    const { result } = renderHook(() => useUnreadSnapshot());
+    act(() => markUnread("/s/gone.jsonl", "chat"));
+    act(() => markUnread("/s/here.jsonl", "chat"));
+    act(() => markUnread("/s/video.jsonl", "motion"));
+    const before = result.current.keys;
+    act(() => markUnread("/s/new.jsonl", "chat"));
+    // An empty list says nothing about what exists.
+    act(() => clearUnlisted("chat", [], before));
+    expect(result.current.keys.size).toBe(4);
+    act(() => clearUnlisted("chat", ["/s/here.jsonl.gz"], before));
+    expect([...result.current.keys]).toEqual(["/s/here.jsonl", "/s/video.jsonl", "/s/new.jsonl"]);
+  });
+
   it("keeps the marks on this computer, one per session whatever its storage", async () => {
     const { renderHook, act } = await import("@testing-library/react");
     const { result } = renderHook(() => useUnreadSessions());
@@ -97,6 +144,18 @@ describe("unread sessions", () => {
     expect(JSON.parse(localStorage.getItem("gg-sidebar-unread") ?? "[]")).toEqual(["/s/a.jsonl"]);
     act(() => markRead("/s/a.jsonl"));
     expect(result.current.has("/s/a.jsonl")).toBe(false);
+  });
+
+  it("lets go of the oldest marks past the newest hundred", () => {
+    const old = Array.from({ length: 292 }, (_, i) => `/s/old${i}.jsonl`);
+    localStorage.setItem("gg-sidebar-unread", JSON.stringify(old));
+    localStorage.setItem("gg-sidebar-unread-views", JSON.stringify({ [old[0]!]: "code" }));
+    markUnread("/s/new.jsonl", "chat");
+    const kept = JSON.parse(localStorage.getItem("gg-sidebar-unread") ?? "[]") as string[];
+    expect(kept).toEqual([...old.slice(-100), "/s/new.jsonl"]);
+    expect(JSON.parse(localStorage.getItem("gg-sidebar-unread-views") ?? "{}")).toEqual({
+      "/s/new.jsonl": "chat",
+    });
   });
 
   it("remembers which mode's list each unread session is in, for the rail", async () => {

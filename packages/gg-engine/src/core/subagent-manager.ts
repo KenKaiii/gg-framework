@@ -115,6 +115,8 @@ export interface SubAgentManagerOptions {
    * spawn time, so a change applies to the next worker started.
    */
   getChildModel?: () => ChildModelPick | undefined;
+  /** Extra environment for every child, which its own children inherit too. */
+  childEnv?: Readonly<Record<string, string>>;
   getThinkingLevel?: () => ThinkingLevel | undefined;
   getCacheKey?: () => string | undefined;
   getBaseUrl?: () => string | undefined;
@@ -864,7 +866,7 @@ export class SubAgentManager {
       {
         cwd,
         stdio: ["pipe", "pipe", "pipe"],
-        env: childSubAgentEnv(),
+        env: childSubAgentEnv(process.env, this.options.childEnv),
         detached: process.platform !== "win32",
       },
     );

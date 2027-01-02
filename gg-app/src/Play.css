@@ -54,8 +54,9 @@
   min-height: 0;
   border-left: 1px solid var(--hairline);
 }
+/* No extra top padding: the first channel's heading lines up with Code's "Now". */
 .play-list {
-  padding-top: var(--space-4);
+  padding-top: 0;
 }
 .play-fold {
   margin: var(--space-6) 0 var(--space-2);
@@ -242,6 +243,13 @@
   font-size: var(--fs-xs);
   font-weight: 400;
   line-height: inherit;
+}
+.play-coder[data-mark="ask"] .play-coder-name {
+  flex-shrink: 1;
+}
+.play-coder .play-pv[data-mark="ask"] {
+  flex: none;
+  gap: var(--space-2);
 }
 .play-coder .play-pv .g {
   flex: none;
@@ -525,8 +533,8 @@
   cursor: default;
 }
 /* Icons never give up width to a long name or description. */
-.pp-hit > .solar,
-.play-new-row > .solar,
+.pp-hit > .ui-icon,
+.play-new-row > .ui-icon,
 .pp-icon > svg {
   flex: none;
 }
@@ -678,30 +686,11 @@
   display: grid;
   gap: var(--space-8);
 }
-/* The Space pane's tabs, over whichever one shows. */
-/* The tabs: the code block's Preview/Code strip (.code-seg), across the pane,
-   each tab an equal share. */
-.ps-tabs {
-  display: flex;
-}
-.ps-tabs button {
-  flex: 1 1 0;
-  justify-content: center;
-  min-width: 0;
-}
 .ps-panel {
   display: grid;
   align-content: start;
   gap: var(--space-8);
   min-width: 0;
-}
-.ps-tabs .tab-n {
-  margin-left: var(--space-3);
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-.ps-tabs [aria-selected="true"] .tab-n {
-  color: var(--text-secondary);
 }
 /* A row with no editor (an approval, a memory): the project row's icon and
    two lines, not a button. */
@@ -714,7 +703,7 @@
   padding: var(--space-5) var(--space-4) var(--space-5) var(--space-7);
   color: var(--text-muted);
 }
-.pp-lead > .solar {
+.pp-lead > .ui-icon {
   flex: none;
 }
 /* The Memory tab: a group's name and count over its list, lined up with the rows' text. */
@@ -791,12 +780,16 @@
   color: var(--text);
 }
 /* The panel is see-through, so what's under the page hides instead of showing through. */
-.studio-main:has(> .play-page) > :not(.play-page) {
+.studio-main:has(> .play-page) > :not(.play-page, .studio-head) {
   visibility: hidden;
 }
+.studio-main:has(> .play-page) > .studio-head {
+  z-index: 31;
+}
 
-/* Play before a thread opens, and a channel before its captain starts */
+/* A channel while its projects are being read. */
 .play-view {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -885,7 +878,7 @@
   color: var(--text);
   animation: play-done-in var(--dur-pop-in) var(--ease-out) backwards;
 }
-.play-read[data-done] .play-read-head p .solar {
+.play-read[data-done] .play-read-head p .ui-icon {
   color: var(--read-ink, var(--bright));
 }
 .play-read[data-done] .play-read-n {
@@ -900,7 +893,6 @@
     transform: translateY(3px);
   }
 }
-/* The captain's face, with the sparks it throws when ready. */
 .play-view-face {
   position: relative;
   display: grid;
@@ -1193,13 +1185,6 @@
   outline: 2px solid var(--bright);
   outline-offset: -2px;
 }
-.play-tray-mark {
-  width: 8px;
-  height: 8px;
-  margin: 0 3px;
-  border-radius: 50%;
-  background: var(--heat);
-}
 .play-tray-ttl {
   font-size: var(--fs-md);
   font-weight: 500;
@@ -1286,22 +1271,4 @@
 }
 .play-load-error p {
   margin: 0;
-}
-/* Dev builds only: the way into and out of the demo room, at the list's foot. */
-.play-demo-key {
-  flex: none;
-  margin: var(--space-2) var(--space-4) var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border: 1px dashed var(--hairline);
-  border-radius: var(--radius-button);
-  background: transparent;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--fs-sm);
-  text-align: left;
-  cursor: pointer;
-  transition: color var(--t-fast);
-}
-.play-demo-key:hover {
-  color: var(--text);
 }

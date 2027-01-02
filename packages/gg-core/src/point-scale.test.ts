@@ -20,7 +20,7 @@ describe("pointScale", () => {
   });
 
   it.each([
-    "claude-opus-5-5",
+    "claude-opus-5-6",
     "gpt-6.2-sol",
     "gemini-3.8-flash",
     "qwen2.5vl:7b",

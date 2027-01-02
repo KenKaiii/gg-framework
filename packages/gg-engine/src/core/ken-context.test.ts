@@ -28,7 +28,6 @@ const KEN_ALLOWED_TOOLS = [
   "web_fetch",
   "web_search",
   "browser",
-  "steroids",
 ];
 
 // Mirror of AgentSession.isToolAllowed (which is private): Ken whitelists no
@@ -41,7 +40,6 @@ describe("Ken allowedTools filter", () => {
   it("excludes every mutating tool from the Ken set", async () => {
     const { tools, processManager, lspManager } = await createTools(os.tmpdir(), {
       lspDiagnostics: false,
-      steroidsBin: "/nonexistent/steroids",
     });
     try {
       const kenTools = tools.filter((t) => isToolAllowed(t.name)).map((t) => t.name);
@@ -51,7 +49,7 @@ describe("Ken allowedTools filter", () => {
         expect(kenTools).not.toContain(banned);
       }
       // The read-only research/vision tools must survive.
-      for (const allowed of ["read", "grep", "find", "ls", "browser", "steroids"]) {
+      for (const allowed of ["read", "grep", "find", "ls", "browser", "source_path", "web_fetch"]) {
         expect(kenTools).toContain(allowed);
       }
     } finally {
@@ -60,9 +58,7 @@ describe("Ken allowedTools filter", () => {
     }
   });
 
-  it("allows the native steroids tool but blocks every MCP tool", () => {
-    // steroids is Ken's research corpus: a native tool, no MCP server needed.
-    expect(isToolAllowed("steroids")).toBe(true);
+  it("blocks every MCP tool", () => {
     // Any MCP server (e.g. a user-configured one) is blocked, even if it
     // exposes an innocuous-looking name.
     expect(isToolAllowed("mcp__some-other-server__searchCode")).toBe(false);
@@ -503,6 +499,38 @@ describe("buildKenDigest", () => {
       expect(digest).not.toContain("(none)");
     });
 
+    it("lists files a shell command changed, even when the command then failed", () => {
+      const shell = (id: string, command: string, output: string, isError = false): Message[] => [
+        {
+          role: "assistant",
+          content: [{ type: "tool_call", id, name: "bash", args: { command } }],
+        },
+        {
+          role: "tool",
+          content: [{ type: "tool_result", toolCallId: id, content: output, isError }],
+        },
+      ];
+      const digest = buildKenAutopilotContext({
+        cwd: "/repo",
+        gitBranch: base.gitBranch,
+        platform: base.platform,
+        messages: [
+          { role: "user", content: "add a login form" },
+          edit("e", "/repo/src/a.ts"),
+          result("e"),
+          ...shell(
+            "s",
+            "python3 edit.py && npm test",
+            "Exit code: 1\n1 failed\n\n[Files changed while this ran: src/a.ts, src/b.ts]",
+            true,
+          ),
+          ...shell("r", "cat src/c.ts", "Exit code: 0\nexport {};"),
+        ],
+        originalRequest: "add a login form",
+      });
+      expect(section(digest).match(/^- .*$/gm)).toEqual(["- src/a.ts", "- src/b.ts"]);
+    });
+
     it("is absent from chat digests", () => {
       const digest = buildKenDigest({
         ...base,
@@ -555,23 +583,14 @@ describe("buildKenDigest", () => {
     expect(evidence).not.toContain("git status");
   });
 
-  it("autopilot review instruction separates true human decisions from safe implied follow-ups", () => {
-    // GG Coder ending with a question/options is HUMAN only when it needs a
-    // real user-level decision. Permission to continue safe work implied by the
-    // original ask should become a PROMPT, not a blocker. Ken must also be told
-    // injected lines are his own — these are leak regressions.
-    expect(AUTOPILOT_REVIEW_INSTRUCTION).toContain("asking the user a question");
-    expect(AUTOPILOT_REVIEW_INSTRUCTION).toContain("HUMAN only when");
-    expect(AUTOPILOT_REVIEW_INSTRUCTION).toContain("actual user-level decision");
-    expect(AUTOPILOT_REVIEW_INSTRUCTION).toContain(
-      "mechanically implied by the user's original ask",
-    );
-    expect(AUTOPILOT_REVIEW_INSTRUCTION).toContain(
-      "safe for GG Coder to do without new information",
-    );
-    expect(AUTOPILOT_REVIEW_INSTRUCTION).toContain("use PROMPT with the next concrete follow-up");
-    expect(AUTOPILOT_REVIEW_INSTRUCTION).toContain("Original user request");
-    expect(AUTOPILOT_REVIEW_INSTRUCTION).toContain("Ken autopilot (injected)");
+  it("keeps the per-round instructions short; the verdict rules live in his prompt", () => {
+    // Every round re-sends these uncached, so they point at the material and
+    // name the keywords. ken-prompt.test.ts covers the HUMAN/PROMPT rule.
+    expect(AUTOPILOT_REVIEW_INSTRUCTION).toContain("the original user request");
+    expect(AUTOPILOT_REVIEW_INSTRUCTION).toContain("genuine later corrections");
+    expect(AUTOPILOT_REVIEW_INSTRUCTION).toContain("read the changed files yourself");
+    expect(AUTOPILOT_REVIEW_INSTRUCTION).toContain("PROMPT, ALL_CLEAR, IGNORE or HUMAN");
+    expect(AUTOPILOT_REVIEW_INSTRUCTION.length).toBeLessThan(450);
   });
 
   it("buildKenAutopilotPlanContext inlines the plan section + plan instruction", () => {

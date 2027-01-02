@@ -119,6 +119,36 @@ describe("StreamingMarkdown", () => {
     expect(cancel).not.toHaveBeenCalled();
   });
 
+  it("keeps the same tokens and line text as a highlighted stream settles", async () => {
+    const text = "```ts\nconst name = `test`;\n```";
+    const { container, rerender } = render(<StreamingMarkdown text="" streaming />);
+    rerender(<StreamingMarkdown text={text} streaming />);
+    await wait(1000);
+    const line = () => container.querySelector(".code-line");
+    const tokens = line()?.innerHTML;
+    expect(line()?.textContent).toBe("const name = `test`;\n");
+    expect(line()?.querySelector(".hljs-keyword")?.textContent).toBe("const");
+    rerender(<StreamingMarkdown text={text} streaming={false} />);
+    await wait(1000);
+    expect(line()?.innerHTML).toBe(tokens);
+  });
+
+  it("only re-pins for text changes, not each restored or reactivated reply", async () => {
+    const grow = vi.fn();
+    const body = (text: string, hidden = false) => (
+      <Activity mode={hidden ? "hidden" : "visible"}>
+        <StreamingMarkdown text={text} onGrow={grow} />
+      </Activity>
+    );
+    const view = render(body("Saved"));
+    view.rerender(body("Saved", true));
+    view.rerender(body("Saved"));
+    expect(grow).not.toHaveBeenCalled();
+    view.rerender(body("Saved reply"));
+    await wait(600);
+    expect(grow).toHaveBeenCalled();
+  });
+
   it("renders a finished reply as plain markup with no fade", () => {
     // History and finished replies mount settled: nothing animates.
     const { container } = render(<StreamingMarkdown text="Already **done**." />);

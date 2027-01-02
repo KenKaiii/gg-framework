@@ -105,6 +105,7 @@ export type SharedConnectorFactory = (opts: SharedAcquireOptions) => SharedConne
 /** A session's claim on a shared connection. `release` is idempotent. */
 export interface SharedServerHandle {
   result: MCPConnectResult;
+  isDisconnected: () => boolean;
   release: () => Promise<void>;
   /**
    * Mark a tool call from this session as in flight, returning the function
@@ -214,12 +215,18 @@ export class SharedMcpPool {
       // later session inherit this failure with no chance to retry. Release the
       // claim (tearing the entry down at zero) and report the failure as-is.
       await this.releaseKey(key, claimed, caller);
-      return { result, release: async () => {}, beginCall: () => () => {} };
+      return {
+        result,
+        isDisconnected: () => true,
+        release: async () => {},
+        beginCall: () => () => {},
+      };
     }
 
     let released = false;
     return {
       result,
+      isDisconnected: () => this.entries.get(key) !== claimed,
       release: async () => {
         if (released) return;
         released = true;

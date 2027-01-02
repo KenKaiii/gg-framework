@@ -18,6 +18,9 @@ import { recordPendingUpdate, unappliedUpdate } from "./update-verify";
 
 export type UpdatePhase = "idle" | "checking" | "available" | "installing" | "error";
 
+/** What a check asked for by hand found. */
+export type UpdateCheckResult = "available" | "latest" | "failed";
+
 export interface UpdateInfo {
   /** The pending update (null until one is detected). */
   update: Update | null;
@@ -30,6 +33,8 @@ export interface UpdateInfo {
   error: string | null;
   /** Kick off download → install → relaunch. No-op unless an update is pending. */
   install: () => Promise<void>;
+  /** Check now, skipping the shared hourly lease (Settings › General). */
+  checkNow: () => Promise<UpdateCheckResult>;
 }
 
 const POLL_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
@@ -75,17 +80,17 @@ export function useAppUpdate(): UpdateInfo {
 
   const hasUpdateRef = useRef(false);
 
-  const runCheck = useCallback(async (force = false): Promise<void> => {
+  const runCheck = useCallback(async (force = false): Promise<UpdateCheckResult | null> => {
     if (devFakeEnabled) {
       setFakeVersion(FAKE_VERSION);
       setPhase((p) => (p === "installing" ? p : "available"));
       announce(FAKE_VERSION);
-      return;
+      return "available";
     }
     // One check per lease across all windows/hooks (update-schedule.ts).
     const storage = storageOrNull();
     const decision = force ? { kind: "check" as const } : claimUpdateCheck(storage, Date.now());
-    if (decision.kind === "skip") return;
+    if (decision.kind === "skip") return null;
     // Don't interrupt an in-flight install with a re-check.
     setPhase((p) => (p === "installing" || p === "error" ? p : "checking"));
     try {
@@ -101,16 +106,23 @@ export function useAppUpdate(): UpdateInfo {
         setPhase((p) => (p === "installing" || p === "error" ? p : "available"));
         announce(found.version);
         logInfo(`Update available: ${found.version}`);
-      } else {
-        setUpdate(null);
-        setPhase((p) => (p === "installing" || p === "error" ? p : "idle"));
+        return "available";
       }
+      setUpdate(null);
+      setPhase((p) => (p === "installing" || p === "error" ? p : "idle"));
+      return "latest";
     } catch (e) {
       // No endpoint / no release yet / offline — stay quiet, just no banner.
       setPhase((p) => (p === "installing" || p === "error" ? p : "idle"));
       logError(`Update check failed: ${String(e)}`);
+      return "failed";
     }
   }, []);
+
+  const checkNow = useCallback(
+    async (): Promise<UpdateCheckResult> => (await runCheck(true)) ?? "latest",
+    [runCheck],
+  );
 
   useEffect(() => {
     if (devFakeEnabled) return;
@@ -234,5 +246,6 @@ export function useAppUpdate(): UpdateInfo {
     progress,
     error,
     install,
+    checkNow,
   };
 }

@@ -81,6 +81,7 @@ import {
   closeLogger,
   getAuthStorageKeys,
   getContextWindow,
+  usesOpenAICodexTransport,
   getDefaultModel,
   getDefaultThinkingLevel,
   getModel,
@@ -97,6 +98,7 @@ import {
   loadSavedSettings,
   projectScopeAllowed,
 } from "@kenkaiiii/gg-engine/internal/config.js";
+import { SettingsManager } from "@kenkaiiii/gg-engine/internal/core/settings-manager.js";
 import { initLogger } from "@kenkaiiii/gg-engine/internal/core/logger.js";
 import { liveGoalDirs } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import { trashFor } from "@kenkaiiii/gg-engine/internal/core/trash.js";
@@ -107,6 +109,7 @@ import { buildSystemPrompt } from "@kenkaiiii/gg-engine/internal/system-prompt.j
 import { PROMPT_COMMANDS } from "@kenkaiiii/gg-engine/internal/core/prompt-commands.js";
 import { matchPromptCommand } from "@kenkaiiii/gg-engine/internal/core/prompt-command-expansion.js";
 import { createTools } from "@kenkaiiii/gg-engine/internal/tools/index.js";
+import { runChatGPTWebSearch } from "@kenkaiiii/gg-engine/internal/tools/side-web-search.js";
 import { cleanupToolOutputs } from "@kenkaiiii/gg-engine/internal/tools/overflow.js";
 import { pruneDiagnosticsRecords } from "@kenkaiiii/gg-engine/internal/core/internal-diagnostics.js";
 import {
@@ -119,14 +122,21 @@ import {
 } from "@kenkaiiii/gg-engine/internal/core/checkpoint-store.js";
 import { shouldCompact, compact } from "@kenkaiiii/gg-engine/internal/core/compaction/compactor.js";
 import {
+  checkpointMetadata,
   createCompactedSessionCheckpoint,
+  visibleRetainedCount,
   formatRestoreInfoText,
   getRestoredMessagesForDisplay,
   sourceFingerprint,
 } from "@kenkaiiii/gg-engine/internal/core/session-compaction.js";
 import { setEstimatorModel } from "@kenkaiiii/gg-engine/internal/core/compaction/token-estimator.js";
+import {
+  claudeCodeComplete,
+  resolveClaudeCodeProcess,
+} from "@kenkaiiii/gg-engine/internal/core/claude-code/complete.js";
 import { resolveCompactionPolicy } from "@kenkaiiii/gg-engine/internal/core/compaction/policy.js";
-import { findUserSessionPrompt } from "@kenkaiiii/gg-engine/internal/core/session-preview.js";
+import { reconstructCheckpointHistory } from "@kenkaiiii/gg-engine/internal/core/session-history.js";
+import { IMPLEMENT_PLAN_PROMPT } from "@kenkaiiii/gg-engine/internal/core/plan-handoff.js";
 import {
   MCPClientManager,
   getAllMcpServers,
@@ -206,7 +216,7 @@ function printHelp(): void {
       "--provider <name>",
       "AI provider (anthropic, xiaomi, openai, gemini, glm, moonshot, minimax, deepseek, openrouter, sakana, xai)",
     ],
-    ["--model <name>", "Model to use (e.g. claude-sonnet-5, gpt-6.2-astra)"],
+    ["--model <name>", "Model to use (e.g. claude-sonnet-5-6, gpt-6.3-astra)"],
     ["--max-turns <n>", "Maximum agent turns per prompt"],
     ["--system-prompt <text>", "Replace the system prompt entirely"],
     ["--agent-prompt <text>", "Sub-agent body composed with tools/context/environment"],
@@ -347,7 +357,7 @@ function main(): void {
   if (values.json) {
     const message = positionals[0] ?? "";
     const jsonProvider = (values.provider ?? "anthropic") as Provider;
-    const jsonModel = values.model ?? "claude-opus-5-5";
+    const jsonModel = values.model ?? "claude-opus-5-6";
     const maxTurns = values["max-turns"] ? parseInt(values["max-turns"], 10) : undefined;
     const systemPrompt = values["system-prompt"];
     // An agent definition's body: composed with the Tools/context/Environment
@@ -402,7 +412,7 @@ function main(): void {
   // RPC mode — headless JSON-over-stdio for IDE integrations
   if (values.rpc) {
     const rpcProvider = (values.provider ?? "anthropic") as Provider;
-    const rpcModel = values.model ?? "claude-opus-5-5";
+    const rpcModel = values.model ?? "claude-opus-5-6";
     const systemPrompt = values["system-prompt"];
     const cwd = process.cwd();
     runRpcMode({
@@ -436,7 +446,7 @@ function main(): void {
     if (p === "openrouter") return "qwen/qwen3.8-max-0902";
     if (p === "sakana") return "fugu";
     if (p === "xai") return "grok-4.7";
-    return "claude-opus-5-5";
+    return "claude-opus-5-6";
   }
 
   const model: string = saved.model ?? getHardcodedDefault(provider);
@@ -663,6 +673,8 @@ async function runInkTUI(opts: {
   const checkpointRef: { current: CheckpointStore | null } = { current: null };
   const onPreFileMutation = (filePath: string): Promise<void> =>
     checkpointRef.current?.recordPreMutation(filePath) ?? Promise.resolve();
+  const settings = new SettingsManager(paths.settingsFile);
+  await settings.load();
   let activeProvider = provider;
   let activeModel = model;
   let activeThinkingLevel = opts.thinkingLevel;
@@ -689,6 +701,12 @@ async function runInkTUI(opts: {
       allowOutsideWorkspaceWrites: opts.allowOutsideWorkspaceWrites ?? false,
     }),
     authStorage,
+    getNetworkPolicy: () => ({
+      mode: settings.get("networkMode"),
+      allow: settings.get("networkAllow"),
+    }),
+    sideWebSearch: async (request) =>
+      activeProvider === "openai" ? runChatGPTWebSearch(request, activeModel, authStorage) : null,
     onEnterPlan: (reason) => planToolCallbacks.onEnterPlan?.(reason),
     onExitPlan: (planPath) =>
       planToolCallbacks.onExitPlan?.(planPath) ?? Promise.resolve("Plan review is unavailable."),
@@ -770,10 +788,10 @@ async function runInkTUI(opts: {
   if (resumePath) {
     try {
       let loaded = await sessionManager.load(resumePath);
-      let loadedMessages = sessionManager.getMessages(loaded.entries);
+      let loadedMessages = sessionManager.getMessages(loaded.entries, loaded.header.leafId);
       turnMetrics = sessionManager.getTurnMetrics(loaded.entries);
 
-      if (loadedMessages.length > 0) {
+      if (loadedMessages.length > 0 || loaded.header.parentSessionId) {
         messages.push(...loadedMessages);
         sessionPath = loaded.path;
         sessionId = loaded.header.id;
@@ -783,20 +801,22 @@ async function runInkTUI(opts: {
         });
 
         // Auto-compact on load using the same configurable trigger as AgentSession.
-        const contextWindow = getContextWindow(model, { provider, accountId: creds.accountId });
+        const claudeCode = provider === "anthropic" && (await authStorage.hasClaudeCodeLogin());
+        const route = { provider, accountId: creds.accountId, claudeCode };
+        const codex = usesOpenAICodexTransport(route);
+        const contextWindow = getContextWindow(model, route);
         const policy = resolveCompactionPolicy({
-          provider,
+          ...route,
           model,
           contextWindow,
           threshold: savedSettings.compactThreshold,
           compactAtTokens: savedSettings.compactAtTokens,
-          accountId: creds.accountId,
         });
         const activeTokens = undefined;
         log("INFO", "compaction", "CLI restore compaction decision", {
           provider,
           model,
-          transport: provider === "openai" && creds.accountId ? "codex_oauth" : "public_api",
+          transport: codex ? "codex_oauth" : claudeCode ? "claude_code" : "public_api",
           contextWindow: String(contextWindow),
           activeTokens: activeTokens === undefined ? "estimated" : String(activeTokens),
           triggerLimit: String(policy.targetTokens),
@@ -804,6 +824,7 @@ async function runInkTUI(opts: {
 
         if (
           savedSettings.autoCompact &&
+          !codex &&
           shouldCompact(
             messages,
             contextWindow,
@@ -831,7 +852,7 @@ async function runInkTUI(opts: {
                 );
                 if (canonicalPath && canonicalPath !== loaded.path) {
                   loaded = await sessionManager.load(canonicalPath);
-                  loadedMessages = sessionManager.getMessages(loaded.entries);
+                  loadedMessages = sessionManager.getMessages(loaded.entries, loaded.header.leafId);
                   turnMetrics = sessionManager.getTurnMetrics(loaded.entries);
                   messages.length = 1;
                   messages.push(...loadedMessages);
@@ -863,7 +884,14 @@ async function runInkTUI(opts: {
                 }
 
                 try {
+                  const subscription = claudeCode
+                    ? await resolveClaudeCodeProcess(authStorage, provider, cwd)
+                    : null;
                   const compacted = await compact(messages, {
+                    claudeCode: Boolean(subscription),
+                    complete: subscription
+                      ? (req) => claudeCodeComplete({ ...subscription, ...req })
+                      : undefined,
                     provider,
                     model,
                     apiKey: creds.accessToken,
@@ -889,15 +917,12 @@ async function runInkTUI(opts: {
                     provider,
                     model,
                     messages: compacted.messages,
-                    conversationId,
-                    generation: (loaded.header.generation ?? 0) + 1,
-                    parentSessionId: loaded.header.id,
+                    ...checkpointMetadata(loaded, messages),
                     sourceFingerprint: fingerprint,
-                    preview: loaded.header.preview ?? findUserSessionPrompt(messages),
-                    title: [...loaded.entries]
-                      .reverse()
-                      .find((entry) => entry.type === "label")
-                      ?.label.trim(),
+                    retainedMessageCount: visibleRetainedCount(
+                      compacted.messages,
+                      compacted.result.retainedCount,
+                    ),
                   });
                   sessionPath = compactedSession.path;
                   sessionId = compactedSession.id;
@@ -938,20 +963,8 @@ async function runInkTUI(opts: {
           }
         }
 
-        const restoredMessages = getRestoredMessagesForDisplay(messages);
-        const restoredDisplayItems = sessionManager.getDisplayItems<CompletedItem>(
-          loaded.entries,
-          loaded.header.leafId,
-        );
-        initialHistory =
-          restoredDisplayItems.length > 0
-            ? restoredDisplayItems
-            : messagesToHistoryItems(restoredMessages);
-        initialHistory.push({
-          kind: "info",
-          text: formatRestoreInfoText(loadedMessages.length, restoredMessages.length),
-          id: `restore-info`,
-        });
+        // Even if we compacted on load, the original file is the exact display history.
+        initialHistory = await restoreTerminalHistory(sessionManager, loaded);
       }
     } catch {
       // Session file corrupt or missing — start fresh
@@ -1026,7 +1039,7 @@ async function runInkTUI(opts: {
     provider,
     model,
     tools,
-    webSearch: true,
+    webSearch: () => activeProvider !== "openai" || settings.get("networkMode") === "off",
     messages,
     version: CLI_VERSION,
     maxTokens: 16384,
@@ -1100,7 +1113,7 @@ async function runSessions(): Promise<void> {
     if (p === "opencode-go") return "opencode-go/kimi-k3";
     if (p === "sakana") return "fugu";
     if (p === "xai") return "grok-4.7";
-    return "claude-opus-5-5";
+    return "claude-opus-5-6";
   }
 
   const model = saved2.model ?? getDefault(provider);
@@ -1614,6 +1627,36 @@ function restoredPromptCommandDisplayText(text: string): string | null {
   return `/${match.command.name}${match.args ? ` ${match.args}` : ""}`;
 }
 
+export async function restoreTerminalHistory(
+  manager: SessionManager,
+  loaded: Awaited<ReturnType<SessionManager["load"]>>,
+): Promise<CompletedItem[]> {
+  const parents = loaded.header.parentSessionId
+    ? await manager.loadCheckpointParents(loaded).catch(() => [])
+    : [];
+  const chain = [...parents, loaded].map(({ header, entries }) => ({
+    header,
+    messages: manager.getMessages(entries, header.leafId),
+  }));
+  const messages = parents.length
+    ? reconstructCheckpointHistory(chain)
+    : getRestoredMessagesForDisplay(chain[0]!.messages);
+  const exact =
+    !parents.length &&
+    !loaded.header.leafId &&
+    manager.getDisplayItems<CompletedItem>(loaded.entries);
+  const items = exact && exact.length ? exact : messagesToHistoryItems(messages);
+  items.push({
+    kind: "info",
+    text: formatRestoreInfoText(
+      parents.length ? messages.length : chain[0]!.messages.length,
+      messages.length,
+    ),
+    id: "restore-info",
+  });
+  return items;
+}
+
 export function messagesToHistoryItems(msgs: Message[]): CompletedItem[] {
   const items: CompletedItem[] = [];
   let id = 0;
@@ -1668,6 +1711,10 @@ export function messagesToHistoryItems(msgs: Message[]): CompletedItem[] {
     if (msg.role === "user") {
       const text = extractText(msg.content);
       if (!text) continue;
+      if (text === IMPLEMENT_PLAN_PROMPT) {
+        items.push({ kind: "plan_event", event: "approved", id: `restore-${id++}` });
+        continue;
+      }
       items.push({
         kind: "user",
         text: restoredPromptCommandDisplayText(text) ?? text,

@@ -22,9 +22,9 @@ describe("railStart", () => {
     expect(railStart("motion", { ownMode: "chat", needsProject: false })).toBe("fresh");
   });
 
-  it("opens the New goal page unless a goal is open", () => {
-    expect(railStart("goal", { ownMode: "code", needsProject: true })).toBe("goal-setup");
-    expect(railStart("goal", { ownMode: "chat", needsProject: false })).toBe("goal-setup");
+  it("shows the Goals landing page unless a goal is open", () => {
+    expect(railStart("goal", { ownMode: "code", needsProject: true })).toBe("goals");
+    expect(railStart("goal", { ownMode: "chat", needsProject: false })).toBe("goals");
   });
 
   it("shows Code's start page unless a code session is open, never a folder picker", () => {

@@ -12,6 +12,7 @@ import type {
   DeviceTarget,
 } from "@kenkaiiii/gg-engine/internal/tools/device.js";
 import { findExecutable, runTool, type Runner } from "./devices.js";
+import { startWindowRecording } from "./window-recording.js";
 
 export interface DesktopWindow {
   id: string;
@@ -230,7 +231,6 @@ export interface WindowDriverOptions {
   tmpDir?: string;
 }
 
-/** A desktop window as a `device` target. Screen recordings are polled screenshots. */
 export function createWindowDriver(
   w: DesktopWindow,
   opts: WindowDriverOptions = {},
@@ -259,6 +259,7 @@ export function createWindowDriver(
       target,
       canInput: true,
       canInspect: true,
+      startRecording: (file) => startWindowRecording(w.id, w.pid, file),
       screenshot: async () => {
         const file = tmpFile();
         try {

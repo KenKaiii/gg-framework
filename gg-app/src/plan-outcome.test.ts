@@ -17,4 +17,13 @@ describe("planOutcomes", () => {
     expect(out.has(4)).toBe(false);
     expect(out.get(5)).toBe("rejected");
   });
+
+  it("marks a retained plan as approved when Autopilot starts the build", () => {
+    expect(
+      planOutcomes([
+        { kind: "plan", id: 1, reason: "" },
+        { kind: "autopilot", id: 2, phase: "plan_approved" },
+      ]).get(1),
+    ).toBe("accepted");
+  });
 });

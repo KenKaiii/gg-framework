@@ -8,8 +8,13 @@ import type {
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { AssistantMessage, Message, ThinkingLevel, UserMessage } from "@kenkaiiii/gg-ai";
-import type { AgentEvent, AgentOptions, AgentResult } from "@kenkaiiii/gg-agent";
-import { log, recordClaudeCodeRateLimit } from "@kenkaiiii/gg-core";
+import type {
+  AgentEvent,
+  AgentOptions,
+  AgentResult,
+  SteeringPollContext,
+} from "@kenkaiiii/gg-agent";
+import { getRequiredThinkingLevel, log, recordClaudeCodeRateLimit } from "@kenkaiiii/gg-core";
 import {
   SdkMessageMapper,
   effortForThinking,
@@ -67,6 +72,15 @@ const STDERR_TAIL_CHARS = 4_000;
 const EFFORT_CHANGE_TIMEOUT_MS = 5_000;
 /** Output that means Claude Code ran a turn we never asked for. */
 const IDLE_DRIFT_TYPES = new Set<string>(["assistant", "user", "stream_event", "result"]);
+
+/** `user_message_uuids` never lists more than this, however many messages a turn took in. */
+const MAX_CONSUMED_UUIDS = 64;
+
+/** Uuid of a sent message Claude Code reports picking up; the SDK passes this on but doesn't type it. */
+function startedUuid(message: SDKMessage): string | undefined {
+  const m = message as { type: string; command_uuid?: string; state?: string };
+  return m.type === "command_lifecycle" && m.state !== "queued" ? m.command_uuid : undefined;
+}
 
 type Item =
   | { kind: "sdk"; message: SDKMessage }
@@ -264,11 +278,12 @@ export class ClaudeCodeLiveSession {
     });
 
     // Steering not yet placed in our transcript, and how many of those went to Claude Code.
-    let unplaced: Message[] = [];
+    const unplaced: Message[] = [];
     let unplacedSent = 0;
     // Sends Claude Code hasn't answered yet: each result lists the uuids it consumed.
     // A send that misses the running turn gets a turn (and result) of its own.
     const unanswered = new Set<string>();
+    let reportsStarts = false;
     const push = (message: SDKUserMessage) => {
       const uuid = randomUUID();
       unanswered.add(uuid);
@@ -278,18 +293,18 @@ export class ClaudeCodeLiveSession {
       push(toSdkUserMessage(toSdkUserContent(message.content as UserMessage["content"])));
     };
     const placeSteering = function* (): Generator<AgentEvent> {
-      for (const message of unplaced) {
+      while (unplaced.length > 0) {
+        const message = unplaced.shift()!;
         messages.push(message);
         yield { type: "steering_message", content: message.content };
       }
-      unplaced = [];
       unplacedSent = 0;
     };
     /** Takes queued steering; returns how many messages went to Claude Code. */
-    const drainSteering = async (): Promise<number> => {
+    const drainSteering = async (context?: SteeringPollContext): Promise<number> => {
       // Handed off (e.g. a submitted plan): queued messages stay queued for the next run.
       if (endRun) return 0;
-      const steering = (await options.getSteeringMessages?.()) ?? [];
+      const steering = (await options.getSteeringMessages?.(context)) ?? [];
       let sent = 0;
       for (const message of steering) {
         unplaced.push(message);
@@ -369,7 +384,10 @@ export class ClaudeCodeLiveSession {
             }
             continue;
           case "event":
-            if (!aborted) yield item.event;
+            if (aborted) continue;
+            if (item.event.type === "tool_call_start" && item.event.name !== "update_progress")
+              await drainSteering({ atStop: false, toolRunning: true });
+            yield item.event;
             continue;
           case "end":
             closeReason = this.closedReason ?? "process ended";
@@ -382,6 +400,13 @@ export class ClaudeCodeLiveSession {
             break;
         }
         const message = item.message;
+        // A message picked up before a result is answered by that result.
+        const started = startedUuid(message);
+        if (started) {
+          reportsStarts = true;
+          unanswered.delete(started);
+          continue;
+        }
         // After Stop, keep the transcript in step with Claude Code until it
         // reports the interrupted result, but stop emitting.
         if (aborted) {
@@ -439,12 +464,12 @@ export class ClaudeCodeLiveSession {
         const consumed =
           message.user_message_uuids ??
           (message.user_message_uuid ? [message.user_message_uuid] : undefined);
+        for (const uuid of consumed ?? []) unanswered.delete(uuid);
         let owed: boolean;
-        if (consumed) {
-          for (const uuid of consumed) unanswered.delete(uuid);
+        if (consumed && (reportsStarts || consumed.length < MAX_CONSUMED_UUIDS)) {
           owed = unanswered.size > 0;
         } else {
-          // Older CLIs don't echo uuids; then only unplaced sent steering says so.
+          // No uuids (older CLIs) or a full list; then only unplaced sent steering says so.
           unanswered.clear();
           owed = unplacedSent > 0;
         }
@@ -452,7 +477,7 @@ export class ClaudeCodeLiveSession {
           yield* placeSteering();
           continue;
         }
-        const sent = await drainSteering();
+        const sent = await drainSteering({ atStop: true });
         yield* placeSteering();
         if (sent > 0) continue;
         const followUps = (await options.getFollowUpMessages?.()) ?? [];
@@ -481,12 +506,11 @@ export class ClaudeCodeLiveSession {
         // Output that raced the run's end (an exit right after `result`) is judged as idle output.
         for (const item of channel.takeRest()) if (item.kind !== "event") this.deliver(item);
       }
+      // The session flushes this array even when the SDK failed before its next checkpoint.
+      if (aborted || unplaced.length > 0) mapper.pairDanglingToolCalls(INTERRUPTED_NOTE);
+      messages.push(...unplaced);
     }
 
-    if (aborted) {
-      mapper.pairDanglingToolCalls(INTERRUPTED_NOTE);
-      unplaced.forEach((m) => messages.push(m));
-    }
     if (hitMaxTurns) {
       yield { type: "max_turns", totalTurns: mapper.turn, maxTurns: options.maxTurns ?? 0 };
     }
@@ -498,7 +522,7 @@ export class ClaudeCodeLiveSession {
   private async start(messages: readonly Message[], options: ClaudeCodeLoopOptions): Promise<void> {
     const cc = options.claudeCode;
     const bridge = this.bridge!;
-    this.effort = effortForThinking(options.thinking);
+    this.effort = effortForThinking(options.thinking ?? getRequiredThinkingLevel(options.model));
     const sdkOptions: SdkOptions = {
       cwd: cc.cwd,
       model: options.model,

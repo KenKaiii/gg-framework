@@ -65,6 +65,41 @@ async function writeCustomCommand(name: string, body: string): Promise<void> {
 }
 
 describe("slash-command restore", () => {
+  it("keeps an explicit title separate from the command when reopened and continued", async () => {
+    const { AgentSession } = await import("./agent-session.js");
+    await writeCustomCommand("auditme", "Hidden instructions for the model.");
+    const session = new AgentSession({
+      provider: "anthropic",
+      model: "claude-test",
+      cwd: tmpProject,
+      systemPrompt: "sys",
+    });
+    await session.initialize();
+    try {
+      await session.persistAppMarker("user_hint", { command: "/auditme" }, 1);
+      await session.prompt("/auditme");
+      const { sessionPath } = session.getState();
+      expect(session.getSessionPreview()).toBe("/auditme");
+      await session.loadSession(sessionPath);
+      expect(session.getSessionPreview()).toBe("/auditme");
+      expect(session.getState().sessionLabel).toBeUndefined();
+      await session.renameSession("First name");
+      await session.renameSession("Login audit");
+      await session.newSession();
+      expect(session.getState().sessionLabel).toBeUndefined();
+      await session.loadSession(sessionPath);
+      expect(session.getState().sessionLabel).toBe("Login audit");
+      expect(session.getSessionPreview()).toBe("Login audit");
+      await session.newSession(true);
+      const build = session.getState().sessionPath;
+      await session.newSession();
+      await session.loadSession(build);
+      expect(session.getState().sessionLabel).toBe("Login audit");
+    } finally {
+      await session.dispose();
+    }
+  }, 20_000);
+
   it("separates invocation choices from template defaults without elevating permissions", async () => {
     const { AgentSession } = await import("./agent-session.js");
     const template = "Review everything and fix findings.";

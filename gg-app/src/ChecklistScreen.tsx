@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { ChecklistEntry, ChecklistSnapshot } from "./agent";
 import { SettingsTabBar, type SettingsTab } from "./SettingsTabBar";
-import { SolarIcon } from "./SolarIcon";
 import { Pill } from "./settings-ui";
 import { StatusGlyph } from "./StatusGlyph";
 import "./ChecklistScreen.css";
@@ -35,15 +34,14 @@ const TABS: readonly SettingsTab<Filter>[] = [
   { id: "review", label: "Needs review", icon: "history" },
   { id: "findings", label: "Findings", icon: "warn" },
 ];
-/** The sidebar's marks: ? waits on you (findings, a due review), – not for this project; a passed check draws the check icon. */
 const STATUS_MARK = {
-  "not-run": "",
-  "not-applicable": "–",
-  due: "?",
-  passed: "",
-  "needs-work": "?",
-  checking: "",
-};
+  "not-run": "idle",
+  "not-applicable": null,
+  due: "ask",
+  passed: "ok",
+  "needs-work": "ask",
+  checking: "run",
+} as const;
 
 function checkedDate(value: string): string {
   return new Date(value).toLocaleDateString("en-GB", {
@@ -175,12 +173,10 @@ export function ChecklistScreen({
                               onPointerDown={(event) => event.currentTarget.blur()}
                             >
                               <span className="checklist-entry-icon" aria-hidden="true">
-                                {state === "checking" ? (
-                                  <StatusGlyph status="run" />
-                                ) : state === "passed" ? (
-                                  <SolarIcon name="check" />
+                                {state === "not-applicable" ? (
+                                  "–"
                                 ) : (
-                                  STATUS_MARK[state]
+                                  <StatusGlyph status={STATUS_MARK[state]} />
                                 )}
                               </span>
                               <span className="checklist-entry-copy">

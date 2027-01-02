@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SolarIcon } from "./SolarIcon";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { error as logError } from "@tauri-apps/plugin-log";
@@ -80,7 +79,7 @@ export function WhatsNewWindow({
   }, []);
 
   // Escape closes the window (the borderless window has no native chrome), and
-  // so does Enter, unless a focused control (the close key, the plate) takes it.
+  // so does Enter, unless a focused control (the close or footer button) takes it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const onControl = e.target instanceof HTMLElement && e.target.closest("button, a") !== null;
@@ -94,18 +93,8 @@ export function WhatsNewWindow({
   if (!latest) return null;
 
   return (
-    <div className="whatsnew-window" data-mode={mode} data-phase={phase}>
+    <div className="app whatsnew-window" data-mode={mode} data-phase={phase}>
       <WhatsNewLounge latest={latest} earlier={earlier} mode={mode} onClose={close} />
-      <button
-        className="wn-close"
-        type="button"
-        data-dust=""
-        aria-label="Close"
-        title="Close"
-        onClick={close}
-      >
-        <SolarIcon name="close" />
-      </button>
     </div>
   );
 }

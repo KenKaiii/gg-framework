@@ -201,7 +201,7 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
     ProviderMeta {
         value: "anthropic",
         label: "Anthropic",
-        description: "Claude Fable 5.2, Fable 5.2 Fast, Opus 5.5, Opus 5.5 Fast, Sonnet 5.5, Haiku 5.5",
+        description: "Claude Fable 5.2, Fable 5.2 Fast, Opus 5.6, Sonnet 5.6, Haiku 5.5",
         // Sign in with Claude runs through Claude Code, which holds the token;
         // auth.json keeps only a marker under its own key. The API key lives
         // under `anthropic`.
@@ -231,7 +231,7 @@ pub(crate) const AUTH_PROVIDERS: &[ProviderMeta] = &[
     ProviderMeta {
         value: "openai",
         label: "OpenAI",
-        description: "GPT-6.2 Astra, GPT-6.2 Astra Fast, GPT-6.2 Sol, GPT-6.2 Sol Fast, GPT-6.1 Terra, GPT-6.1 Terra Fast, GPT-6 Luna, GPT-6 Luna Fast",
+        description: "GPT-6.3 Astra, GPT-6.3 Astra Fast, GPT-6.2 Sol, GPT-6.2 Sol Fast, GPT-6.1 Terra, GPT-6.1 Terra Fast, GPT-6 Luna, GPT-6 Luna Fast",
         // The ChatGPT plan sign-in lives under `openai-chatgpt`, the API key
         // under `openai` — a dual-auth provider (gg-core DUAL_AUTH_PROVIDERS).
         methods: &["oauth", "apikey"],
@@ -768,6 +768,7 @@ pub(crate) fn auth_status_snapshot(creds: Option<&serde_json::Value>) -> serde_j
                     .map(|v| {
                         serde_json::json!({
                             "key": v.key,
+                            "connected": has_usable(v.key),
                             "label": v.label,
                             "kind": v.kind,
                             "billing": v.billing,
@@ -1589,6 +1590,8 @@ mod tests {
         assert_eq!(kimi["methods"], serde_json::json!(["apikey"]));
         assert_eq!(kimi["apiKeyVariants"][0]["key"], "kimi-code");
         assert_eq!(kimi["apiKeyVariants"][0]["kind"], "plan");
+        assert_eq!(kimi["apiKeyVariants"][0]["connected"], true);
+        assert_eq!(kimi["apiKeyVariants"][1]["connected"], false);
         assert_eq!(kimi["apiKeyVariants"][1]["kind"], "payg");
         assert!(kimi["priorityNote"]
             .as_str()

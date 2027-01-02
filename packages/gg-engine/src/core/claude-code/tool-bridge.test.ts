@@ -2,7 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AgentEvent, AgentTool } from "@kenkaiiii/gg-agent";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createBashTool } from "../../tools/bash.js";
+import { ProcessManager } from "../process-manager.js";
 import { z } from "zod";
 import { createEditTool } from "../../tools/edit.js";
 import {
@@ -203,6 +205,26 @@ describe("createToolBridge", () => {
       { type: "text", text: "shot" },
       { type: "image", data: "AAAA", mimeType: "image/png" },
     ]);
+  });
+
+  it("keeps the bridge and transport alive past explicit foreground deadlines", async () => {
+    const bash = createBashTool(dir, new ProcessManager());
+    const { call, bridge } = await connect({ tools: [{ ...bash, execute: () => "ok" }] });
+    const timer = vi.spyOn(AbortSignal, "timeout");
+    try {
+      for (const timeout of [300_000, 400_000, 590_000, 900_000, 3_000_000, 3_600_000]) {
+        await call("bash", { command: "true", timeout });
+        expect(timer).toHaveBeenCalledWith(timeout + 30_000);
+      }
+      expect((bridge.config as { timeout?: number }).timeout).toBeGreaterThan(3_630_000);
+      timer.mockClear();
+      await call("bash", { command: "true", timeout: 1000 });
+      await call("bash", { command: "true", timeout: 600_000, run_in_background: true });
+      await call("bash", { command: "true" });
+      expect(timer.mock.calls.map(([ms]) => ms)).toEqual([300_000, 300_000, 300_000]);
+    } finally {
+      timer.mockRestore();
+    }
   });
 
   it("aborts the tool on MCP cancellation and on the run's signal", async () => {

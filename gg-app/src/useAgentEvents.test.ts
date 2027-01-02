@@ -5,25 +5,30 @@ import { createRef } from "react";
 import type { MutableRefObject } from "react";
 
 // playSound builds an <audio> element and ./agent calls Tauri APIs at module
-// scope (getCurrentWebviewWindow) which blow up in jsdom. Fully stub both. The
-// hook only uses `listCommands` from ./agent at runtime (the rest is type-only,
-// erased), so the mock just provides that, resolving empty so run_end's command
-// refresh is a no-op.
+// scope (getCurrentWebviewWindow) which blow up in jsdom. Fully stub both.
 vi.mock("./sounds", () => ({ playSound: vi.fn() }));
 vi.mock("./agent", () => ({
-  listCommands: vi.fn().mockResolvedValue([]),
   listModels: vi.fn().mockResolvedValue([]),
   getState: vi.fn().mockResolvedValue({}),
+  // The payload check itself is covered in cache-warning.test.ts.
+  isCacheWarningEvent: (e: { type: string }) => e.type === "cache_warning",
 }));
 
 import { getState, listModels } from "./agent";
 import { playSound } from "./sounds";
-import { playBubbleOf, useAgentEvents, type AgentEventsDeps } from "./useAgentEvents";
+import {
+  parsePlanProgress,
+  playBubbleOf,
+  useAgentEvents,
+  withCallsEnded,
+  type AgentEventsDeps,
+} from "./useAgentEvents";
 import { createLiveTextStore } from "./live-text";
 import * as planSteps from "./plan-steps";
 import type { Item } from "./App";
 import type { AgentState, SidecarEvent } from "./agent";
 import type { LiveToolEntry } from "./transcript-item";
+import type { SubAgentLine } from "./SubAgentFeed";
 import { collectFloorAgents, type CritterGroup } from "./floor-agents";
 import { EMPTY_TALLY, floorPhase, tallyGoal } from "./goal-progress";
 
@@ -103,6 +108,7 @@ function setup(
     setThinkingStartTs: noop as unknown as AgentEventsDeps["setThinkingStartTs"],
     setThinkingAccumMs: noop as unknown as AgentEventsDeps["setThinkingAccumMs"],
     setPlanTotal: noop as unknown as AgentEventsDeps["setPlanTotal"],
+    setPlanSteps: vi.fn<AgentEventsDeps["setPlanSteps"]>(),
     setPlanDone: noop as unknown as AgentEventsDeps["setPlanDone"],
     setPlanReview: ((u: string | null | ((p: string | null) => string | null)) => {
       planReview = typeof u === "function" ? u(planReview) : u;
@@ -110,7 +116,7 @@ function setup(
     setQueuedCount: vi.fn<AgentEventsDeps["setQueuedCount"]>(),
     setQueuedMessages: vi.fn<AgentEventsDeps["setQueuedMessages"]>(),
     setAttachments: noop as unknown as AgentEventsDeps["setAttachments"],
-    setCommands: noop as unknown as AgentEventsDeps["setCommands"],
+    refreshCommandList: noop,
     setModels,
     stateRef,
     planDoneRef: { current: new Set<number>() },
@@ -199,6 +205,31 @@ describe("useAgentEvents", () => {
         text: "how's it going?",
         attachments: [{ kind: "file", name: "spec.pdf" }],
       }),
+    ]);
+  });
+
+  it("shows a cache warning as an info row", () => {
+    const { hook, getItems } = setup();
+    act(() =>
+      hook.result.current.handleEvent(
+        ev("cache_warning", {
+          provider: "openai",
+          model: "gpt-6.3-astra",
+          modelName: "GPT-6.3 Astra",
+          reusePercent: 4,
+          turns: 3,
+          promptTokens: 85_000,
+        }),
+      ),
+    );
+    expect(getItems()).toEqual([
+      {
+        kind: "info",
+        id: expect.any(Number),
+        text: expect.stringContaining(
+          "Prompt caching isn't working for GPT-6.3 Astra: only 4% of the last 3 requests",
+        ),
+      },
     ]);
   });
 
@@ -682,22 +713,40 @@ describe("useAgentEvents", () => {
   it("drops the old session's title and file on a new session, and learns the new file", () => {
     const { hook, getState } = setup(undefined, {
       sessionTitle: "hi there",
+      sessionLabel: "hi there",
       sessionPath: "/s/old.jsonl",
     });
 
     act(() => hook.result.current.handleEvent(ev("session_reset")));
     expect(getState()?.sessionTitle).toBeUndefined();
+    expect(getState()?.sessionLabel).toBeUndefined();
     expect(getState()?.sessionPath).toBe("");
 
     act(() => hook.result.current.handleEvent(ev("extras", { sessionPath: "/s/new.jsonl" })));
     expect(getState()?.sessionPath).toBe("/s/new.jsonl");
   });
 
-  it("keeps the conversation's title when an accepted plan's build resets the session", () => {
-    const { hook, getState } = setup(undefined, {
+  it("keeps planning messages and the approval when Autopilot starts the build", () => {
+    const { hook, getItems, pushUserItem } = setup();
+    pushUserItem("Plan the release", false);
+    act(() => {
+      hook.result.current.handleEvent(ev("autopilot_plan_accepted"));
+      hook.result.current.handleEvent(ev("session_reset", { planTotal: 0 }));
+    });
+    expect(getItems()).toMatchObject([
+      { kind: "user", text: "Plan the release" },
+      { kind: "autopilot", phase: "plan_approved" },
+    ]);
+  });
+
+  it("keeps the conversation and title when an accepted plan's build resets the context", () => {
+    const { hook, deps, getItems, pushUserItem, getState } = setup(undefined, {
       sessionTitle: "plan the thing",
+      sessionLabel: "plan the thing",
       sessionPath: "/s/plan.jsonl",
     });
+    pushUserItem("plan the thing", false);
+    deps.pendingPlanDecisionRef.current = "accepted";
 
     act(() =>
       hook.result.current.handleEvent(
@@ -708,7 +757,12 @@ describe("useAgentEvents", () => {
         }),
       ),
     );
+    expect(getItems()).toMatchObject([
+      { kind: "user", text: "plan the thing" },
+      { kind: "plan_decision", decision: "accepted" },
+    ]);
     expect(getState()?.sessionTitle).toBe("plan the thing");
+    expect(getState()?.sessionLabel).toBe("plan the thing");
     // Regression: the build's file only arrived at the run's end, so the sidebar listed it twice.
     expect(getState()?.sessionPath).toBe("/s/build.jsonl");
   });
@@ -847,6 +901,37 @@ describe("useAgentEvents", () => {
       hook.result.current.handleEvent(ev("compaction_end", { compacted: true, newCount: 3 }));
     });
     expect(getItems()).toMatchObject([{ kind: "compaction", status: "done", newCount: 3 }]);
+  });
+
+  it("closes a background compaction that ends after the next message started a run", () => {
+    const { hook, getItems } = setup();
+    act(() => {
+      hook.result.current.handleEvent(ev("compaction_start", { messageCount: 40 }));
+      hook.result.current.handleEvent(ev("run_start", {}));
+      hook.result.current.handleEvent(ev("compaction_end", { compacted: true, newCount: 3 }));
+    });
+    expect(getItems()).toMatchObject([{ kind: "compaction", status: "done", newCount: 3 }]);
+  });
+
+  it("ignores a state read that still says compacting after the stream said it ended", () => {
+    const { hook, getItems } = setup();
+    act(() => {
+      hook.result.current.handleEvent(ev("compaction_end", { compacted: true, newCount: 3 }));
+      hook.result.current.handleEvent(
+        ev("ready", { running: true, compacting: true, fromState: true }),
+      );
+    });
+    expect(getItems()).toEqual([]);
+  });
+
+  it("shows the next session's compaction after leaving one mid-compaction", () => {
+    const { hook, getItems } = setup();
+    act(() => {
+      hook.result.current.handleEvent(ev("compaction_start", { messageCount: 40 }));
+      hook.result.current.forgetSession();
+      hook.result.current.handleEvent(ev("ready", { running: true, compacting: true }));
+    });
+    expect(getItems()).toHaveLength(2);
   });
 
   it("gives each model turn's text its own bubble, but keeps an auto-continued reply in one", () => {
@@ -1056,15 +1141,13 @@ describe("useAgentEvents", () => {
   it("retains an evidence limitation on an approved plan marker", () => {
     const { hook, getItems } = setup();
     act(() =>
-      hook.result.current.handleEvent(
-        ev("autopilot_plan_accepted", { reason: "Corpus unavailable." }),
-      ),
+      hook.result.current.handleEvent(ev("autopilot_plan_accepted", { reason: "Limited review." })),
     );
     expect(getItems()).toContainEqual(
       expect.objectContaining({
         kind: "autopilot",
         phase: "plan_approved",
-        reason: "Corpus unavailable.",
+        reason: "Limited review.",
       }),
     );
   });
@@ -1208,6 +1291,16 @@ describe("useAgentEvents", () => {
     }
     expect(closed[0]).not.toHaveProperty("turnMs");
     expect(closed[1]).toHaveProperty("turnMs");
+  });
+
+  it("attaches the sidecar's measured question time to the final tool block", () => {
+    const { hook, getItems } = setup();
+    act(() => {
+      hook.result.current.handleEvent(ev("run_start"));
+      hook.result.current.handleEvent(ev("tool_call_start", { toolCallId: "a", name: "ls" }));
+      hook.result.current.handleEvent(ev("run_end", { questionWaitMs: 12000 }));
+    });
+    expect(getItems().find((it) => it.kind === "tools")).toMatchObject({ questionWaitMs: 12000 });
   });
 
   it("starts a new block for a new run even when tools came last", () => {
@@ -1459,6 +1552,14 @@ describe("useAgentEvents", () => {
     expect(getState()).toMatchObject({ kenModel: "claude-opus-5-5", kenModelOverride: false });
   });
 
+  it("tldr updates the switch when another window turns TLDR mode on or off", () => {
+    const { hook, getState } = setup();
+    act(() => hook.result.current.handleEvent(ev("tldr", { tldr: true })));
+    expect(getState()).toMatchObject({ tldr: true });
+    act(() => hook.result.current.handleEvent(ev("tldr", { tldr: false })));
+    expect(getState()).toMatchObject({ tldr: false });
+  });
+
   it.each([false, true])(
     "plan_exit stashes the plan but waits for the sidecar to open the box (autopilot %s)",
     (autopilot) => {
@@ -1685,6 +1786,109 @@ describe("useAgentEvents", () => {
       "Reading auth.ts",
       "Searching token refresh",
     ]);
+  });
+
+  it("settles only the loaded rows whose call ended", () => {
+    const tool = (toolCallId: string, status: "running" | "done", result?: string) => ({
+      toolCallId,
+      name: "bash",
+      args: {},
+      status,
+      ...(result ? { result } : {}),
+    });
+    const items: Item[] = [
+      { kind: "tools", id: 1, tools: [tool("a", "running"), tool("b", "done", "saved")] },
+      { kind: "tools", id: 2, tools: [tool("c", "running")] },
+    ];
+    const ended = new Map([
+      ["a", { isError: true, result: "boom" }],
+      ["b", { isError: false, result: "live" }],
+    ]);
+    expect(withCallsEnded(items, ended)).toMatchObject([
+      {
+        tools: [
+          { status: "done", isError: true, result: "boom" },
+          { status: "done", result: "saved" },
+        ],
+      },
+      { tools: [{ status: "running" }] },
+    ]);
+    expect(withCallsEnded(items, new Map())).toBe(items);
+  });
+
+  describe("sub-agents restored from history", () => {
+    const state = (agentId: string, now: string) => ({
+      agent_id: agentId,
+      task_name: agentId,
+      state: now,
+      started_at: 1,
+      updated_at: 2,
+      elapsed_ms: 10,
+      turn_count: 0,
+      tool_use_count: 0,
+      token_usage: { input: 0, output: 0 },
+    });
+    const restore = (deps: AgentEventsDeps, ...agents: SubAgentLine[]): void =>
+      deps.setItems([{ kind: "subagent_group", id: deps.nextId(), agents }]);
+    const line = (toolCallId: string, async?: boolean): SubAgentLine => ({
+      toolCallId,
+      status: "running",
+      activities: [],
+      toolUseCount: 0,
+      ...(async ? { async } : {}),
+    });
+
+    it("updates the restored row instead of adding a second one", async () => {
+      const { hook, deps, getItems } = setup();
+      restore(deps, line("old-agent", true));
+      act(() =>
+        hook.result.current.handleEvent(ev("subagent_state", state("old-agent", "completed"))),
+      );
+      await flushSubagents();
+      expect(getItems()).toMatchObject([
+        { kind: "subagent_group", agents: [{ toolCallId: "old-agent", status: "idle" }] },
+      ]);
+
+      // A new agent still gets its row after that.
+      act(() =>
+        hook.result.current.handleEvent(
+          ev("tool_call_start", { toolCallId: "t9", name: "subagent" }),
+        ),
+      );
+      expect(getItems()).toMatchObject([
+        { agents: [{ toolCallId: "old-agent" }] },
+        { agents: [{ toolCallId: "t9", status: "running" }] },
+      ]);
+    });
+
+    it("finishes a blocking one from its call, and calls workers back when stopped", () => {
+      const { hook, deps, getItems } = setup();
+      restore(deps, line("t1"), line("worker", true));
+      act(() => hook.result.current.handleEvent(ev("tool_call_end", { toolCallId: "t1" })));
+      expect(getItems()).toMatchObject([{ agents: [{ status: "done" }, { status: "running" }] }]);
+      act(() => hook.result.current.handleEvent(ev("run_end", {})));
+      expect(getItems()).toMatchObject([{ agents: [{ status: "done" }, { status: "running" }] }]);
+      act(() => hook.result.current.handleEvent(ev("run_end", { cancelled: true })));
+      expect(getItems()).toMatchObject([{ aborted: true }]);
+    });
+
+    it("keeps how an agent ended when its idle process closes later", async () => {
+      const { hook, deps, getItems } = setup();
+      restore(deps, { ...line("worker", true), status: "interrupted" });
+      act(() => hook.result.current.handleEvent(ev("subagent_state", state("worker", "closed"))));
+      await flushSubagents();
+      expect(getItems()).toMatchObject([{ agents: [{ status: "interrupted" }] }]);
+    });
+
+    it("never carries one session's late update into the next", async () => {
+      const { hook, getItems } = setup();
+      act(() => {
+        hook.result.current.handleEvent(ev("subagent_state", state("old-agent", "running")));
+        hook.result.current.forgetSession();
+      });
+      await flushSubagents();
+      expect(getItems()).toEqual([]);
+    });
   });
 
   it("keeps late async snapshots attached to their original run group", async () => {
@@ -2170,5 +2374,35 @@ describe("playBubbleOf", () => {
     expect(playBubbleOf({ playPost: { from: "Fern" } })).toBeNull();
     expect(playBubbleOf({ playMessage: { from: "" } })).toBeNull();
     expect(playBubbleOf({})).toBeNull();
+  });
+});
+
+describe("parsePlanProgress step titles", () => {
+  it("keeps the plan's step titles, one per step", () => {
+    const p = parsePlanProgress({ total: 2, completed: [1], steps: ["Engine", "App", "Extra"] });
+    expect(p.steps).toEqual(["Engine", "App"]);
+    expect([...p.completed]).toEqual([1]);
+  });
+
+  it("has no titles from an older sidecar", () => {
+    expect(parsePlanProgress({ total: 3, completed: [] }).steps).toEqual([]);
+  });
+});
+
+describe("model switch line", () => {
+  it("adds a line when the model changes mid-chat, and merges back-to-back switches", () => {
+    const { hook, deps, getItems, getState, pushUserItem } = setup();
+    deps.stateRef.current = getState();
+    pushUserItem("hi", false);
+    act(() => {
+      hook.result.current.handleEvent(ev("model_change", { provider: "openai", model: "gpt-5" }));
+    });
+    act(() => {
+      hook.result.current.handleEvent(ev("model_change", { provider: "openai", model: "gpt-5.5" }));
+    });
+    expect(getItems().slice(1)).toEqual([
+      { kind: "model_switch", id: expect.any(Number), from: "claude-opus-5-5", to: "gpt-5.5" },
+    ]);
+    expect(getState()?.model).toBe("gpt-5.5");
   });
 });

@@ -17,15 +17,28 @@ describe("buildKenAutopilotSystemPrompt — verdict contract", () => {
 
   it("does not equate passing checks with completing the request", () => {
     expect(prompt).toContain("Passing checks are not proof that the original request is complete");
-    expect(prompt).toContain("Batch all known in-scope gaps");
+    expect(prompt).toContain("all known in-scope gaps and their verification together");
     expect(prompt).toContain("Do not invent new scope");
     expect(prompt).toContain("not described as all clear or safe to commit");
   });
 
-  it("teaches all four verdict keywords", () => {
-    for (const keyword of ["PROMPT", "ALL_CLEAR", "IGNORE", "HUMAN"]) {
-      expect(prompt).toContain(keyword);
+  it("lists every verdict keyword on its own line, including the question-card one", () => {
+    for (const keyword of ["PROMPT", "ALL_CLEAR", "IGNORE", "HUMAN", "ANSWER"]) {
+      expect(prompt).toMatch(new RegExp(`^${keyword}$`, "m"));
     }
+  });
+
+  it("is a reviewer, not the chat mentor", () => {
+    // The mentor identity told him he sat beside the user, then the contract
+    // said there was no user; the habit it left was explaining himself.
+    expect(prompt).toContain("There is no user in this conversation");
+    expect(prompt).not.toContain("sitting beside the user");
+    expect(prompt).not.toContain("## Voice");
+    expect(prompt).not.toContain("Opinionated about tooling");
+  });
+
+  it("stays compact: every review round re-reads it", () => {
+    expect(prompt.length).toBeLessThan(8_500);
   });
 
   it("routes only real user-level questions/options to HUMAN", () => {
@@ -34,22 +47,18 @@ describe("buildKenAutopilotSystemPrompt — verdict contract", () => {
     // But the inverse matters too: permission to continue obvious safe work is
     // NOT a user decision and should be a PROMPT, not a blocker. This is a
     // principle, not a list of special-case examples.
-    expect(prompt).toContain("asking the ");
+    expect(prompt).toContain("asking a question");
     expect(prompt).toContain("presenting options");
-    expect(prompt).toContain("HUMAN only when answering it requires");
+    expect(prompt).toContain("use HUMAN only when answering it requires");
     expect(prompt).toContain("user-level decisions");
     expect(prompt).toContain("mechanically implied by the user's original ask");
     expect(prompt).toContain("safe to do without new information");
-    expect(prompt).toContain("Use PROMPT with the concrete next step");
+    expect(prompt).toContain("use PROMPT with the concrete next step");
   });
 
-  it("targets research without approving indexing or repeating settled reviews", () => {
-    expect(prompt).toContain("Research only material facts genuinely in doubt");
-    expect(prompt).not.toContain("compare against Steroids evidence before your verdict");
-    expect(prompt).toContain("use HUMAN with the proposed repos when approval is pending");
-    expect(prompt).toContain("never approve it on the user's behalf");
-    expect(prompt).toContain("accept the disclosed source/docs fallback");
-    expect(prompt).toContain("or repeat a completed comparison on every turn");
+  it("targets research without repeating settled reviews", () => {
+    expect(prompt).toContain("only where the evidence leaves a material fact in doubt");
+    expect(prompt).toContain("never reopen settled architecture or repeat a completed comparison");
   });
 
   it("trusts only harness-classified passed verification evidence", () => {
@@ -61,7 +70,7 @@ describe("buildKenAutopilotSystemPrompt — verdict contract", () => {
   it("makes Ken the plan reviewer (no automatic HUMAN on plan submissions)", () => {
     // In autopilot, a submitted plan is reviewed by Ken himself — approve,
     // revise, or (rarely) hand a genuine product decision to the user.
-    expect(prompt).toContain("Plans are YOURS to review");
+    expect(prompt).toContain("You are its only reviewer");
     expect(prompt).toContain("'Plan under review' section");
     expect(prompt).toContain("implementation starts immediately");
     expect(prompt).toContain("Default to approving a sound plan");
@@ -71,9 +80,9 @@ describe("buildKenAutopilotSystemPrompt — verdict contract", () => {
   });
 
   it("makes Ken answer question cards, leaving real decisions to the user", () => {
-    expect(prompt).toContain("Question cards are YOURS to answer");
+    expect(prompt).toContain("you answer in the user's place");
     expect(prompt).toContain("'Question for you' section");
-    expect(prompt).toContain("reply ANSWER plus the JSON of picks");
+    expect(prompt).toContain("Reply ANSWER plus the JSON of picks");
     expect(prompt).toContain("Never PROMPT, ALL_CLEAR or IGNORE a question card");
   });
 
@@ -94,17 +103,17 @@ describe("buildKenAutopilotSystemPrompt — verdict contract", () => {
     // bar collapses back into the nitpicking the contract already forbids.
     expect(prompt).toContain("is a structural flaw");
     expect(prompt).toContain("PROMPT it, naming the step");
-    expect(prompt).toContain("taste nitpicks are still not blockers");
+    expect(prompt).toContain('Taste nitpicks and "could be nicer" are not blockers');
     expect(prompt).toContain("is taste unless you can name what it breaks");
   });
 
   it("keeps the design bar out of post-turn verdicts", async () => {
-    // Scope guard: the bar lives in the plan-review bullet only. If it ever
+    // Scope guard: the bar lives in the plan-review section only. If it ever
     // leaks into the turn-review rules, Ken starts re-opening architecture on
     // finished work and ALL_CLEAR stops being reachable.
     const planBullet = prompt.slice(
-      prompt.indexOf("- Plans are YOURS to review"),
-      prompt.indexOf("- Transcript lines labeled"),
+      prompt.indexOf("**A plan**"),
+      prompt.indexOf("**A question card**"),
     );
     expect(planBullet).toContain("judge the shape");
     expect(prompt.match(/judge the shape/g) ?? []).toHaveLength(1);
@@ -115,22 +124,16 @@ describe("buildKenAutopilotSystemPrompt — verdict contract", () => {
     expect(chat).not.toContain("ALL_CLEAR");
   });
 
-  it("limits the approval warning to corpus availability, not failed verification", () => {
-    // The flag rides on the verdict line, so the first-line rule has no exception.
-    expect(prompt).toContain("ALL_CLEAR CORPUS_UNVERIFIED");
-    expect(prompt).toContain("Put the flag on the verdict line itself");
+  it("requires a fix or a human decision for verification gaps", () => {
     expect(prompt).not.toContain('{"verdict"');
-    expect(prompt).not.toContain("except the structured corpus limitation");
-    expect(prompt).toContain("Never append prose to ALL_CLEAR");
-    expect(prompt).toContain("never failed or missing verification");
-    expect(prompt).toContain("Those still require PROMPT to fix, or HUMAN");
+    expect(prompt).toContain("never add commentary before or after the verdict");
+    expect(prompt).toContain("Failed or missing verification requires PROMPT to fix, or HUMAN");
   });
 
   it("tells Ken injected transcript lines are his own, not user asks", () => {
     expect(prompt).toContain("Ken autopilot (injected)");
-    expect(prompt).toContain(
-      "Judge against the original user request and genuine user corrections",
-    );
+    expect(prompt).toContain("YOUR earlier fix prompts, not user asks");
+    expect(prompt).toContain("the original ask and genuine later corrections are done");
   });
 
   it("anchors ALL_CLEAR judgment to the pinned Original user request section", () => {
@@ -152,9 +155,8 @@ describe("buildKenAutopilotSystemPrompt — verdict contract", () => {
     // prose before the keyword, which parsed as a HUMAN stop and stalled the
     // cycle. The contract must name the habit and give the why exactly one
     // legal home: inside the PROMPT body, only when GG Coder needs it.
-    expect(prompt).toContain("NOT ");
     expect(prompt).toContain("no audience for a why");
-    expect(prompt).toContain("Never justify your verdict");
+    expect(prompt).toContain("no reason for it");
     expect(prompt).toContain("INSIDE a PROMPT body");
     expect(prompt).toContain("when GG Coder itself needs it");
   });
@@ -185,19 +187,14 @@ describe("buildKenSystemPrompt — chat mode unaffected", () => {
   });
 });
 
-describe("Steroids guidance alignment", () => {
-  it("gives chat Ken and Autopilot the same evidence bar and corpus-gap rules", async () => {
+describe("Research guidance alignment", () => {
+  it("gives chat Ken and Autopilot the same evidence bar", async () => {
     for (const prompt of [
       await buildKenSystemPrompt(TEST_CWD),
       await buildKenAutopilotSystemPrompt(TEST_CWD),
     ]) {
-      expect(prompt).toContain("Corpus comparison is optional, not a prerequisite for approval");
       expect(prompt).toContain("Reuse current, relevant evidence");
       expect(prompt).toContain("Research only a concrete, material uncertainty");
-      expect(prompt).toContain("which must ask_user before add");
-      expect(prompt).toContain("do not demand indexing just to finish a review");
-      expect(prompt).not.toContain("never silently skip the comparison");
-      expect(prompt).toContain("Do not keep requesting indexing after a decline");
       expect(prompt).toContain("they do not replace tests or prove correctness");
       expect(prompt).not.toContain("repo that ships is proof");
     }
@@ -230,7 +227,7 @@ describe("UI guidance alignment", () => {
       await buildKenAutopilotSystemPrompt(TEST_CWD),
     ]) {
       expect(prompt).toContain("UI: evidence over imitation");
-      expect(prompt).toContain("use an invoked matching UI skill as specialized guidance");
+      expect(prompt).toContain("Hold it to a matching UI skill that was invoked");
       expect(prompt).toContain("explicitly shows that the skill was available and applicable");
       expect(prompt).toContain("existing components and tokens");
       expect(prompt).toContain("rendered desktop and mobile output");
@@ -255,6 +252,19 @@ describe("GG Coder capabilities — both modes know what the executor can do", (
       expect(prompt).toContain("subagents");
       expect(prompt).toContain("bash");
       expect(prompt).toContain("browser");
+    }
+  });
+
+  it("never lets Ken add an install, commit or push the user didn't ask for", async () => {
+    // GG Coder's own prompt refuses these unasked; Ken used to tell it to
+    // "install deps" anyway, so the two prompts pulled against each other.
+    for (const prompt of [
+      await buildKenSystemPrompt(TEST_CWD),
+      await buildKenAutopilotSystemPrompt(TEST_CWD),
+    ]) {
+      expect(prompt).toContain("won't install packages, commit, push or publish unless asked");
+      expect(prompt).toContain("never add one on your own");
+      expect(prompt).not.toContain("install deps");
     }
   });
 

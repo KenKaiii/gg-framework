@@ -1,6 +1,12 @@
 // Splits each fenced block's highlighted code into one span per line, so CSS can
 // number the lines and CodeBlock can mount only the first few hundred of a dump.
 
+import rehypeHighlight from "rehype-highlight";
+
+// Fenced code and review hunks share one lazy language registry.
+let highlighter: ReturnType<typeof rehypeHighlight> | undefined;
+export const highlight = () => (highlighter ??= rehypeHighlight());
+
 interface Node {
   type: string;
   value?: string;
@@ -26,6 +32,26 @@ function toLines(nodes: readonly Node[]): Node[][] {
     }
   }
   return lines;
+}
+
+export function highlightLines(language: string, value: string): Node[][] {
+  const code = {
+    type: "element" as const,
+    tagName: "code",
+    properties: { className: [`language-${language}`] },
+    children: [{ type: "text" as const, value }],
+  };
+  const transform = highlight();
+  // Unknown extensions should leave plain text, not report a Markdown diagnostic.
+  const file = { message() {} } as unknown as Parameters<typeof transform>[1];
+  transform(
+    {
+      type: "root",
+      children: [{ type: "element", tagName: "pre", properties: {}, children: [code] }],
+    },
+    file,
+  );
+  return toLines(code.children);
 }
 
 function lineSpans(code: Node): void {

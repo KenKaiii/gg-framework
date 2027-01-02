@@ -29,10 +29,14 @@ describe("useAgentLoop context transforms", () => {
     const messages: Message[] = [{ role: "user", content: "run the tool" }];
     const pendingMessage: Message = { role: "user", content: "steer the active run" };
 
-    const result = await transformContext(messages, {
-      usage: { inputTokens: 120, outputTokens: 30, cacheRead: 10, cacheWrite: 5 },
-      pendingMessages: [pendingMessage],
-    });
+    const result = await transformContext(
+      messages,
+      {
+        usage: { inputTokens: 120, outputTokens: 30, cacheRead: 10, cacheWrite: 5 },
+        pendingMessages: [pendingMessage],
+      },
+      { claudeCode: null },
+    );
 
     expect(result).toBe(messages);
     expect(seenOptions).toEqual([

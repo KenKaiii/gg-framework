@@ -1,4 +1,5 @@
 import type { Message } from "@kenkaiiii/gg-ai";
+import { processLabel } from "./agent-notifications.js";
 import type { BackgroundProcess } from "./process-manager.js";
 
 /**
@@ -24,7 +25,14 @@ export const MAX_PROCESS_GATE_INJECTIONS = 2;
 /** The subset of `BackgroundProcess` the gate reasons about. */
 export type GateableProcess = Pick<
   BackgroundProcess,
-  "id" | "command" | "startedAt" | "exitCode" | "lastReadOffset" | "logSize"
+  | "id"
+  | "command"
+  | "startedAt"
+  | "exitCode"
+  | "lastReadOffset"
+  | "lastReadState"
+  | "logSize"
+  | "stopRequested"
 >;
 
 /**
@@ -33,14 +41,16 @@ export type GateableProcess = Pick<
  * 1. it started during the current run — a dev server the user deliberately
  *    left running from an earlier turn must never deadlock the agent;
  * 2. it is unresolved: still running, or exited non-zero;
- * 3. its output was never consumed in that state — nothing read at all for a
- *    running process, or unread bytes remaining for an exited one.
+ * 3. its first output or failed exit is still unread.
  */
 export function isUnresolvedProcess(proc: GateableProcess, runStartedAt: number): boolean {
   if (proc.startedAt < runStartedAt) return false;
-  const running = proc.exitCode === null;
-  if (!running && proc.exitCode === 0) return false;
-  return running ? proc.lastReadOffset === 0 : proc.lastReadOffset < proc.logSize;
+  if (proc.exitCode === 0 || (proc.exitCode !== null && proc.stopRequested)) return false;
+  if (proc.lastReadOffset === 0 && (!proc.lastReadState || proc.logSize > 0)) return true;
+  return (
+    proc.exitCode !== null &&
+    (proc.lastReadState === "running" || proc.lastReadOffset < proc.logSize)
+  );
 }
 
 /** Unresolved processes in stable start order, so the message is deterministic. */
@@ -67,12 +77,14 @@ export function buildProcessCompletionGateMessage(
   const running = unresolved.filter((proc) => proc.exitCode === null);
   const failed = unresolved.filter((proc) => proc.exitCode !== null);
   const describe = (proc: GateableProcess): string =>
-    `- ${proc.id} (${proc.command})${proc.exitCode === null ? "" : ` — exited with code ${proc.exitCode}`}`;
+    `- ${processLabel(proc)}${proc.exitCode === null ? "" : ` — exited with code ${proc.exitCode}`}`;
 
   return [
     "Background-process completion gate: you cannot finish with unread background work from this run.",
     ...(running.length > 0 ? ["Still running, output never read:", ...running.map(describe)] : []),
-    ...(failed.length > 0 ? ["Exited non-zero, output never read:", ...failed.map(describe)] : []),
+    ...(failed.length > 0
+      ? ["Exited non-zero, status or output unread:", ...failed.map(describe)]
+      : []),
     `Call task_output on each of [${unresolved.map((proc) => `"${proc.id}"`).join(", ")}] and act on what it says.`,
     "If a process is meant to keep running (a dev server, a watcher), call task_stop on it or state plainly that you are leaving it running.",
   ].join("\n");

@@ -12,7 +12,7 @@ import { TestImpactIndex } from "../core/test-impact.js";
 import { createDebugTool, DebugManager } from "./debug.js";
 import type { EditSource } from "../core/lsp/edit-telemetry.js";
 import { createReadTool } from "./read.js";
-import { getVideoByteLimit } from "@kenkaiiii/gg-core";
+import { getModelMedia } from "@kenkaiiii/gg-core";
 import { createWriteTool } from "./write.js";
 import { UiRegistry } from "../core/ui-registry.js";
 import { adoptionOperations } from "../core/ui-adoption.js";
@@ -21,6 +21,7 @@ import { createUiAdoptTool } from "./ui-adopt.js";
 import { createEditTool, createFlatEditTool } from "./edit.js";
 import { createBashTool } from "./bash.js";
 import { recordBashReads } from "./bash-read-evidence.js";
+import { withShellEditTracking } from "./shell-edits.js";
 import { createFindTool } from "./find.js";
 import { createGrepTool } from "./grep.js";
 import { createLsTool } from "./ls.js";
@@ -42,13 +43,12 @@ import { createProofTool } from "./proof.js";
 import { createGenerateImageTool, type GenerateImageAuth } from "./generate-image.js";
 import { createEnterPlanTool } from "./enter-plan.js";
 import { createExitPlanTool } from "./exit-plan.js";
-import { createSteroidsTool } from "./steroids.js";
-import { findSteroidsBinary } from "../core/steroids.js";
 import { localOperations, type ToolOperations } from "./operations.js";
 import type { ReadTracker } from "./read-tracker.js";
 import type { WriteGuardSettings } from "../core/workspace-guard.js";
 import type { GetNetworkPolicy } from "../core/network-guard.js";
 import type { SandboxPolicy } from "../core/sandbox.js";
+import { resolveShell } from "../core/shell.js";
 import type { AgentDefinition } from "../core/agents.js";
 import type { BlockedSkill, Skill } from "../core/skills.js";
 import type { AgentNotificationQueue } from "../core/agent-notifications.js";
@@ -66,6 +66,8 @@ export interface CreateToolsOptions {
   defaultSubAgent?: string;
   /** Default provider/model for spawned children (see SubAgentManagerOptions). */
   getChildModel?: () => ChildModelPick | undefined;
+  /** Extra environment for spawned children (see SubAgentManagerOptions). */
+  childEnv?: Readonly<Record<string, string>>;
   skills?: Skill[];
   /** Skills the safety scan refused; the skill tool names them instead of "not found". */
   blockedSkills?: readonly BlockedSkill[];
@@ -85,6 +87,8 @@ export interface CreateToolsOptions {
   onFileRead?: (filePath: string) => void | Promise<void>;
   /** Callback after write/edit tools successfully mutate a file. */
   onFileMutated?: (filePath: string) => void | Promise<void>;
+  /** Callback after a `bash` command changed files, with their absolute paths. */
+  onShellEdits?: (files: readonly string[]) => void;
   /**
    * Callback fired by write/edit BEFORE the on-disk write, so a checkpoint store
    * can snapshot the file's prior content for /rewind. Receives the resolved
@@ -130,7 +134,11 @@ export interface CreateToolsOptions {
    * agent generate/edit images via OpenAI's Image API regardless of the active
    * chat provider. Omitted by callers that don't want image generation.
    */
-  authStorage?: GenerateImageAuth & { hasProviderAuth(provider: string): Promise<boolean> };
+  authStorage?: GenerateImageAuth & {
+    hasProviderAuth(provider: string): Promise<boolean>;
+    getStoredAccountId?(provider: string): string | undefined;
+    getStoredBaseUrl?(provider: string): string | undefined;
+  };
   /**
    * Lazily read the workspace write-guard settings (allowOutsideWorkspaceWrites).
    * When omitted, writes are allowed under cwd, the OS tmpdir, and ~/.gg only.
@@ -149,18 +157,13 @@ export interface CreateToolsOptions {
   getPackageCooldownDays?: () => number;
   /** Settings `bashPath` (see ResolveShellOpts); read once when tools are built. */
   getBashPath?: () => string | undefined;
+  canReadTasks?: boolean;
   /**
    * Lazily read whether `grep` may use the external `rg` scanner when present
    * (grepUseRipgrep). Defaults to enabled when omitted.
    */
   getUseExternalGrep?: () => boolean;
-  /**
-   * Path to the Agent Steroids `steroids` binary. `null` hides the tool;
-   * omitted means detect it here. Callers that already probed pass it in so
-   * detection happens once.
-   */
-  steroidsBin?: string | null;
-  /** Runs web_search as a separate provider request (Anthropic); see side-web-search.ts. */
+  /** Runs web_search as a separate provider request; see side-web-search.ts. */
   sideWebSearch?: SideWebSearch;
   /**
    * Push queue for out-of-band notifications (child completions, background
@@ -261,13 +264,31 @@ export async function createTools(
       }
     : opts?.onPreFileMutation;
 
-  // Enable native video returns from the read tool for any video-capable model
-  // (Kimi/Moonshot, Gemini, MiniMax), each with its own per-model byte cap that
-  // drives auto-compression. Non-video models get `undefined` — video falls back
-  // to the plain binary-file notice, never offered to models that can't watch it.
-  const videoByteLimit = opts?.model ? getVideoByteLimit(opts.model) : undefined;
+  const bashTool = createBashTool(
+    cwd,
+    processManager,
+    ops,
+    planModeRef,
+    opts?.getBashPath ? { bashPath: opts.getBashPath() } : undefined,
+    opts?.getNetworkPolicy,
+    ops === localOperations ? opts?.getSandboxPolicy : undefined,
+    undefined,
+    opts?.getPackageCooldownDays,
+    opts?.getCheckoutSharers,
+    opts?.canReadTasks,
+  );
+
+  // Recheck the active credential on read: a ChatGPT plan can switch to/from a key mid-run.
+  const rebuildReadTool = (model: string): AgentTool =>
+    createReadTool(cwd, readFiles, ops, opts?.onFileRead, () =>
+      getModelMedia(
+        model,
+        opts?.authStorage?.getStoredAccountId?.("openai"),
+        opts?.getBaseUrl?.() ?? opts?.authStorage?.getStoredBaseUrl?.("openai"),
+      ),
+    );
   const tools: AgentTool[] = [
-    createReadTool(cwd, readFiles, ops, opts?.onFileRead, videoByteLimit),
+    rebuildReadTool(opts?.model ?? ""),
     createWriteTool(
       cwd,
       readFiles,
@@ -289,18 +310,17 @@ export async function createTools(
       getDiagnostics,
       opts?.getWriteGuardSettings,
     ),
-    createBashTool(
-      cwd,
-      processManager,
-      ops,
-      planModeRef,
-      opts?.getBashPath ? { bashPath: opts.getBashPath() } : undefined,
-      opts?.getNetworkPolicy,
-      ops === localOperations ? opts?.getSandboxPolicy : undefined,
-      undefined,
-      opts?.getPackageCooldownDays,
-      opts?.getCheckoutSharers,
-    ),
+    // Local only, like the diagnostics it feeds: git and the files are read from this disk.
+    ops === localOperations
+      ? withShellEditTracking(bashTool, {
+          cwd,
+          getRoots: () => opts?.getWriteGuardSettings?.()?.additionalRoots ?? [],
+          posixShell: !resolveShell("").isCmdFallback,
+          onShellEdits: opts?.onShellEdits,
+          getDiagnostics: lspDiagnostics,
+          testImpact,
+        })
+      : bashTool,
     createFindTool(cwd),
     createGrepTool(cwd, ops, { useExternalScanner: opts?.getUseExternalGrep }),
     createLsTool(cwd, ops),
@@ -323,12 +343,7 @@ export async function createTools(
       : []),
   ];
 
-  // Local corpus of real repos; only when the CLI is actually on this machine.
-  const steroidsBin = opts?.steroidsBin === undefined ? findSteroidsBinary() : opts.steroidsBin;
-  if (steroidsBin) tools.push(createSteroidsTool(steroidsBin));
-
-  // Client web search. On Anthropic it runs the native search in a side
-  // request (sideWebSearch), so result pages stay out of the main context.
+  // The provider can substitute hosted search on the wire; keep the client fallback live.
   if (opts?.provider) {
     tools.push(createWebSearchTool(opts?.getNetworkPolicy, opts?.sideWebSearch));
   }
@@ -353,6 +368,7 @@ export async function createTools(
         opts.getCacheKey,
         planModeRef,
         opts.getThinkingLevel,
+        opts.childEnv,
       ),
     );
     subAgentManager = new SubAgentManager({
@@ -363,6 +379,7 @@ export async function createTools(
       shareWorkspaceRoots: opts.shareWorkspaceRoots,
       defaultAgent: opts.defaultSubAgent,
       getChildModel: opts.getChildModel,
+      childEnv: opts.childEnv,
       agents: opts.agents,
       getProvider: () => opts.getProvider?.() ?? baseProvider,
       getModel: () => opts.getModel?.() ?? baseModel,
@@ -424,9 +441,6 @@ export async function createTools(
       ),
     );
   }
-
-  const rebuildReadTool = (model: string): AgentTool =>
-    createReadTool(cwd, readFiles, ops, opts?.onFileRead, getVideoByteLimit(model));
 
   const clearReadTracker = (): void => readFiles.clear();
   const recordStepBashReads = async (

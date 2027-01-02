@@ -10,6 +10,19 @@ export interface GitHubItem {
   draft?: boolean;
 }
 
+export type GitHubListKind = "issues" | "pulls";
+
+export interface GitHubPageInfo {
+  totalCount: number;
+  // Opaque GitHub cursor, null on the last page.
+  nextCursor: string | null;
+}
+
+export interface GitHubPage {
+  items: GitHubItem[];
+  pageInfo: GitHubPageInfo;
+}
+
 export interface ChangedFile {
   path: string;
   /** null for binary files, which have no line counts. */
@@ -27,6 +40,8 @@ export interface GitOverview {
   /** null when GitHub couldn't be asked (no gh, not signed in, not GitHub). */
   issues: GitHubItem[] | null;
   pulls: GitHubItem[] | null;
+  // Older sidecars return only the first two lists, without paging.
+  pagination?: Record<GitHubListKind, GitHubPageInfo | null>;
   changes: ChangedFile[];
 }
 
@@ -44,6 +59,8 @@ export interface GitHubCI {
 
 /** What the Git panel's ship button reads before it picks an action. */
 export interface GitShipState {
+  /** Tracked text changes against HEAD, when Git could count them. */
+  lines?: { added: number; removed: number };
   /** null on a detached HEAD. */
   branch: string | null;
   /** origin's default branch (`origin/HEAD`, else local main/master), or null. */
@@ -61,6 +78,8 @@ export interface GitShipState {
   gh: boolean;
   /** The branch's open pull request, or null. */
   pr: { number: number; url: string } | null;
+  /** PR that merged this exact tip into the default branch. Absent on older sidecars. */
+  mergedPr?: number;
 }
 
 export type GitShipActionKind =
@@ -113,3 +132,56 @@ export interface GitShipResult {
 /** `POST /git/ship`: git's own words come back on failure, for the confirm modal. */
 export type GitShipResponse =
   { ok: true; result: GitShipResult } | { ok: false; error: string; detail: string };
+
+export interface GitSelection {
+  paths: string[];
+  /** A complete commit snapshot, rather than individually picked staged paths. */
+  whole?: true;
+  /** Absent for staged selections. Otherwise the Git tree of all working changes. */
+  worktree?: string;
+  /** Binds the commit to the session, checkout, index and worktree. */
+  fingerprint: string;
+}
+export interface GitReview {
+  /** One combined patch for Commit; null when only the file summary fits. */
+  commitPatch?: string | null;
+  files: { path: string; previous?: string; patch: string }[];
+  selection: GitSelection;
+  omitted?: string;
+}
+
+export type GitMergeTask = { task: string } & (
+  | { status: "not-checked"; reason: string }
+  | {
+      status: "checked";
+      uncommitted: boolean;
+      newConflicts: string[];
+      existingConflicts: string[];
+      resolvedConflicts: string[];
+      overlapOnly: string[];
+    }
+);
+
+export interface GitMergeImpact {
+  fingerprint: string;
+  tasks: GitMergeTask[];
+}
+
+export interface TurnReview {
+  conversationId: string;
+  runId: string;
+  count: number;
+  uncertain: boolean;
+  omitted?: string;
+}
+
+export type TurnUndo = { patch: string; confirmation: string } | { recovery: string };
+
+export interface IssueInvestigationRequest {
+  repo: string;
+  number: number;
+  confirmExtraUsage: boolean;
+}
+
+export type IssueInvestigationResponse = IssueInvestigationRequest &
+  ({ state: "confirm" } | { state: "started" | "existing"; cwd: string; sessionPath: string });

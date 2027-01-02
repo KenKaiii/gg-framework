@@ -1,16 +1,11 @@
-import { useEffect, useState } from "react";
-import {
-  openProjectPath,
-  proofMediaUrl,
-  type Proof,
-  type ProofStage,
-  type VisualMedia,
-} from "./agent";
+import { openProjectPath, type Proof, type ProofStage, type VisualMedia } from "./agent";
+import { useProofMedia } from "./useProofMedia";
 import { ImageCard } from "./ImageCard";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { StatusGlyph, type SessionStatus } from "./StatusGlyph";
 import { VideoCard } from "./VideoCard";
 import { proofState } from "./proof-items";
+import { useRememberedToggle } from "./remembered-toggle";
 
 const MAX_EVIDENCE = 4;
 
@@ -39,24 +34,13 @@ const STEP_WORD: Record<Proof["steps"][number]["status"], string> = {
 };
 
 function ProofImage({ media, onLoad }: { media: VisualMedia; onLoad?: () => void }) {
-  const [src, setSrc] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    proofMediaUrl(media.path, media.mediaType).then(
-      (url) => alive && setSrc(url),
-      () => {},
-    );
-    return () => {
-      alive = false;
-    };
-  }, [media.path, media.mediaType]);
+  const src = useProofMedia(media.path, media.mediaType);
   if (!src) return <span className="proof-shot-wait" aria-hidden="true" />;
   return (
     <ImageCard
       src={src}
       alt={media.label ?? media.path.split(/[/\\]/).pop() ?? "screenshot"}
       path={media.path}
-      original={media.path}
       title={media.path}
       onLoad={onLoad}
     />
@@ -80,14 +64,22 @@ export function ProofCard({
   const shown = proof.evidence.slice(0, MAX_EVIDENCE);
   const more = proof.evidence.length - shown.length;
   const report = proof.reportPath;
+  const [expanded, setExpanded] = useRememberedToggle(`proof:${proof.id}`, false);
+  const foldable =
+    proof.stage === "pass" && Boolean(proof.summary || proof.steps.length || shown.length);
+  const verdict = (
+    <span className="chat-card-state">
+      <b>{word}</b> <span>{detail}</span>
+    </span>
+  );
   return (
     <div
-      className={`chat-card proof-card proof-${proof.stage}`}
+      className={`proof-card proof-${proof.stage}`}
       role="group"
       aria-label={`Proof: ${proof.title}, ${word}`}
     >
       <div className="chat-card-head">
-        <SolarIcon name={target.icon} />
+        <Icon name={target.icon} />
         <span className="chat-card-ref">Proof</span>
         <span className="chat-card-sub">{target.label}</span>
         {report && (
@@ -101,48 +93,65 @@ export function ProofCard({
           </button>
         )}
       </div>
-      <p className="chat-card-title">{proof.title}</p>
-      {proof.summary && <p className="proof-summary">{proof.summary}</p>}
-      {proof.steps.length > 0 && (
-        <ol className="proof-steps">
-          {proof.steps.map((s, i) => (
-            <li key={i} className={`proof-step proof-step-${s.status}`}>
-              <StatusGlyph status={stepGlyph(s.status, proof.stage)} />
-              <span className="proof-step-text">
-                <span className="proof-step-title">{s.title}</span>
-                <span className="sr-only">, {STEP_WORD[s.status]}</span>
-                {s.detail && <span className="proof-step-detail">{s.detail}</span>}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
-      {shown.length > 0 && (
-        <div className="img-grid proof-evidence">
-          {shown.map((m) =>
-            m.kind === "video" ? (
-              <VideoCard key={m.path} video={m} onLoad={onGrow} />
-            ) : (
-              <ProofImage key={m.path} media={m} onLoad={onGrow} />
-            ),
-          )}
-        </div>
-      )}
-      <div className="chat-card-foot">
-        {/* ui-design: keep middot-join — same "<b>State</b> · detail" foot as PrCard's chat-card-state */}
-        <span className="chat-card-state">
-          <b>{word}</b> · {detail}
-        </span>
-        {more > 0 && report && (
+      <div className="proof-result">
+        <p className="chat-card-title">{proof.title}</p>
+        {foldable ? (
           <button
+            className="tool-block-head"
             type="button"
-            className="btn btn-sm btn-ghost"
-            onClick={() => void openProjectPath(report)}
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
           >
-            {more} more in the report
+            <Icon
+              name="chevr"
+              size={12}
+              className={expanded ? "tool-chevron is-open" : "tool-chevron"}
+            />
+            {verdict}
           </button>
+        ) : (
+          verdict
         )}
       </div>
+      {(!foldable || expanded) && (
+        <>
+          {proof.summary && <p className="proof-summary">{proof.summary}</p>}
+          {proof.steps.length > 0 && (
+            <ol className="proof-steps">
+              {proof.steps.map((s, i) => (
+                <li key={i} className={`proof-step proof-step-${s.status}`}>
+                  <StatusGlyph status={stepGlyph(s.status, proof.stage)} />
+                  <span className="proof-step-text">
+                    <span className="proof-step-title">{s.title}</span>
+                    <span className="sr-only">, {STEP_WORD[s.status]}</span>
+                    {s.detail && <span className="proof-step-detail">{s.detail}</span>}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+          {shown.length > 0 && (
+            <div className="img-grid proof-evidence">
+              {shown.map((m) =>
+                m.kind === "video" ? (
+                  <VideoCard key={m.path} video={m} onLoad={onGrow} />
+                ) : (
+                  <ProofImage key={m.path} media={m} onLoad={onGrow} />
+                ),
+              )}
+            </div>
+          )}
+          {more > 0 && report && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => void openProjectPath(report)}
+            >
+              {more} more in the report
+            </button>
+          )}
+        </>
+      )}
     </div>
   );
 }

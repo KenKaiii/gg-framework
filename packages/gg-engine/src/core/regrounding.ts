@@ -32,10 +32,10 @@ export function requestTextForRegrounding(message: Message | undefined): string 
   if (typeof message.content === "string") return message.content;
   if (!Array.isArray(message.content)) return "";
   const text: string[] = [];
-  const media = { image: 0, video: 0 };
+  const media = { image: 0, video: 0, audio: 0 };
   for (const part of message.content) {
     if (part.type === "text") text.push(part.text);
-    else if (part.type === "image" || part.type === "video") media[part.type]++;
+    else media[part.type]++;
   }
   const attached = (Object.entries(media) as [keyof typeof media, number][])
     .filter(([, count]) => count > 0)

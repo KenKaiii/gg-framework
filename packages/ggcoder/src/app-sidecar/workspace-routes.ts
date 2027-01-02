@@ -7,7 +7,7 @@ import {
   defaultExportFilename,
 } from "@kenkaiiii/gg-engine/internal/core/session-export.js";
 import { discoverProjects } from "@kenkaiiii/gg-engine/internal/core/project-discovery.js";
-import { managedWorktreePaths } from "./worktrees.js";
+import { managedWorktrees, withWorktreeBranches } from "./worktrees.js";
 import { goalsRoot } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import { playRoot } from "@kenkaiiii/gg-engine/internal/core/play-store.js";
 import { readChannels } from "@kenkaiiii/gg-engine/internal/core/play-channels.js";
@@ -241,9 +241,13 @@ export function handleWorkspaceRoutes(
     // reserved value "motion" lists Motion sessions.
     // A project's GG-made worktrees are not projects of their own: their
     // conversations (moved there from the branch picker) are listed here.
-    const worktrees = requestedAgent
+    const worktreeRows = requestedAgent
       ? Promise.resolve([])
-      : managedWorktreePaths(target, path.join(ctx.paths.agentDir, "worktrees")).catch(() => []);
+      : managedWorktrees(target, path.join(ctx.paths.agentDir, "worktrees")).catch(() => []);
+    const worktrees = worktreeRows.then((rows) => rows.map((w) => w.path));
+    // Each row saved from a worktree names its branch.
+    const tagged = <T extends { path: string; branch?: string }>(sessions: T[]): Promise<T[]> =>
+      worktreeRows.then((rows) => withWorktreeBranches(sessions, rows, ctx.paths.sessionsDir));
     const params = new URL(url, `http://${ctx.host}`).searchParams;
     const limit = params.get("limit");
     const query = params.get("q");
@@ -253,25 +257,29 @@ export function handleWorkspaceRoutes(
       : playSessionPaths(ctx.paths.agentDir).catch(() => new Set());
     // A sidebar page (`limit`, optionally a search `q`): coding sessions with `hasMore`.
     if (!requestedAgent && (limit || query)) {
-      void Promise.all([worktrees, hidden])
-        .then(([cwds, skip]) =>
+      void Promise.all([worktrees, hidden, worktreeRows])
+        .then(([cwds, skip, rows]) =>
           pageProjectSessions(
             target,
             ctx.paths.sessionsDir,
-            { limit: Number(limit) || 20, query: query ?? undefined, hidden: skip },
-            undefined,
+            {
+              limit: Number(limit) || 20,
+              query: query ?? undefined,
+              hidden: skip,
+              worktrees: rows,
+            },
             cwds,
           ),
         )
-        .then((page) => json(res, 200, page))
+        .then(async (page) => json(res, 200, { ...page, sessions: await tagged(page.sessions) }))
         .catch(() => json(res, 200, { sessions: [], hasMore: false }));
       return true;
     }
     void Promise.all([worktrees, hidden])
       .then(([cwds, skip]) =>
-        listSidecarSessions(target, requestedAgent, ctx.paths.sessionsDir, undefined, cwds, skip),
+        listSidecarSessions(target, requestedAgent, ctx.paths.sessionsDir, cwds, skip),
       )
-      .then((sessions) => json(res, 200, { sessions }))
+      .then(async (sessions) => json(res, 200, { sessions: await tagged(sessions) }))
       .catch(() => json(res, 200, { sessions: [] }));
     return true;
   }
@@ -328,7 +336,6 @@ export function handleWorkspaceRoutes(
       { toolDetail: parseToolDetail(query.get("tools")) },
     );
     json(res, 200, { filename, markdown });
-    void ctx.trophies.count("exports", ctx.sessionId);
     return true;
   }
 

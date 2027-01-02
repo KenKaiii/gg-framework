@@ -17,9 +17,18 @@ credentials, route/account identifiers or content hashes are logged.
   changes can invalidate caching even when this count is unchanged.
 - `imagesBefore`, `imagesAfter`, `imagesDropped`: current image-budget effects.
 - `pruneFreedTokensEstimate`: the pruner's estimated savings, not measured billing.
-- `cacheRead`, `cacheWrite`, `promptTokens`: provider-reported usage, using GG's
-  normalized usage contract. New input can contribute to cache writes; not every
-  cache write is wasted work.
+- `promptTokens` includes uncached input, `cacheRead` and `cacheWrite`. Writes
+  can include new content; they are not necessarily wasted work.
+- OpenAI Responses: `cacheRead: 0` means the provider explicitly reported zero.
+  `null` means unknown, even after a hit or when writes are present. A missing
+  read gives `cache_unreported` on otherwise comparable requests. Older records
+  collapsed omitted and zero counts; no positive read is not proof of a miss.
+  Other transports keep their existing conventions for omitted counters.
+- Session and recent-session diagnostics show full prompt totals. Read coverage
+  counts retained turns (up to 500 per session) with a numeric read counter,
+  including zero. Reuse divides their summed reads by their summed prompt tokens,
+  not by all input. Without covered input it is unknown. Coverage is about the
+  counters GG recorded, not a measurement of provider-side cache availability.
 - `reprocessedPromptTokensEstimate`: when comparable, the smaller of the current
   and previous successful prompt sizes minus current cache reads, floored at zero.
   It is an upper-bound proxy for repeated uncached input, **not avoidable waste**.
@@ -37,6 +46,26 @@ credentials, route/account identifiers or content hashes are logged.
 State lasts for the live session, including consecutive user requests. Loading,
 branching or starting a conversation resets it. A resumed session starts with no
 historical cache baseline rather than guessing from old log timestamps.
+
+## Catching a broken cache
+
+- **In the app:** when three comparable requests in a row (prompt of 20K+ tokens,
+  no compaction, history or settings edit, expired TTL, model switch or unreported
+  cache) each read under half their prompt from cache, the chat gets one
+  "Prompt caching isn't working" row and the log gets a WARN `Prompt cache keeps
+  missing` line (`cache-watch.ts`). Once per chat per model; never for providers
+  whose contract says `caching: "none"`. The Claude Code route has no report, so
+  it counts misses between turns of the same model under an hour apart with no
+  compaction.
+- **Contracts:** `PROVIDER_CACHE_CONTRACTS` (gg-ai `providers/cache-contract.ts`)
+  declares how each registered provider caches. `cache-contract.test.ts` fails when
+  a provider has no entry, when a tool loop's requests stop being append-only, or
+  when a transport drops a cache-critical field.
+- **Live:** `pnpm cache:check` runs a short tool loop through a real session on
+  every provider this machine is signed into and skips the rest. A model passes
+  when requests after the first read on average at least half their prompt from
+  cache. `--model <id>` (repeatable) adds models; `--all` checks every model. It
+  runs before each release (`.gg/commands/release.md`), never in CI.
 
 ## Claude compatibility
 

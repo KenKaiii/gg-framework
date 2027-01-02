@@ -4,7 +4,7 @@ import { isReadOnlyAgent } from "./runtime-mode.js";
 
 describe("isReadOnlyAgent", () => {
   it("allows only agents limited to tools that can't edit or run commands", () => {
-    expect(isReadOnlyAgent({ tools: ["read", "grep", "steroids", "web_search"] })).toBe(true);
+    expect(isReadOnlyAgent({ tools: ["read", "grep", "source_path", "web_search"] })).toBe(true);
     expect(isReadOnlyAgent({ tools: ["read", "bash"] })).toBe(false);
     expect(isReadOnlyAgent({ tools: ["read", "edit"] })).toBe(false);
     // An empty allow-list inherits the full toolset.

@@ -323,8 +323,8 @@ export function renderPlatformClisSection(clis: readonly PlatformCliStatus[]): s
 
 function exists(p: string): boolean {
   try {
-    fs.statSync(p);
-    return true;
+    // Most platform signals are absent. Don't construct an exception for each miss.
+    return fs.statSync(p, { throwIfNoEntry: false }) !== undefined;
   } catch {
     return false;
   }

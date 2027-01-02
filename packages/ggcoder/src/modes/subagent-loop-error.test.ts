@@ -406,7 +406,7 @@ describe("spawn_agent worker", () => {
     // to keep the pinned model's rung, so it would run Opus at "high".
     const { getSupportedThinkingLevels } = await import("@kenkaiiii/gg-core");
     const pinnedLowest = getSupportedThinkingLevels("anthropic", "claude-retired-model")[0];
-    const opusLowest = getSupportedThinkingLevels("anthropic", "claude-opus-5-5")[0];
+    const opusLowest = getSupportedThinkingLevels("anthropic", "claude-opus-5-6")[0];
     expect(pinnedLowest).not.toBe(opusLowest);
     agentLoopMock
       .mockImplementationOnce(async function* rejectsPinnedModel(messages: Message[]) {
@@ -418,7 +418,7 @@ describe("spawn_agent worker", () => {
 
     const { done } = await runWorkerTurn({
       model: "claude-retired-model",
-      fallbackModel: "claude-opus-5-5",
+      fallbackModel: "claude-opus-5-6",
       thinkingLevel: pinnedLowest,
       parentThinkingLevel: "low",
     });
@@ -430,7 +430,7 @@ describe("spawn_agent worker", () => {
     });
     expect(attempts).toEqual([
       { model: "claude-retired-model", thinking: pinnedLowest },
-      { model: "claude-opus-5-5", thinking: opusLowest },
+      { model: "claude-opus-5-6", thinking: opusLowest },
     ]);
   });
 });

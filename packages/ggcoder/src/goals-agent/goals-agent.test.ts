@@ -56,7 +56,7 @@ describe("GG Goals agent", () => {
     const g = await goal();
     const session = createGoalsAgentSession({
       provider: "anthropic",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       cwd: g.dir,
       goal: g,
       transient: true,
@@ -94,7 +94,7 @@ describe("GG Goals agent", () => {
     const extras = await loadGoalBriefExtras(created.value);
     const session = createGoalsAgentSession({
       provider: "anthropic",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       cwd: created.value.dir,
       goal: created.value,
       extras,
@@ -122,7 +122,7 @@ describe("GG Goals agent", () => {
     const asked: unknown[] = [];
     const session = createGoalsAgentSession({
       provider: "anthropic",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       cwd: g.dir,
       goal: g,
       transient: true,
@@ -169,7 +169,7 @@ describe("GG Goals agent", () => {
     let active = false;
     const session = createGoalsAgentSession({
       provider: "anthropic",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       cwd: g.dir,
       goal: g,
       transient: true,
@@ -215,7 +215,7 @@ describe("GG Goals agent", () => {
     let active = false;
     const session = createGoalsAgentSession({
       provider: "anthropic",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       cwd: g.dir,
       goal: g,
       transient: true,
@@ -347,9 +347,9 @@ describe("GG Goals agent", () => {
     expect(goalCritterPick(g.record)).toBeUndefined();
     const real = goalCritterPick({
       ...g.record,
-      critterModel: { provider: "anthropic", model: "claude-opus-5-5" },
+      critterModel: { provider: "anthropic", model: "claude-opus-5-6" },
     });
-    expect(real).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
+    expect(real).toEqual({ provider: "anthropic", model: "claude-opus-5-6" });
     // Gone from the registry, or now another provider's: fall back to GG Goals'.
     expect(
       goalCritterPick({ ...g.record, critterModel: { provider: "anthropic", model: "nope-1" } }),
@@ -357,7 +357,7 @@ describe("GG Goals agent", () => {
     expect(
       goalCritterPick({
         ...g.record,
-        critterModel: { provider: "openai", model: "claude-opus-5-5" },
+        critterModel: { provider: "openai", model: "claude-opus-5-6" },
       }),
     ).toBeUndefined();
   });
@@ -393,7 +393,7 @@ describe("GG Goals run marker", () => {
     const seen: boolean[] = [];
     const session = createGoalsAgentSession({
       provider: "anthropic",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       cwd: g.dir,
       goal: g,
       transient: true,

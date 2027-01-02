@@ -1,4 +1,4 @@
-import { previewHistory, type HistoryEntry } from "./agent";
+import { previewHistory, type HistoryPreview } from "./agent";
 import { sessionKey } from "./session-marks";
 
 // Sessions' transcripts fetched ahead of a click (the pointer resting on a
@@ -12,15 +12,16 @@ const MAX_PREVIEWS = 16;
 interface Entry {
   at: number;
   /** Set once the fetch lands. */
-  value?: HistoryEntry[] | null;
-  pending: Promise<HistoryEntry[] | null>;
+  value?: HistoryPreview | null;
+  pending: Promise<HistoryPreview | null>;
 }
 
 const previews = new Map<string, Entry>();
 
 const fresh = (entry: Entry | undefined, working: boolean, now: number): entry is Entry =>
   entry !== undefined &&
-  now - entry.at < (working ? PREVIEW_FRESH_MS.working : PREVIEW_FRESH_MS.done);
+  now - entry.at <
+    (working || entry.value?.progress ? PREVIEW_FRESH_MS.working : PREVIEW_FRESH_MS.done);
 
 /** Fetch a session's preview unless a current one is in hand or on its way. */
 export function prefetchPreview(
@@ -29,7 +30,7 @@ export function prefetchPreview(
   working: boolean,
   now: number = Date.now(),
   fetch: typeof previewHistory = previewHistory,
-): Promise<HistoryEntry[] | null> {
+): Promise<HistoryPreview | null> {
   const key = sessionKey(sessionPath);
   const hit = previews.get(key);
   if (fresh(hit, working, now)) return hit.pending;
@@ -55,9 +56,14 @@ export function readyPreview(
   sessionPath: string,
   working: boolean,
   now: number = Date.now(),
-): HistoryEntry[] | undefined {
+): HistoryPreview | undefined {
   const hit = previews.get(sessionKey(sessionPath));
   return fresh(hit, working, now) && hit.value ? hit.value : undefined;
+}
+
+// Once opened, the live session supersedes any pre-click snapshot, even a fresh one.
+export function forgetPreview(path: string): void {
+  previews.delete(sessionKey(path));
 }
 
 /** For tests. */

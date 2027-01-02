@@ -1,6 +1,5 @@
 // Which live session a window or phone opening a conversation should share, so
 // one conversation never runs in two sessions (two captains on one file).
-import type { ChatAgentId } from "../chat-agents/index.js";
 import { samePath } from "./history-preview.js";
 import type { WorkspaceMode } from "./session-types.js";
 
@@ -19,24 +18,14 @@ export function createLiveSessionLookup(deps: {
   /** Play sessions the daemon opened with no window, not yet in the background. */
   headless: ReadonlySet<string>;
   channelIdOfDir: (cwd: string) => string | null;
+  newestCheckpoint: (sessionPath: string, cwd: string) => Promise<string | null>;
   /** Take back one working in the background (detached-sessions.ts). */
-  reattach: (
-    sessionPath: string,
-    mode: WorkspaceMode,
-    chatAgent: ChatAgentId,
-    cwd: string,
-  ) => Promise<string | null>;
+  reattach: (sessionPath: string, mode: WorkspaceMode) => string | null;
   /** One a phone holds, or a window too when `windows` (holds.ts). */
-  findHeld: (
-    sessionPath: string,
-    mode: WorkspaceMode,
-    chatAgent: ChatAgentId,
-    opts: { windows: boolean },
-  ) => string | null;
+  findHeld: (sessionPath: string, mode: WorkspaceMode, opts: { windows: boolean }) => string | null;
 }) {
   return async (
     mode: WorkspaceMode,
-    chatAgent: ChatAgentId,
     cwd: string,
     sessionPath: string | undefined,
     client: OpeningClient,
@@ -49,16 +38,22 @@ export function createLiveSessionLookup(deps: {
     if (captain && deps.headless.has(captain.id)) return captain.id;
     const lookup = sessionPath ?? captain?.sessionPath();
     if (!lookup) return null;
-    const back = await deps.reattach(lookup, mode, chatAgent, cwd);
-    if (back) return back;
-    const held = deps.findHeld(lookup, mode, chatAgent, { windows: client === "phone" });
-    if (held) return held;
-    if (mode !== "code") return null;
-    for (const s of deps.sessions()) {
-      if (!deps.headless.has(s.id)) continue;
-      const own = s.sessionPath();
-      if (own !== undefined && samePath(own, lookup)) return s.id;
-    }
-    return null;
+    // A chat can change agents while in the background. Its file still identifies it.
+    const find = (file: string): string | null => {
+      const live =
+        deps.reattach(file, mode) ?? deps.findHeld(file, mode, { windows: client === "phone" });
+      if (live || mode !== "code") return live;
+      for (const s of deps.sessions()) {
+        if (!deps.headless.has(s.id)) continue;
+        const own = s.sessionPath();
+        if (own !== undefined && samePath(own, file)) return s.id;
+      }
+      return null;
+    };
+    const direct = find(lookup);
+    if (direct) return direct;
+    // Compaction can move a live conversation to a new file while a client is away.
+    const newest = await deps.newestCheckpoint(lookup, cwd).catch(() => null);
+    return newest && !samePath(newest, lookup) ? find(newest) : null;
   };
 }

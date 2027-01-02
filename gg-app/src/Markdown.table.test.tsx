@@ -52,11 +52,17 @@ describe("table copy and comparison tables", () => {
         {["| Name | Note |", "|:---|---:|", '| `a\\|b` | say "hi", **now** |'].join("\n")}
       </Markdown>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Copy Markdown" }));
+    const footer = screen.getByRole("region", { name: "Table" }).nextElementSibling;
+    expect(footer?.classList.contains("code-foot")).toBe(true);
+    const markdown = screen.getByRole("button", { name: "Copy Markdown" });
+    expect(footer?.contains(markdown)).toBe(true);
+    expect(footer?.contains(screen.getByRole("button", { name: "Copy CSV" }))).toBe(true);
+    fireEvent.click(markdown);
     expect(writeText).toHaveBeenLastCalledWith(
       '| Name | Note |\n| :--- | ---: |\n| `a\\|b` | say "hi", **now** |',
     );
     await screen.findByRole("button", { name: "Copied" });
+    expect(markdown.textContent).toBe("Markdown");
     fireEvent.click(screen.getByRole("button", { name: "Copy CSV" }));
     expect(writeText).toHaveBeenLastCalledWith('Name,Note\na|b,"say ""hi"", now"');
     await waitFor(() => expect(screen.queryByRole("button", { name: "Copy CSV" })).toBeNull());

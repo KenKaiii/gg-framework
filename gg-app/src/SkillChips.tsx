@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { pinSize, usePresenceList } from "./usePresenceList";
 
 /** Exit duration of `.mention-bar.leaving` / `.mention-chip.leaving` (see ReferencedFiles). */
@@ -38,14 +38,14 @@ export function SkillChips({
           inert={leaving}
           title={`Skill: ${name}`}
         >
-          <SolarIcon name="skill" className="mention-chip-icon" />
+          <Icon name="skill" className="mention-chip-icon" />
           <span className="mention-chip-name">{name}</span>
           <button
             className="mention-chip-remove"
             aria-label={`Remove skill ${name}`}
             onClick={() => onRemove(name)}
           >
-            <SolarIcon name="close" />
+            <Icon name="close" />
           </button>
         </div>
       ))}

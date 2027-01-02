@@ -100,7 +100,7 @@ describe("SubAgentManager", () => {
     const instance = manager({
       provider: "openai",
       model: "gpt-6.2-sol",
-      childModel: { provider: "anthropic", model: "claude-sonnet-5-5" },
+      childModel: { provider: "anthropic", model: "claude-sonnet-5-6" },
     });
     const requestSpy = vi.spyOn(
       instance as unknown as { request: (...args: unknown[]) => Promise<unknown> },
@@ -109,7 +109,7 @@ describe("SubAgentManager", () => {
     await instance.spawn("worker", "do it");
     const initializeCall = requestSpy.mock.calls.find(([, command]) => command === "initialize");
     const options = (initializeCall?.[2] as { options: Record<string, unknown> }).options;
-    expect(options).toMatchObject({ provider: "anthropic", model: "claude-sonnet-5-5" });
+    expect(options).toMatchObject({ provider: "anthropic", model: "claude-sonnet-5-6" });
     // The parent's model belongs to another provider, so it is no fallback.
     expect(options.fallbackModel).toBeUndefined();
   });
@@ -329,7 +329,7 @@ describe("SubAgentManager", () => {
     // model's ladder.
     const instance = manager({
       provider: "anthropic",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       getThinkingLevel: () => "low",
     });
     const requestSpy = vi.spyOn(
@@ -341,7 +341,7 @@ describe("SubAgentManager", () => {
 
     await instance.spawn("override-child", "fast", "fake", { model: "claude-retired-model" });
 
-    const parentLowest = getSupportedThinkingLevels("anthropic", "claude-opus-5-5")[0];
+    const parentLowest = getSupportedThinkingLevels("anthropic", "claude-opus-5-6")[0];
     const overrideLowest = getSupportedThinkingLevels("anthropic", "claude-retired-model")[0];
     // The ladders must differ, or this test could not tell the two apart.
     expect(overrideLowest).not.toBe(parentLowest);
@@ -749,7 +749,7 @@ describe("SubAgentManager", () => {
       token_usage: { input: 2, output: 3 },
       agent_name: "fake",
       provider: "anthropic",
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       allowed_tools: ["grep"],
       turn_timeout_ms: 1234,
       child_session_id: "child-session",
@@ -768,7 +768,7 @@ describe("SubAgentManager", () => {
     const options = (initialize?.[2] as { options: Record<string, unknown> }).options;
     expect(options).toMatchObject({
       provider: "anthropic",
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       allowedTools: ["grep"],
       turnTimeoutMs: 1234,
       childSessionPath: recovered.child_session_path,

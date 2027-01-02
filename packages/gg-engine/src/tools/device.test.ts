@@ -2,12 +2,13 @@ import os from "node:os";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import type { StructuredToolResult, ToolContext } from "@kenkaiiii/gg-agent";
 import {
   createDeviceTool,
   DeviceState,
+  FRAME_POLL_MS,
   findElement,
   imageSize,
   type DeviceElementInfo,
@@ -58,6 +59,10 @@ function fakeHandler(targets: DeviceTarget[], opts: { canInspect?: boolean } = {
 }
 
 describe("device helpers", () => {
+  it("does not throttle fallback window recordings to four screenshots a second", () => {
+    expect(FRAME_POLL_MS).toBeLessThanOrEqual(34);
+  });
+
   it("reads PNG and JPEG sizes", async () => {
     expect(imageSize(await png("red", 30, 20))).toEqual({ width: 30, height: 20 });
     const jpg = await sharp({ create: { width: 33, height: 17, channels: 3, background: "red" } })
@@ -144,6 +149,23 @@ return await devices();`,
     expect(
       textOf(await tool.execute({ code: `await swipe({ from: [0, 0], to: [2, 1] });` }, ctx)),
     ).toMatch(/fractions/);
+  });
+
+  it("stops native capture on cancellation between calls, exactly once", async () => {
+    const { handler } = fakeHandler([{ id: "w1", name: "App", kind: "window" }]);
+    const state = new DeviceState();
+    const controller = new AbortController();
+    const stop = vi.fn(async () => ({ path: "unused" }));
+    state.session = await handler.open("w1");
+    state.session.startRecording = async () => ({ stop });
+    const tool = createDeviceTool(cwd, handler, state);
+    await tool.execute({ code: "await record();" }, { ...ctx, signal: controller.signal });
+    const dir = state.recording!.dir;
+    controller.abort();
+    await state.shutdown();
+    expect(state.recording).toBeUndefined();
+    expect(stop).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(existsSync(dir)).toBe(false));
   });
 
   it("attaches screenshots with previews", async () => {

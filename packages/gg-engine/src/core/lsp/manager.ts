@@ -89,6 +89,8 @@ const DEFAULT_SNAPSHOT_LIMIT = 100;
  * The old behaviour held each edit for up to 3s warm / 8s cold + 1.5s settle.
  */
 export const DEFAULT_INLINE_BUDGET_MS = 800;
+export const DIAGNOSTICS_QUEUED_NOTE =
+  "\nDiagnostics queued; results will arrive before completion. This is not verification.";
 
 interface QueuedDiagnostics {
   next?: { content: string; source?: EditSource; before: number | null };
@@ -201,7 +203,7 @@ export class LspManager {
         }
       });
     }
-    return "\nDiagnostics queued; results will arrive before completion. This is not verification.";
+    return DIAGNOSTICS_QUEUED_NOTE;
   }
 
   /**

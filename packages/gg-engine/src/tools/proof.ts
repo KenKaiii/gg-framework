@@ -34,17 +34,16 @@ const ProofParams = z.object({
     .array(z.string())
     .max(12)
     .optional()
-    .describe("Screenshot and video paths from browser/device"),
+    .describe("Screenshot or video paths from browser/device"),
   id: z.string().optional().describe("Proof to update; defaults to the one this session started"),
 });
 
 const DESCRIPTION =
-  "Record a Proof: a reviewable verdict with evidence (plan → steps → verdict → screenshots and videos) " +
-  "that reaches the app, the phone, Telegram and the PR. Use it when the user is away, before opening a PR, " +
-  'or when asked, and only for behaviour a user can see. Call stage "plan" with the checks first, then ' +
-  "test (browser record()/note()/stop(), device, screenshots), then call the verdict with each step and " +
-  "the evidence paths. A verdict is pass only when every step passed and you attached evidence; otherwise " +
-  "report fail or partial honestly.";
+  "Create a Proof of user-visible behaviour only when explicitly requested or when an environment note " +
+  "says the message came from the user's phone. A screenshot request alone needs no Proof. " +
+  'Call stage "plan" before testing, then report the verdict with each step and its evidence paths. ' +
+  "Prefer screenshots. Record video only if requested or a phone Proof needs to show motion. " +
+  "Pass only when every step passed with evidence; otherwise report fail or partial.";
 
 const VERDICT_LABEL = { pass: "PASS", fail: "FAIL", partial: "PARTIAL" } as const;
 
@@ -86,7 +85,7 @@ export function createProofTool(
         current = proof.id;
         return result(
           proof,
-          `Proof ${proof.id} planned (${plan.length} checks). Record the run, then call proof with the verdict, steps and evidence.`,
+          `Proof ${proof.id} planned (${plan.length} checks). Run the checks, then call proof with the verdict, steps and evidence.`,
         );
       }
 

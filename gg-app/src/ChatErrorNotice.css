@@ -127,8 +127,9 @@
 .chat-error-details-panel {
   padding: var(--space-5) var(--space-6);
   border-radius: var(--radius-card);
-  background: var(--well);
-  box-shadow: inset 0 1px 2px var(--well-shadow);
+  background: var(--thread-card);
+  color: var(--text-secondary);
+  box-shadow: inset 0 0 0 1px var(--hairline);
 }
 .chat-error-details:not([hidden]) .chat-error-details-body {
   animation: fade-in var(--dur-row) var(--ease-out) both;

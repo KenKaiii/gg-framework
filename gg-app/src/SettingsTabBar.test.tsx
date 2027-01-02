@@ -14,12 +14,12 @@ afterEach(() => {
   });
 });
 
-type Id = "general" | "providers" | "steroids";
+type Id = "general" | "providers" | "mcp";
 
 const TABS: SettingsTab<Id>[] = [
   { id: "general", label: "General", icon: "cog" },
   { id: "providers", label: "AI Providers", icon: "key" },
-  { id: "steroids", label: "Steroids", icon: "bolt", alert: true },
+  { id: "mcp", label: "MCP", icon: "puzzle" },
 ];
 
 function Harness({ onSelect }: { onSelect?: (id: Id) => void }): React.ReactElement {
@@ -51,7 +51,7 @@ describe("SettingsTabBar", () => {
     render(<Harness />);
 
     expect(screen.getByRole("tablist", { name: "Settings sections" })).toBeTruthy();
-    for (const name of ["General", "AI Providers", "Steroids"]) {
+    for (const name of ["General", "AI Providers", "MCP"]) {
       expect(screen.getByRole("tab", { name }).getAttribute("aria-controls")).toBe("panel");
     }
     expect(selectedName()).toBe("General");
@@ -110,11 +110,11 @@ describe("SettingsTabBar", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("AI Providers");
 
     fireEvent.keyDown(document.activeElement as Element, { key: "End" });
-    expect(selectedName()).toBe("Steroids");
+    expect(selectedName()).toBe("MCP");
     fireEvent.keyDown(document.activeElement as Element, { key: "ArrowRight" });
     expect(selectedName()).toBe("General");
     fireEvent.keyDown(document.activeElement as Element, { key: "ArrowLeft" });
-    expect(selectedName()).toBe("Steroids");
+    expect(selectedName()).toBe("MCP");
     fireEvent.keyDown(document.activeElement as Element, { key: "Home" });
     expect(selectedName()).toBe("General");
 
@@ -159,7 +159,7 @@ describe("SettingsTabBar", () => {
       expect(coordinates?.[0]).toBeCloseTo(12, 8);
       expect(coordinates?.[1]).toBeCloseTo(6, 8);
       const first = [...calls];
-      fireEvent.click(screen.getByRole("tab", { name: "Steroids" }));
+      fireEvent.click(screen.getByRole("tab", { name: "MCP" }));
       expect(first.every((c) => c.cancel.mock.calls.length === 1)).toBe(true);
       expect(calls.every((c) => c.frames.every((frame) => frame.filter === undefined))).toBe(true);
       const second = calls.slice(first.length);
@@ -201,25 +201,16 @@ describe("SettingsTabBar", () => {
       });
     }
 
-    fireEvent.click(screen.getByRole("tab", { name: "Steroids" }));
+    fireEvent.click(screen.getByRole("tab", { name: "MCP" }));
 
     const framesOf = (el: Element | undefined): Keyframe[] | undefined =>
       calls.find((c) => c.el === el)?.frames;
     expect(framesOf(pill)).toBeDefined();
     // The old label folds shut while the new one opens, on the same spring.
     expect(framesOf(labels.get("General"))?.map((f) => f.width)).toEqual(["60px", "0px"]);
-    expect(framesOf(labels.get("Steroids"))?.map((f) => f.width)).toEqual(["0px", "60px"]);
+    expect(framesOf(labels.get("MCP"))?.map((f) => f.width)).toEqual(["0px", "60px"]);
     // No tab is ever translated in from where it was.
     const tabs = calls.filter((c) => c.el.getAttribute("role") === "tab");
     expect(tabs.every((c) => c.frames.every((f) => f.transform === undefined))).toBe(true);
-  });
-
-  it("marks a tab that needs attention", () => {
-    render(<Harness />);
-
-    expect(
-      screen.getByRole("tab", { name: "Steroids" }).querySelector(".settings-tab-alert"),
-    ).not.toBeNull();
-    expect(document.querySelectorAll(".settings-tab-alert")).toHaveLength(1);
   });
 });

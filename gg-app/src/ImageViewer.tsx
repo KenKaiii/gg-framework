@@ -1,17 +1,15 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { readChatImage } from "./agent";
 import { prefersReducedMotion } from "./transcript-motion";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
+import { useDialogFocus } from "./dialog-focus";
+import { fitBox, useImageZoom, type ImageBox } from "./useImageZoom";
+
+export { fitBox };
 
 interface Shown {
+  readonly id: number;
   readonly src: string;
   readonly alt: string;
   /** The thumbnail it grows out of and shrinks back into. */
@@ -20,7 +18,15 @@ interface Shown {
   readonly original?: string;
 }
 
-let shown: Shown | null = null;
+let sequence = 0;
+let shown: { item: Shown; closing: boolean } | null = null;
+
+// A late link read must not replace a newer click, even a direct thumbnail click.
+export function beginImageRequest(): () => boolean {
+  const request = ++sequence;
+  return () => request === sequence;
+}
+
 const listeners = new Set<() => void>();
 const emit = (): void => listeners.forEach((l) => l());
 
@@ -31,18 +37,30 @@ export function openImage(
   alt = "",
   original?: string,
 ): void {
-  shown = { src, alt, from: from ?? null, ...(original ? { original } : {}) };
+  const item = { id: ++sequence, src, alt, from: from ?? null, ...(original ? { original } : {}) };
+  shown = { item, closing: false };
   emit();
 }
 
 function close(): void {
+  if (!shown || shown.closing) return;
+  ++sequence;
+  shown = { ...shown, closing: true };
+  emit();
+}
+
+function finishClose(item: Shown): void {
+  if (shown?.item !== item || !shown.closing) return;
   shown = null;
   emit();
 }
 
 const subscribe = (l: () => void): (() => void) => {
   listeners.add(l);
-  return () => listeners.delete(l);
+  return () => {
+    listeners.delete(l);
+    if (!listeners.size && shown?.closing) shown = null;
+  };
 };
 
 const OPEN_MS = 340;
@@ -51,33 +69,10 @@ const CLOSE_MS = 300;
 const EASE_EXPO = "cubic-bezier(0.16, 1, 0.3, 1)";
 /** Closing glides in on a gentler curve: expo's long crawl made the landing look like a snap. */
 const EASE_LAND = "cubic-bezier(0.32, 0.72, 0, 1)";
-const MARGIN = 48;
 /** The open picture's corner radius; the thumbnail's own is read from it. */
 const OPEN_RADIUS = 14;
 const OPEN_SHADOW = "0 24px 80px -16px rgb(0 0 0 / 0.7)";
 const NO_SHADOW = "0 0 0 0 rgb(0 0 0 / 0)";
-
-interface Box {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
-
-/** Fit an image of natural size w×h inside the window, never enlarged (that blurs it). */
-export function fitBox(w: number, h: number): Box {
-  const maxW = window.innerWidth - MARGIN * 2;
-  const maxH = window.innerHeight - MARGIN * 2;
-  const scale = Math.min(maxW / w, maxH / h, 1);
-  const width = Math.max(1, Math.round(w * scale));
-  const height = Math.max(1, Math.round(h * scale));
-  return {
-    left: Math.round((window.innerWidth - width) / 2),
-    top: Math.round((window.innerHeight - height) / 2),
-    width,
-    height,
-  };
-}
 
 /** The picture inside a thumbnail (or the thumbnail itself, when it is one). */
 function thumbImage(from: HTMLElement | null): HTMLElement | null {
@@ -95,7 +90,7 @@ function thumbCard(from: HTMLElement | null): HTMLElement | null {
  * scale, and a radius divided by that scale so the corners land at the
  * thumbnail's own curve instead of snapping to it at the end.
  */
-function thumbFrame(box: Box, from: DOMRect, radius: number): Keyframe {
+function thumbFrame(box: ImageBox, from: DOMRect, radius: number): Keyframe {
   const sx = from.width / box.width;
   const sy = from.height / box.height;
   return {
@@ -129,30 +124,25 @@ function cornerRadius(el: HTMLElement | null): number {
 /** Mounted once per window: the expanded view of whatever `openImage` shows. */
 export function ImageViewerHost(): React.ReactElement | null {
   const current = useSyncExternalStore(subscribe, () => shown);
-  const [live, setLive] = useState<Shown | null>(null);
-  useEffect(() => {
-    if (current) setLive(current);
-  }, [current]);
-  const gone = useCallback(() => setLive(null), []);
-  if (!live) return null;
-  return <ImageViewer key={live.src} item={live} closing={current === null} onGone={gone} />;
+  if (!current) return null;
+  return <ImageViewer key={current.item.id} item={current.item} closing={current.closing} />;
 }
 
 function ImageViewer({
   item,
   closing,
-  onGone,
 }: {
   readonly item: Shown;
   readonly closing: boolean;
-  readonly onGone: () => void;
 }): React.ReactElement {
   const imgRef = useRef<HTMLImageElement>(null);
   const backRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const [box, setBox] = useState<Box | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<ImageBox | null>(null);
+  const { box, zoom, pan, reset, zoomed, atMax } = useImageZoom(dialogRef, imgRef, fit, closing);
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  useDialogFocus(dialogRef);
   const [src, setSrc] = useState(item.src);
-  const returnFocus = useRef<Element | null>(document.activeElement);
   const opened = useRef(false);
 
   // Size from the thumbnail's own pixels when it has them, else load first.
@@ -164,34 +154,34 @@ function ImageViewer({
       setSrc(item.src);
       const thumb = thumbImage(item.from);
       if (thumb instanceof HTMLImageElement && thumb.naturalWidth > 0) {
-        setBox(fitBox(thumb.naturalWidth, thumb.naturalHeight));
+        setFit(fitBox(thumb.naturalWidth, thumb.naturalHeight));
         return;
       }
       const probe = new Image();
       probe.onload = () => {
-        if (!cancelled) setBox(fitBox(probe.naturalWidth || 800, probe.naturalHeight || 600));
+        if (!cancelled) setFit(fitBox(probe.naturalWidth || 800, probe.naturalHeight || 600));
       };
       probe.onerror = () => {
-        if (!cancelled) setBox(fitBox(800, 600));
+        if (!cancelled) setFit(fitBox(800, 600));
       };
       probe.src = item.src;
     };
     if (!item.original) {
       fromPreview();
-      return;
+    } else {
+      void readChatImage(item.original).then((url) => {
+        if (cancelled) return;
+        if (!url) return fromPreview();
+        const probe = new Image();
+        probe.onload = () => {
+          if (cancelled || !probe.naturalWidth) return fromPreview();
+          setSrc(url);
+          setFit(fitBox(probe.naturalWidth, probe.naturalHeight));
+        };
+        probe.onerror = fromPreview;
+        probe.src = url;
+      });
     }
-    void readChatImage(item.original).then((url) => {
-      if (cancelled) return;
-      if (!url) return fromPreview();
-      const probe = new Image();
-      probe.onload = () => {
-        if (cancelled || !probe.naturalWidth) return fromPreview();
-        setSrc(url);
-        setBox(fitBox(probe.naturalWidth, probe.naturalHeight));
-      };
-      probe.onerror = fromPreview;
-      probe.src = url;
-    });
     return () => {
       cancelled = true;
     };
@@ -217,9 +207,8 @@ function ImageViewer({
       { duration: OPEN_MS, easing: EASE_EXPO },
     );
     thumbCard(item.from)?.style.setProperty("visibility", "hidden");
-    closeRef.current?.focus();
   }, [box, item]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const card = thumbCard(item.from);
     return () => {
       card?.style.removeProperty("visibility");
@@ -232,7 +221,7 @@ function ImageViewer({
     const img = imgRef.current;
     const back = backRef.current;
     if (!box || !img || !back) {
-      onGone();
+      finishClose(item);
       return;
     }
     const thumb = thumbImage(item.from);
@@ -253,16 +242,17 @@ function ImageViewer({
       // Show the card before the open picture goes, in the same frame, so the
       // hand-off has no gap.
       thumbCard(item.from)?.style.removeProperty("visibility");
-      if (returnFocus.current instanceof HTMLElement && returnFocus.current.isConnected) {
-        returnFocus.current.focus({ preventScroll: true });
-      }
-      onGone();
+      finishClose(item);
     };
     if (anim) anim.onfinish = finish;
     // Never stuck open if the animation is dropped (hidden window, test runner).
     const t = window.setTimeout(finish, CLOSE_MS + 120);
-    return () => window.clearTimeout(t);
-  }, [closing, box, item, onGone]);
+    return () => {
+      done = true;
+      if (anim) anim.onfinish = null;
+      window.clearTimeout(t);
+    };
+  }, [closing, box, item]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -270,15 +260,14 @@ function ImageViewer({
         e.preventDefault();
         e.stopPropagation();
         close();
-      } else if (e.key === "Tab") {
-        // One control: keep focus on it.
-        e.preventDefault();
-        closeRef.current?.focus();
       }
     };
     const onResize = (): void => {
       const img = imgRef.current;
-      if (img?.naturalWidth) setBox(fitBox(img.naturalWidth, img.naturalHeight));
+      if (!closing && img?.naturalWidth) {
+        reset();
+        setFit(fitBox(img.naturalWidth, img.naturalHeight));
+      }
     };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onResize);
@@ -286,11 +275,15 @@ function ImageViewer({
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("resize", onResize);
     };
-  }, []);
+  }, [closing, reset]);
 
+  // Match pointer coordinates and thumbnail rectangles even with app-wide CSS zoom.
+  const appZoom = parseFloat(document.documentElement.style.getPropertyValue("zoom")) || 1;
   return createPortal(
     <div
+      ref={dialogRef}
       className="imgview"
+      style={{ zoom: 1 / appZoom }}
       role="dialog"
       aria-modal="true"
       aria-label={item.alt || "Image"}
@@ -306,21 +299,72 @@ function ImageViewer({
           alt={item.alt}
           style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
           onClick={(e) => e.stopPropagation()}
+          draggable={false}
+          data-zoomed={zoomed || undefined}
+          onDoubleClick={(e) => {
+            if (zoomed) reset();
+            else zoom(Math.max(2, 1 / box.scale), { x: e.clientX, y: e.clientY });
+          }}
+          onPointerDown={(e) => {
+            if (!zoomed || e.button !== 0 || !e.isPrimary) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+          }}
+          onPointerMove={(e) => {
+            const start = drag.current;
+            if (!start || start.id !== e.pointerId) return;
+            pan(e.clientX - start.x, e.clientY - start.y);
+            start.x = e.clientX;
+            start.y = e.clientY;
+          }}
+          onLostPointerCapture={() => {
+            drag.current = null;
+          }}
         />
       )}
-      <button
-        ref={closeRef}
-        type="button"
-        className="imgview-close"
-        aria-label="Close image"
-        title="Close (Esc)"
-        onClick={(e) => {
-          e.stopPropagation();
-          close();
-        }}
-      >
-        <SolarIcon name="close" />
-      </button>
+      <div className="imgview-tools" onClick={(e) => e.stopPropagation()}>
+        {box && (
+          <div className="imgview-zoom" role="group" aria-label="Image zoom">
+            <button
+              type="button"
+              aria-label="Zoom out"
+              title="Zoom out (−)"
+              disabled={!zoomed}
+              onClick={() => zoom(1 / 1.5)}
+            >
+              <Icon name="minus" />
+            </button>
+            <button
+              type="button"
+              className="imgview-percent"
+              title="Fit to window (0)"
+              aria-label={`Zoom ${Math.round(box.scale * 100)}%. Fit to window`}
+              onClick={reset}
+            >
+              {Math.round(box.scale * 100)}%
+            </button>
+            <button
+              type="button"
+              aria-label="Zoom in"
+              title="Zoom in (+)"
+              disabled={atMax}
+              onClick={() => zoom(1.5)}
+            >
+              <Icon name="add" />
+            </button>
+          </div>
+        )}
+        <button
+          type="button"
+          data-modal-initial-focus=""
+          className="imgview-close"
+          aria-label="Close image"
+          title="Close (Esc)"
+          onClick={close}
+        >
+          <Icon name="close" />
+        </button>
+      </div>
     </div>,
     document.body,
   );

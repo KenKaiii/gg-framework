@@ -69,10 +69,8 @@ export function createLivePreviewTool(
   return {
     name: "live_preview",
     description:
-      "Show the project's web app in the live preview (the window's preview panel, or the user's " +
-      "browser with GG Coder's chat on it), so they can point at elements and ask for changes. " +
-      "It stays current on its own as files change. Start the project's dev server in the " +
-      "background first and omit `url` to use it; with no dev server, pass `serve`.",
+      "Show an auto-refreshing preview in the panel or browser with GG chat and element picking. " +
+      "Start the dev server in the background and omit `url`, or pass `serve` for static files.",
     parameters: LivePreviewParams,
     executionMode: "sequential",
     async execute({ url, serve, device, rebuild, run }) {

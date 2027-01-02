@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { viewportScale } from "./motion-geometry";
-import { SolarIcon } from "./SolarIcon";
-import type { SolarIconName } from "./solar-icons";
+import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 
 /**
  * The Settings screen's floating capsule of tabs, ported from yaatuber's
@@ -18,9 +18,9 @@ import type { SolarIconName } from "./solar-icons";
 export interface SettingsTab<Id extends string> {
   id: Id;
   label: string;
-  icon: SolarIconName;
-  /** A small red dot on the icon: something on this tab needs attention. */
-  alert?: boolean;
+  icon: IconName;
+  /** A count after the label; leave out for none. */
+  count?: number;
 }
 
 interface Props<Id extends string> {
@@ -328,7 +328,7 @@ export function SettingsTabBar<Id extends string>({
               className={active ? "settings-tab is-active" : "settings-tab"}
               data-tab-id={tab.id}
               id={`${tabIdPrefix}-${tab.id}`}
-              aria-label={tab.label}
+              aria-label={tab.count === undefined ? tab.label : `${tab.label}, ${tab.count}`}
               aria-selected={active}
               aria-controls={panelId}
               tabIndex={active ? 0 : -1}
@@ -336,12 +336,12 @@ export function SettingsTabBar<Id extends string>({
               onClick={() => select(tab.id)}
             >
               <span className="settings-tab-icon">
-                <SolarIcon name={tab.icon} />
-                {tab.alert && <span className="settings-tab-alert" aria-hidden="true" />}
+                <Icon name={tab.icon} />
               </span>
               <span className="settings-tab-label">
                 <span className="settings-tab-label-text">{tab.label}</span>
               </span>
+              {tab.count !== undefined && <span className="settings-tab-n">{tab.count}</span>}
             </button>
           );
         })}

@@ -36,8 +36,11 @@ describe("Fix all wiring in the sidecar", () => {
   it("stops the run on /cancel even between steps, when no provider run is live", async () => {
     const routes = await read("app-sidecar/run-control-routes.ts");
     const start = routes.indexOf('url === "/cancel"');
-    const cancel = routes.slice(start, routes.indexOf("runLifecycle.cancel", start));
-    expect(cancel).toContain("ctx.stopFixAll()");
+    const cancel = routes.slice(start, routes.indexOf("stopActiveRun(ctx, source)", start));
+    expect(cancel.length).toBeGreaterThan(0);
+    const at = routes.indexOf("async function stopActiveRun(");
+    const stop = routes.slice(at, routes.indexOf("runLifecycle.cancel", at));
+    expect(stop).toContain("ctx.stopFixAll()");
   });
 
   it("keeps a pause a pause: the run aborting its own agent doesn't stop the run", async () => {

@@ -13,7 +13,7 @@
 - 10. Business basics (flag, do not draft)
 
 
-What each required document or flow must actually contain, as a skeleton to generate against. Snapshot **11 Aug 2026**, spot re-verified 3 Oct 2026 and 22 Oct 2026 (see `provenance.md`).
+What each required document or flow must actually contain, as a skeleton to generate against. Snapshot **11 Aug 2026**; this file has not been re-checked since; later passes covered other files (see `provenance.md`).
 
 **Rule for every document here:** generate it with `[PLACEHOLDER]` fields for facts only the user has, never invent entity names, addresses, retention periods, or vendor lists, and mark the output as a template that needs review. State plainly which artifacts a competent developer can safely template and which genuinely need a lawyer.
 
@@ -156,7 +156,7 @@ Do not publish a conformance claim you have not tested. Claiming conformance you
 - **Chat surface:** a persistent, visible "You're chatting with an AI" indicator — not a one-time modal, not buried in terms.
 - **Generated media:** embed machine-readable provenance (C2PA/Content Credentials manifests) plus a visible label where the content could be mistaken for real. Preserve provenance through your processing pipeline; naive re-encoding strips it.
 - **Deepfakes and AI-published text on matters of public interest:** visible label at first exposure.
-- **Emotion recognition or biometric categorisation:** inform the people exposed to it.
+- **Emotion recognition or biometric categorisation** (only the uses the EU does not ban, `eu-uk.md` §3): inform the people exposed to it.
 - **Companion/emotional AI:** AI disclosure, crisis-detection and resource routing, minor-mode restrictions, session-break reminders, and retained protocol documentation.
 - **AI usage terms:** who owns inputs and outputs, whether user data trains models (state it accurately), human-review practices, and accuracy limitations.
 - **Internal:** a one-page AI-use policy plus a dated training record (satisfies the EU AI literacy duty proportionately), and a one-page system description recording model provider, purpose, limitations, oversight path, and your provider-vs-deployer determination.

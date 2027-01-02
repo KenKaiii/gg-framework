@@ -299,10 +299,10 @@ describe("goals store", () => {
     if (!created.ok) throw new Error(created.error);
     const pinned = await setGoalCritterModel(created.value.dir, {
       provider: "anthropic",
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
     });
-    expect(pinned?.critterModel).toEqual({ provider: "anthropic", model: "claude-sonnet-5-5" });
-    expect((await readGoal(created.value.dir))?.critterModel?.model).toBe("claude-sonnet-5-5");
+    expect(pinned?.critterModel).toEqual({ provider: "anthropic", model: "claude-sonnet-5-6" });
+    expect((await readGoal(created.value.dir))?.critterModel?.model).toBe("claude-sonnet-5-6");
     const cleared = await setGoalCritterModel(created.value.dir, null);
     expect(cleared && "critterModel" in cleared).toBe(false);
     expect(await setGoalCritterModel(path.join(root, "missing"), null)).toBeNull();
@@ -348,6 +348,9 @@ describe("goals store", () => {
     // could not clear, so the brief says where commands start.
     expect(brief).toContain("Your own commands start in the goal folder, not in an attached one");
     expect(goalKickoffPrompt(created.value.record)).toContain("Brief");
+    // Regression: told not to work "in this reply", GG Goals stopped dead after the
+    // user picked start, because that answer arrives inside the same reply.
+    expect(goalKickoffPrompt(created.value.record)).toContain("carry on straight into the work");
   });
 
   it("keeps standing instructions, and lets context and instructions change later", async () => {

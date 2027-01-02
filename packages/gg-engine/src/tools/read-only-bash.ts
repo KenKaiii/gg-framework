@@ -55,6 +55,9 @@ const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   "readlink",
   "jq",
   "yq",
+  "strings",
+  "mdfind",
+  "plutil",
   // No awk: its `system()` built-in is arbitrary shell execution and cannot
   // be screened by flags. Deny-by-default costs a blocked read-only call at
   // worst; allowing it costs plan mode running `rm`.
@@ -103,15 +106,118 @@ export function splitShellCommandSegments(command: string): string[] {
     .filter((segment) => segment.length > 0);
 }
 
-/** Extract the leading command word from a segment (ignores nothing special). */
-function leadingWord(segment: string): string {
-  const match = segment.match(/^(\S+)/);
-  return match ? match[1] : "";
+/** `2>/dev/null`, `&>/dev/null` and `2>&1`: the only redirections that cannot write a file. */
+const HARMLESS_REDIRECT = /(?:(?:[012]|&)?>>?\s*\/dev\/null|[012]?>&[12])(?=[ \t\n;|&]|$)/y;
+/**
+ * Variables no earlier command in the line can set. Any other one could turn
+ * into a flag the policies never saw: `echo -XDELETE; gh api x $_`.
+ */
+const FIXED_VARIABLE = "(?:HOME|PWD|USER|TMPDIR|SHELL|PATH|LANG)";
+const FIXED_EXPANSION = String.raw`${FIXED_VARIABLE}\b|\{${FIXED_VARIABLE}\}|[?$#]`;
+/** A fixed expansion, or a literal `$` (as in the regex `a$|b`). */
+const PLAIN_DOLLAR = new RegExp(String.raw`\$(?:${FIXED_EXPANSION}|(?![\w({['"@*!-]))`, "y");
+/** The same inside double quotes, where a `$` before a quote is literal. */
+const PLAIN_QUOTED_DOLLAR = new RegExp(String.raw`\$(?:${FIXED_EXPANSION}|(?![\w({[@*!-]))`, "y");
+/** Characters another shell could act on where bash sees quoted text. */
+const QUOTED_OPERATOR = /[|;&<>\n`]|\$\(/;
+
+interface ShellCommands {
+  /** Words of each command, with quotes and escapes resolved the way bash does. */
+  commands: string[][];
+  quotedOperator: boolean;
 }
 
-/** Tokenize a segment on whitespace for flag inspection. */
-function tokens(segment: string): string[] {
-  return segment.split(/\s+/).filter((token) => token.length > 0);
+function matchAt(pattern: RegExp, text: string, index: number): number {
+  pattern.lastIndex = index;
+  return pattern.exec(text)?.[0].length ?? 0;
+}
+
+/**
+ * Read a command line as bash would, or return null when any part of it could
+ * write a file, run in the background or run something not visible as a word.
+ */
+function readShellCommands(text: string): ShellCommands | null {
+  const commands: string[][] = [];
+  let words: string[] = [];
+  let word: string | null = null;
+  let brace: "none" | "open" | "expands" = "none";
+  let quotedOperator = false;
+
+  const endWord = (): boolean => {
+    if (word === null) return true;
+    // `-{delete,x}` becomes flags, and `{push,x}` whole words, after the policies ran.
+    const hidesWords = brace === "expands" && (/^[-{$]/.test(word) || words[0] === "git");
+    words.push(word);
+    word = null;
+    brace = "none";
+    return !hidesWords;
+  };
+  const endCommand = (): boolean => {
+    const ok = endWord();
+    if (words.length > 0) commands.push(words);
+    words = [];
+    return ok;
+  };
+  const addQuoted = (quoted: string): void => {
+    word = (word ?? "") + quoted;
+    quotedOperator ||= QUOTED_OPERATOR.test(quoted);
+  };
+
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i]!;
+    const next = text[i + 1];
+    if (char === "\\") {
+      if (next === undefined) return null;
+      if (next !== "\n") addQuoted(next);
+      i += 1;
+    } else if (char === "'") {
+      const end = text.indexOf("'", i + 1);
+      if (end === -1) return null;
+      addQuoted(text.slice(i + 1, end));
+      i = end;
+    } else if (char === '"') {
+      let quoted = "";
+      for (i += 1; text[i] !== '"'; i += 1) {
+        const inner = text[i];
+        if (inner === undefined || inner === "`") return null;
+        if (inner === "$" && matchAt(PLAIN_QUOTED_DOLLAR, text, i) === 0) return null;
+        if (inner === "\\" && /[$`"\\\n]/.test(text[i + 1] ?? "")) {
+          i += 1;
+          if (text[i] !== "\n") quoted += text[i];
+        } else quoted += inner;
+      }
+      addQuoted(quoted);
+    } else if (char === " " || char === "\t") {
+      if (!endWord()) return null;
+    } else if (char === ";" || char === "\n") {
+      if (!endCommand()) return null;
+    } else {
+      const redirect =
+        char === ">" || char === "&" || (word === null && /[012]/.test(char))
+          ? matchAt(HARMLESS_REDIRECT, text, i)
+          : 0;
+      if (redirect > 0) {
+        if (!endWord()) return null;
+        i += redirect - 1;
+      } else if (char === "|" || (char === "&" && next === "&")) {
+        if (!endCommand()) return null;
+        if (next === "|" || next === "&") i += 1;
+      } else if (char === "<" && next !== undefined && !/[<>(&]/.test(next)) {
+        if (!endWord()) return null;
+      } else if (/[&<>()`]/.test(char) || (char === "#" && word === null)) {
+        // A lone `&`, a write, a subshell, a here-document or a comment: the
+        // last two can hold a stray quote that would hide the lines after it.
+        return null;
+      } else {
+        if (char === "$" && matchAt(PLAIN_DOLLAR, text, i) === 0) return null;
+        if (char === "{" && brace === "none") brace = "open";
+        else if (brace === "open" && (char === "," || (char === "." && next === ".")))
+          brace = "expands";
+        word = (word ?? "") + char;
+      }
+    }
+  }
+  return endCommand() ? { commands, quotedOperator } : null;
 }
 
 /** True if any token equals `flag` or is `flag=value`. */
@@ -220,8 +326,7 @@ function isReadOnlyGitReflog(rest: string[]): boolean {
   return sub !== "expire" && sub !== "delete";
 }
 
-function isReadOnlyGit(segment: string): boolean {
-  const parts = tokens(segment);
+function isReadOnlyGit(parts: string[]): boolean {
   // parts[0] === "git"; find the first non-flag token as the subcommand. A
   // global flag with a value (`git -C /tmp branch`) puts the value here and
   // denies — fail-closed, and `-C` escapes the workspace anyway.
@@ -234,6 +339,8 @@ function isReadOnlyGit(segment: string): boolean {
   }
   if (!READ_ONLY_GIT_SUBCOMMANDS.has(subcommand)) return false;
   const rest = parts.slice(parts.indexOf(subcommand) + 1);
+  // `--output=file` writes the result; git also accepts shortened long flags.
+  if (rest.some((part) => part.startsWith("--ou"))) return false;
   if (subcommand === "config") {
     // `git config` is read-only only with --get (or --list / --get-all).
     return hasFlag(rest, "--get", "--get-all", "--list", "-l");
@@ -250,56 +357,77 @@ function isReadOnlyGit(segment: string): boolean {
   return true;
 }
 
-/**
- * sed script text that could execute a command or write a file: GNU's `e`
- * command (`e cmd`, `1e`, `/re/e`, `{ e ...`), the `s///...e` exec flag, or
- * the `w`/`W` write commands. Applied to ALL candidate script text - every
- * non-flag token joined plus long-flag `=values` - so quoting or splitting a
- * script across whitespace cannot hide the command from it. False positives
- * (a filename shaped like `1e`) merely block a read-only call.
- */
-function sedScriptUnsafe(text: string): boolean {
-  // `e`/`w`/`W` at a command position: script start, after `;` `{` `}`/`)`, or
-  // directly after an address (`1e`, `$e`, `/re/e`, `2w out`).
-  if (/(^|[\s;{}()])([0-9,$~/\\][^\s;{}]*)?[ewW](\s|$|\\)/.test(text)) return true;
-  // Exec flag on a substitution, any delimiter: `s/x/y/e`, `s#x#y#ge`.
-  if (/s(.).*\1[0-9A-Za-z]*e/.test(text)) return true;
-  return false;
+/** `gh` lookups. Everything else creates, edits, runs, downloads or opens something. */
+const READ_ONLY_GH: Readonly<Record<string, readonly string[]>> = {
+  repo: ["view", "list"],
+  pr: ["view", "list", "diff", "checks", "status"],
+  issue: ["view", "list", "status"],
+  run: ["view", "list"],
+  release: ["view", "list"],
+  workflow: ["view", "list"],
+  label: ["list"],
+  search: ["code", "commits", "issues", "prs", "repos"],
+};
+/** `gh api` flags that keep it a GET; `-f`, `-F` and `--input` turn it into a POST. */
+const GH_API_FLAG = /^(?:--jq|-q|--template|-t|--paginate|--slurp|--include|-i)(?:=|$)/;
+
+function isReadOnlyGh(words: string[]): boolean {
+  const [, group = "", action = "", ...rest] = words;
+  if (group !== "api") {
+    // `--web` opens a browser.
+    return (
+      Object.hasOwn(READ_ONLY_GH, group) &&
+      READ_ONLY_GH[group]!.includes(action) &&
+      !rest.some((part) => /^(?:--web(?:=|$)|-[a-zA-Z]*w)/.test(part))
+    );
+  }
+  const args = words.slice(2);
+  return args.every((part, i) => {
+    if (part === "-H" || part === "--header") return /^accept:/i.test(args[i + 1] ?? "");
+    return !part.startsWith("-") || GH_API_FLAG.test(part);
+  });
 }
 
-function isReadOnlySed(segment: string): boolean {
-  const rest = tokens(segment).slice(1);
-  // In-place edit (`-i`, `-i.bak`, `--in-place`) or a script read from a file
-  // (`-f`, `--file`) - the file's contents cannot be inspected here.
-  if (
-    rest.some(
-      (part) =>
-        part.startsWith("-i") ||
-        part.startsWith("--in-place") ||
-        part.startsWith("-f") ||
-        part.startsWith("--file"),
-    )
-  ) {
-    return false;
+/** One regex or replacement character for the delimiter `d`, plus unambiguous `[...]` sets. */
+const sedPattern = (d: string): string =>
+  String.raw`(?:\[\^?(?:\[:[a-z]+:\]|(?!${d})[^\[\]\\\n])+\]|(?!${d})[^\[\\\n]|\\.)`;
+const SED_ADDRESS = String.raw`(?:\d+(?:~\d+)?|\$|/${sedPattern("/")}+/I?)`;
+/**
+ * The sed commands that only print, select or substitute. Everything else is
+ * refused, including GNU's `e` (run a command), `w`/`W` (write a file) and the
+ * same letters as `s` flags. A set holding the delimiter (`[/]`) is refused
+ * too: a sed that ends it elsewhere could reach a write this missed.
+ */
+const SED_COMMAND = new RegExp(
+  String.raw`\s*(?:${SED_ADDRESS}(?:\s*,\s*(?:${SED_ADDRESS}|[+~]\d+))?)?\s*!?\s*` +
+    String.raw`(?:[pdqQ=]|s([/|#,@:])${sedPattern("\\1")}*\1(?:(?!\1)[^\\\n]|\\.)*\1[gpiI\d]*)` +
+    String.raw`\s*(?:[;\n]|$)`,
+  "y",
+);
+
+function isReadOnlySedScript(script: string): boolean {
+  let index = 0;
+  while (index < script.length) {
+    const length = matchAt(SED_COMMAND, script, index);
+    if (length === 0) return false;
+    index += length;
   }
-  // A short-flag cluster longer than two characters carries an attached value
-  // that cannot be attributed (`-es/a/b/`, `-i.bak`, even the pure `-nE`);
-  // only single-letter flags pass. Long `--flags` are words, not clusters.
-  if (rest.some((part) => /^-[a-zA-Z]./.test(part))) return false;
-  // Fail closed on compound scripts: `;`/`{`/`}` chain commands across token
-  // boundaries (`sed 's/a/b/; e x' f`), so compound scripts are never provably
-  // read-only here.
-  const scriptText = rest
-    .filter((part) => !part.startsWith("-"))
-    .map((part) => part.replace(/^['"]|['"]$/g, ""))
-    .join(" ");
-  const flagValues = rest
-    .filter((part) => part.startsWith("--") && part.includes("="))
-    .map((part) => part.slice(part.indexOf("=") + 1).replace(/^['"]|['"]$/g, ""))
-    .join(" ");
-  const all = `${scriptText} ${flagValues}`;
-  if (/;|\{|\}/.test(all)) return false;
-  return !sedScriptUnsafe(all);
+  return index > 0;
+}
+
+function isReadOnlySed(rest: string[]): boolean {
+  const scripts: string[] = [];
+  const operands: string[] = [];
+  for (let i = 0; i < rest.length; i += 1) {
+    const part = rest[i]!;
+    if (part === "-e" || part === "--expression") scripts.push(rest[(i += 1)] ?? "");
+    else if (part.startsWith("--expression=")) scripts.push(part.slice("--expression=".length));
+    else if (/^(?:-[nErszu]+|--quiet|--silent|--regexp-extended)$/.test(part)) continue;
+    else if (part.startsWith("-") && part !== "-") return false;
+    else operands.push(part);
+  }
+  if (scripts.length === 0) scripts.push(operands[0] ?? "");
+  return scripts.every(isReadOnlySedScript);
 }
 
 // --- plain-utility flag policies --------------------------------------------
@@ -322,16 +450,35 @@ function isReadOnlyUtility(command: string, parts: string[]): boolean {
           part === "-fls",
       );
     case "rg":
-      // `--pre` runs a command on every file searched (`--pre-glob` only scopes it).
-      return !hasFlag(rest, "--pre");
+      // Both run a command (`--pre-glob` only scopes `--pre`).
+      return !hasFlag(rest, "--pre", "--hostname-bin");
+    case "fd":
+      return !rest.some((part) => part.startsWith("--exec") || /^-[a-zA-Z]*[xX]/.test(part));
+    case "uniq":
+      // A second operand is the OUTPUT file, so nothing that could expand to two.
+      return positionals(rest).length <= 1 && positionals(rest).every((p) => /^[\w./-]+$/.test(p));
+    case "mdfind":
+      // Named flags only: Apple's metadata tools have undocumented ones that write files.
+      return rest.every((part) => !part.startsWith("-") || /^-(?:onlyin|name|count|0)$/.test(part));
+    case "plutil":
+      // Only `-p file` prints; the other modes convert or edit in place.
+      return rest.length === 2 && rest[0] === "-p";
+    case "printf":
+      // `-v` sets a variable that a later command could expand into flags.
+      return !rest.some((part) => part.startsWith("-v"));
     case "sort":
-      // `-o` writes a file, also when clustered (`-ro`).
-      return !hasFlag(rest, "-o", "--output") && !hasClusteredShortFlag(rest, new Set(["o"]));
+      // `-o` writes a file, also clustered or with its value attached (`-ro`,
+      // `-oout`). GNU accepts shortened long flags; `--compress-program` runs one.
+      return !rest.some((part) => /^(?:-[a-zA-Z]*o|--o|--co)/.test(part));
     case "tree":
-      return !hasFlag(rest, "-o", "--output-file") && !hasClusteredShortFlag(rest, new Set(["o"]));
+      return !rest.some((part) => /^(?:-[a-zA-Z]*o|--o)/.test(part));
     case "yq":
       // -i edits in place; --split-exp/-s write one file per document.
-      return !hasFlag(rest, "-i", "--in-place", "-s", "--split-exp");
+      // `-o`/`-p` take a format, whose letters are not flags (`-ojson`).
+      return (
+        !hasFlag(rest, "--in-place", "--split-exp") &&
+        !rest.some((part) => /^-(?![op])[a-zA-Z]*[is]/.test(part))
+      );
     default:
       return true;
   }
@@ -341,26 +488,37 @@ export function hasUnsafeShellSyntax(segment: string): boolean {
   return DANGEROUS_TOKENS.some((token) => segment.includes(token)) || /&\s*$/.test(segment);
 }
 
-function isReadOnlySegment(segment: string): boolean {
-  // Keep shell-syntax policy shared with semantic verification classification.
-  if (hasUnsafeShellSyntax(segment)) return false;
-
-  const parts = tokens(segment);
-  const command = leadingWord(segment);
-  if (command === "git") return isReadOnlyGit(segment);
-  if (command === "sed") return isReadOnlySed(segment);
-  return READ_ONLY_COMMANDS.has(command) && isReadOnlyUtility(command, parts);
+function isReadOnlyWords(words: string[]): boolean {
+  const command = words[0] ?? "";
+  if (command === "git") return isReadOnlyGit(words);
+  if (command === "gh") return isReadOnlyGh(words);
+  if (command === "sed") return isReadOnlySed(words.slice(1));
+  return READ_ONLY_COMMANDS.has(command) && isReadOnlyUtility(command, words);
 }
 
 /**
- * Returns true only when every segment of the command is provably read-only.
+ * Returns true only when every command in the line is provably read-only.
+ *
+ * Quoting follows bash. Leave `posixShell` off when the line may reach another
+ * shell (cmd.exe treats `'a | del b'` as a pipe): quoted operators and
+ * redirections are then refused.
+ *
+ * `allowCd` also accepts `cd dir` before other lookups. Off by default: callers
+ * judging a check need to know it ran in the project. Never with git, which
+ * runs programs named in the config of whichever repository it lands in.
  */
-export function isReadOnlyCommand(command: string): boolean {
-  const trimmed = command.trim();
-  if (trimmed.length === 0) return false;
-  const segments = splitShellCommandSegments(trimmed);
-  if (segments.length === 0) return false;
-  return segments.every(isReadOnlySegment);
+export function isReadOnlyCommand(
+  command: string,
+  { posixShell = false, allowCd = false }: { posixShell?: boolean; allowCd?: boolean } = {},
+): boolean {
+  const parsed = readShellCommands(command);
+  if (!parsed || parsed.commands.length === 0) return false;
+  if (!posixShell && (parsed.quotedOperator || hasUnsafeShellSyntax(command))) return false;
+  const isCd = (words: string[]): boolean => words[0] === "cd";
+  const rest = allowCd ? parsed.commands.filter((words) => !isCd(words)) : parsed.commands;
+  if (rest.length < parsed.commands.length && rest.some((words) => words[0] === "git"))
+    return false;
+  return rest.every(isReadOnlyWords);
 }
 
 const SLEEP_UNIT_SECONDS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };

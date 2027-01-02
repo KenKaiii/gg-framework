@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   type PlayChannelState,
   type PlayChannelUpdateInput,
@@ -10,13 +10,17 @@ import { allWatch } from "./play-watch";
 import { Pill } from "./settings-ui";
 import { useContextMenu, type MenuEntry } from "./ContextMenu";
 import { DotCritter, moodFor } from "./DotCritter";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
+import { matchesSession } from "./session-search";
+import { SideTop } from "./SideTop";
+import { NEW_LABEL } from "./IconRail";
 import { StatusGlyph } from "./StatusGlyph";
 import { CHANNEL_NAME_MAX } from "./PlayChannelNew";
 import { PlayConfirmModal, PlayNameModal, folderName } from "./PlayDialogs";
 import { inPlayOrder, movePlayChannel, usePlayOrder } from "./play-order";
 import { coderCritter } from "./play-faces";
 import { usePinDrag, type PinHandleProps } from "./usePinDrag";
+import { useJumpKeys } from "./sidebar-jump";
 
 export { folderName };
 
@@ -63,7 +67,7 @@ export function coderUnread(
   return requests.filter((r) => r.channelId === channel.id && rowOf(channel, r) === coder).length;
 }
 
-/** A row's second line, and the mark in front of it: turning while it runs, `?` while it asks. */
+/** A row's second line, and the mark in front of it: turning while it runs, a reply bubble while it asks. */
 interface Preview {
   readonly text: string;
   readonly mark?: "run" | "ask";
@@ -111,6 +115,11 @@ export interface PlaySidebarProps {
   /** Why the channels couldn't load, with a retry; null while they load or once they have. */
   readonly loadError?: string | null;
   readonly onRetry?: () => void;
+  readonly header?: React.ReactNode;
+  /** The list's foot, e.g. the app update key, as in Code's sidebar. */
+  readonly footer?: React.ReactNode;
+  /** The New channel row at the top (the rail's + while this list is beside it). */
+  readonly onNewChannel?: () => void;
 }
 
 /** Play's sidebar: each channel as a foldable group, its captain first, then a coder per project. */
@@ -124,9 +133,14 @@ export function PlaySidebar({
   onOpenProjects,
   loadError = null,
   onRetry,
+  header,
+  footer,
+  onNewChannel,
 }: PlaySidebarProps): React.ReactElement {
   const [query, setQuery] = useState("");
   const [dialog, setDialog] = useState<Dialog>(null);
+  const navRef = useRef<HTMLElement>(null);
+  useJumpKeys(navRef);
   const [folded, setFolded] = useState(readFolded);
   const ctx = useContextMenu();
   const requests = state?.requests ?? [];
@@ -144,11 +158,30 @@ export function PlaySidebar({
     ),
   );
   const groups = channels.flatMap((c) => {
-    const hit = !q || `${c.name} ${c.lead.name} team lead`.toLowerCase().includes(q);
+    const name = `${c.name} ${c.lead.name} team lead`;
+    const hit = !q || name.toLowerCase().includes(q);
     const leadCount = leadUnread(c, requests);
-    const showLead = hit;
+    const showLead =
+      hit ||
+      matchesSession(
+        {
+          title: name,
+          status:
+            leadCount || c.status === "asking" ? "ask" : c.status === "working" ? "run" : "idle",
+        },
+        q,
+      );
     const coders = c.coders.filter(
-      (k) => hit || `${folderName(k.project)} coder`.toLowerCase().includes(q),
+      (k) =>
+        hit ||
+        matchesSession(
+          {
+            title: `${folderName(k.project)} coder ${k.title} ${k.status}`,
+            status: k.status === "working" ? "run" : k.status === "asking" ? "ask" : "idle",
+          },
+          q,
+        ) ||
+        (k.status === "queued" && q === "waiting"),
     );
     return showLead || coders.length > 0 ? [{ c, leadCount, showLead, coders }] : [];
   });
@@ -171,7 +204,7 @@ export function PlaySidebar({
       if (onOpenProjects) {
         entries.push({
           label: "Space",
-          icon: <SolarIcon name="panel" />,
+          icon: <Icon name="panel" />,
           keyHint: "S",
           onSelect: () => onOpenProjects(channel),
         });
@@ -184,19 +217,19 @@ export function PlaySidebar({
         entries.push(
           {
             label: "Rename…",
-            icon: <SolarIcon name="pen" />,
+            icon: <Icon name="pen" />,
             keyHint: "R",
             onSelect: () => setDialog({ kind: "rename", channel }),
           },
           "sep",
           {
             label: ci ? "Stop watching CI" : "Watch CI",
-            icon: <SolarIcon name={ci ? "close" : "eye"} />,
+            icon: <Icon name={ci ? "close" : "eye"} />,
             onSelect: () => void onUpdateChannel(channel.id, { watch: { ci: !ci } }),
           },
           {
             label: pr ? "Stop watching PRs" : "Watch PRs",
-            icon: <SolarIcon name={pr ? "close" : "eye"} />,
+            icon: <Icon name={pr ? "close" : "eye"} />,
             onSelect: () => void onUpdateChannel(channel.id, { watch: { pr: !pr } }),
           },
         );
@@ -205,7 +238,7 @@ export function PlaySidebar({
         if (entries.length > 0) entries.push("sep");
         entries.push({
           label: "Remove",
-          icon: <SolarIcon name="trash" />,
+          icon: <Icon name="trash" />,
           keyHint: "D",
           onSelect: () => setDialog({ kind: "remove", channel }),
         });
@@ -214,24 +247,16 @@ export function PlaySidebar({
     };
 
   return (
-    <nav className="side play-side" aria-label="Play">
-      <label className="side-search">
-        <SolarIcon name="find" />
-        <span className="sr-only">Search channels and coders</span>
-        <input
-          type="search"
-          placeholder="Search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && query) {
-              e.stopPropagation();
-              setQuery("");
-            }
-          }}
-        />
-      </label>
+    <nav className="side play-side" aria-label="Play" ref={navRef}>
+      <SideTop
+        onNew={onNewChannel}
+        newLabel={NEW_LABEL.play}
+        searchLabel="Search channels and coders"
+        query={query}
+        onQuery={setQuery}
+      />
       <div className="side-scroll play-list">
+        {header}
         {state === null && loadError ? (
           <div className="side-note play-load-error" role="alert">
             <p>Couldn't load the channels: {loadError}</p>
@@ -240,7 +265,7 @@ export function PlaySidebar({
         ) : state === null ? (
           <p className="side-note">Loading the channels…</p>
         ) : channels.length === 0 ? (
-          <p className="side-note">No channels yet. Use + to start one.</p>
+          <p className="side-note">No channels yet. Choose New channel to start one.</p>
         ) : groups.length === 0 ? (
           <p className="side-note">No matches.</p>
         ) : (
@@ -265,7 +290,7 @@ export function PlaySidebar({
                   >
                     <span className="trunc">#{c.name}</span>
                     <span className="side-fold-chev" aria-hidden="true">
-                      <SolarIcon name="chev" size={12} />
+                      <Icon name="chev" size={12} />
                     </span>
                   </button>
                 </div>
@@ -338,7 +363,7 @@ export function PlaySidebar({
           })
         )}
       </div>
-      {import.meta.env.DEV && <DemoRoomKey />}
+      {footer && <div className="side-foot">{footer}</div>}
       {ctx.menu}
       {dialog?.kind === "rename" && onUpdateChannel && (
         <PlayNameModal
@@ -361,20 +386,6 @@ export function PlaySidebar({
         />
       )}
     </nav>
-  );
-}
-
-/** Dev builds only: into the demo room (seeded channels on a fake backend), and back out. */
-function DemoRoomKey(): React.ReactElement {
-  const inDemo = (window as { __ggDemo?: boolean }).__ggDemo === true;
-  return (
-    <button
-      type="button"
-      className="play-demo-key"
-      onClick={() => location.assign(inDemo ? "/" : "/play-demo.html")}
-    >
-      {inDemo ? "Leave the demo room" : "Open the demo room"}
-    </button>
   );
 }
 

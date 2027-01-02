@@ -1,49 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  waitForReady,
-  onTrayIntent,
-  takeTrayIntent,
-  setUpdateAvailable,
-  setRemoteActive as setRemoteActiveIPC,
-  startServe,
-  stopServe,
-  getServeStatus,
-  type TrayIntent,
-} from "./agent";
-import { toast } from "./toast";
+import { onTrayIntent, takeTrayIntent, setUpdateAvailable, type TrayIntent } from "./agent";
+import type { StartMode } from "./IconRail";
 import { useAppUpdate } from "./update";
 
+/** The mode each of the tray's mode items starts. */
+const TRAY_MODE: Readonly<Record<Exclude<TrayIntent, "update" | "settings">, StartMode>> = {
+  play: "play",
+  "new-code": "code",
+  "new-chat": "chat",
+  "new-goal": "goal",
+  "new-motion": "motion",
+};
+
 /**
- * App self-update state plus the macOS menu-bar tray wiring (tray settings
- * modal, Remote status sync, tray intents). Extracted from App.tsx.
+ * App self-update state plus the macOS menu-bar tray wiring (update status
+ * sync, tray intents). Extracted from App.tsx.
  */
 export function useTrayIntents({
-  onNewChat,
-  onNewCode,
+  onStart,
+  onSettings,
 }: {
-  /** Opens a fresh chat in this window. */
-  onNewChat: () => void;
-  /** Shows Code's start page, to pick a project. */
-  onNewCode: () => void;
+  /** Starts something new in `mode` in this window, as the rail's New row does. */
+  onStart: (mode: StartMode) => void;
+  /** Opens the Settings page in this window. */
+  onSettings: () => void;
 }) {
   // App self-update (GitHub releases). Drives the footer update banner.
   const appUpdate = useAppUpdate();
 
-  // ── macOS menu-bar tray ───────────────────────────────────────────────────
-  // Settings opened from the tray. Owned HERE, not by Home, because the
-  // tray targets a WINDOW and that window may be showing Home, a picker, or a
-  // live workspace — only App renders in all three.
-  const [showTraySettings, setShowTraySettings] = useState(false);
-  // Bumped to ask Home to re-read serve/auth state after the tray changed
-  // it. A counter, not a boolean, so repeat tray clicks always re-fire.
+  // Bumped to ask Home to re-read folder/auth state after something changed
+  // it. A counter, not a boolean, so repeat requests always re-fire.
   const [homeRefreshSignal, setHomeRefreshSignal] = useState(0);
-
-  const closeTraySettings = useCallback((): void => {
-    setShowTraySettings(false);
-    // Home gates Code/Chat on the projects folder + a provider; re-read them in
-    // case this modal is where they were just set.
-    setHomeRefreshSignal((n) => n + 1);
-  }, []);
 
   // Rust owns the tray menu but not the updater — the webview polls GitHub. Push
   // availability down so "Update now" shows only while an update is pending.
@@ -52,68 +39,13 @@ export function useTrayIntents({
     void setUpdateAvailable(updateVersion);
   }, [updateVersion]);
 
-  // Remote (the Telegram serve loop) lives in the sidecar, so the tray can't
-  // know its state — poll it and push it down, which keeps the menu item's label
-  // honest even when Remote is toggled from Home or another window. Nothing in
-  // React renders it, so this returns the value instead of holding state; Rust
-  // is the one that needs it, and it already de-dupes unchanged pushes.
-  const syncRemote = useCallback(async (): Promise<boolean> => {
-    try {
-      await waitForReady();
-      const { running } = await getServeStatus();
-      void setRemoteActiveIPC(running);
-      return running;
-    } catch {
-      return false;
-    }
-  }, []);
-
-  useEffect(() => {
-    void syncRemote();
-    const id = setInterval(() => void syncRemote(), 30_000);
-    return () => clearInterval(id);
-  }, [syncRemote]);
-
   const applyTrayIntent = useCallback(
     (intent: TrayIntent): void => {
-      switch (intent) {
-        case "update":
-          void appUpdate.install();
-          break;
-        // A new chat opens straight away; a new code session starts on Code's
-        // start page, where a project is picked. A session already open keeps running in the background.
-        case "new-chat":
-          onNewChat();
-          break;
-        case "new-code":
-          onNewCode();
-          break;
-        // A toggle, matching the menu item's label. Re-read the live status
-        // first rather than trusting the poll, so a stale cache can't start a
-        // second serve loop or stop one the user just started elsewhere.
-        case "remote":
-          void syncRemote()
-            .then(async (running) => {
-              if (running) {
-                await stopServe();
-                toast("Remote is off.", "success");
-              } else {
-                await startServe();
-                toast("Remote is on.", "success");
-              }
-            })
-            .catch((e: unknown) => toast(`Remote failed: ${String(e)}`, "error"))
-            .finally(() => {
-              void syncRemote();
-              setHomeRefreshSignal((n) => n + 1);
-            });
-          break;
-        case "settings":
-          setShowTraySettings(true);
-          break;
-      }
+      if (intent === "update") void appUpdate.install();
+      else if (intent === "settings") onSettings();
+      else onStart(TRAY_MODE[intent]);
     },
-    [appUpdate, onNewChat, onNewCode, syncRemote],
+    [appUpdate, onStart, onSettings],
   );
 
   // The handler is re-created on most renders (it closes over `appUpdate`, a
@@ -142,21 +74,17 @@ export function useTrayIntents({
   }, []);
 
   useEffect(() => {
-    void takeTrayIntent().then((intent) => {
-      if (intent) applyTrayIntent(intent);
-    });
     // Mount-only: the parked intent is consumed once, by the window it opened.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Through the ref, so it acts on the window as it is when the claim lands.
+    void takeTrayIntent().then((intent) => {
+      if (intent) trayIntentRef.current(intent);
+    });
   }, []);
   return {
     appUpdate,
-    showTraySettings,
-    setShowTraySettings,
     homeRefreshSignal,
     setHomeRefreshSignal,
-    closeTraySettings,
     updateVersion,
-    syncRemote,
     applyTrayIntent,
     trayIntentRef,
   };

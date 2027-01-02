@@ -104,7 +104,14 @@ export async function download(url, dest, options = {}) {
         throw new Error(`download failed (${res.status}): ${url}`);
       }
       if (!res.body) throw new Error(`download failed (empty body): ${url}`);
-      await pipeline(res.body, createWriteStream(dest));
+      const file = createWriteStream(dest);
+      try {
+        await pipeline(res.body, file);
+      } catch (err) {
+        // pipeline rejects before a cut-off file finishes opening; its late 'w' open would empty the retry's file.
+        if (!file.closed) await new Promise((done) => file.once("close", done));
+        throw err;
+      }
       return;
     } catch (err) {
       if (!retryable || attempt >= attempts) throw err;

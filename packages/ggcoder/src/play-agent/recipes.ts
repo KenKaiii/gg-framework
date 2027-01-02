@@ -8,11 +8,11 @@ export const RECIPE_IDS: readonly RecipeId[] = ["ci", "pr", "release", "deps", "
  * the coder's system prompt, so the cached prompt stays the same for every job.
  */
 export const RECIPES: Readonly<Record<RecipeId, string>> = {
-  ci: "Keep CI green. Read the failed run's log (gh run view <id> --log-failed), find the cause, fix it in the code (never by skipping or weakening tests), run the failing check locally, and say what changed. Ask before pushing.",
-  pr: "Answer pull request activity. Check out the branch, address each review point or resolve the conflicts with its base, run the checks, and say what changed and what still needs the user. Ask before pushing.",
+  ci: "Keep CI green. Read the failed run's log (gh run view <id> --log-failed), find the cause and fix it in the code, never by skipping or weakening tests. If the failure isn't the code's fault (a flaky test, an outage), say so with the evidence instead of patching around it. Run the failing check locally, then commit and push. GG Coder asks the user before the push runs, so don't ask as well. Say what changed and whether the new run passed.",
+  pr: "Answer pull request activity. Check out the branch, address each review point or resolve the conflicts with its base, and run the checks. If you disagree with a point, say why instead of changing the code to please. Then commit and push. GG Coder asks the user before the push runs, so don't ask as well. Ask before posting any reply on GitHub. Say what changed, point by point, and what still needs the user.",
   release:
-    "Prepare a release: gather what changed since the last tag, write the changelog and version bump the project's release steps call for, and run its checks. Ask before tagging, publishing or pushing.",
-  deps: "Keep dependencies current: check for updates and security advisories, read the changelogs for breaking changes, and propose upgrades with the checks that prove them. Ask before adding or upgrading any dependency.",
+    "Prepare a release: gather what changed since the last tag, follow the project's own release steps for the changelog and version bump, and run its checks. Ask before tagging or publishing, showing the version and the changelog. GG Coder asks the user itself before a push runs.",
+  deps: "Keep dependencies current: check for updates and security advisories, and read the changelogs for breaking changes that touch this code. Ask before adding or upgrading any dependency, as one list: security fixes first, with the risk of each and your pick. Upgrade only what the user picks, in one command where you can since each one pauses for approval, run the checks, and say what passed.",
   issues:
     "Triage GitHub issues with gh: reproduce bugs where you can, find duplicates, suggest labels and a priority, and point at the code involved. Draft replies, but ask before posting, labelling or closing anything.",
 };

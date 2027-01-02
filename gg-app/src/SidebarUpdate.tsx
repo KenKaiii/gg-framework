@@ -1,6 +1,7 @@
 import { openUrl } from "./agent";
 import { DecodeText } from "./AsciiDecode";
 import type { UpdateInfo } from "./update";
+import { UpdateDots } from "./UpdateDots";
 
 const RELEASES_URL = "https://github.com/KenKaiii/gg-framework/releases/latest";
 
@@ -56,6 +57,7 @@ export function SidebarUpdate({
       className="side-update"
       data-dust=""
       data-primary="true"
+      data-installing={installing || undefined}
       disabled={installing}
       aria-label={
         !installing
@@ -70,11 +72,7 @@ export function SidebarUpdate({
       {!installing && <DecodeText text={`v${version}`} className="side-update-v" />}
       {installing && !done && (
         <>
-          <span
-            className="sc-bar side-update-bar"
-            style={{ "--p": pct } as React.CSSProperties}
-            aria-hidden="true"
-          />
+          <UpdateDots percent={pct} />
           <span className="side-update-v" aria-hidden="true">{`${pct}%`}</span>
         </>
       )}

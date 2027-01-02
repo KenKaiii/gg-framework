@@ -1,5 +1,6 @@
 import type http from "node:http";
-import { getModel, getSupportedThinkingLevels } from "@kenkaiiii/gg-core";
+import type { SessionPreviewProgress } from "@kenkaiiii/gg-protocol";
+import { getSupportedThinkingLevels } from "@kenkaiiii/gg-core";
 import {
   goalNeedsKickoff,
   goalPhase,
@@ -51,8 +52,17 @@ export function resumeExtras(ctx: SessionRouteContext) {
     runProgress: ctx.runProgress(),
     ...ctx.liveRun(),
     kenRunning: ctx.kenRunning,
-    queued: { count: ctx.session.getQueuedCount(), messages: ctx.session.listQueuedMessages() },
+    ...(ctx.kenRunning && ctx.kenThread ? { kenThread: ctx.kenThread } : {}),
+    queued: { count: ctx.session.getQueuedCount(), messages: ctx.session.listQueuedMessages(true) },
   };
+}
+
+export function previewProgress(ctx: SessionRouteContext): SessionPreviewProgress | undefined {
+  if (ctx.mode !== "code" || ctx.goal || !ctx.running || ctx.runLifecycle.state === "cancelling")
+    return undefined;
+  if (ctx.pendingPlanPath || ctx.asks.openPrompts().some((ask) => !ask.deferred)) return undefined;
+  const runProgress = ctx.runProgress();
+  return runProgress ? { runProgress, planProgress: ctx.planProgressPayload() } : undefined;
 }
 
 export function handleSessionRoutes(
@@ -91,16 +101,11 @@ export function handleSessionRoutes(
       ready: true,
       thinkingLevel: ctx.session.getThinkingLevel() ?? null,
       supportedThinkingLevels: getSupportedThinkingLevels(st.provider, st.model),
-      supportsVideo: getModel(st.model)?.supportsVideo ?? false,
       autopilot: ctx.autopilot,
+      tldr: ctx.tldr,
       ...ctx.kenStatePayload(),
       ...ctx.footerExtras(),
     });
-    return true;
-  }
-
-  if (method === "GET" && url === "/progress") {
-    json(res, 200, ctx.progress.snapshot());
     return true;
   }
 
@@ -172,6 +177,7 @@ export function handleSessionRoutes(
           ...st,
           mode: ctx.mode,
           chatAgent: ctx.chatAgent,
+          sessionTitle: ctx.session.getSessionPreview() || undefined,
           // The app replaces its state with this on every (re)connect: a goal
           // window must stay a goal (live bug: after a daemon restart it fell
           // back to a plain project screen).
@@ -200,8 +206,8 @@ export function handleSessionRoutes(
           runState: ctx.runLifecycle.state,
           thinkingLevel: ctx.session.getThinkingLevel() ?? null,
           supportedThinkingLevels: getSupportedThinkingLevels(st.provider, st.model),
-          supportsVideo: getModel(st.model)?.supportsVideo ?? false,
           autopilot: ctx.autopilot,
+          tldr: ctx.tldr,
           ...ctx.kenStatePayload(),
           ...ctx.footerExtras(),
         },

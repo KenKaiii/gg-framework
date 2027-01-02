@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from "react";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 import { ModalDismissButton } from "./modal-embed";
 import { ListSkeleton } from "./Skeleton";
@@ -229,13 +229,9 @@ export function LocalModelsModal({ onClose }: Props): React.ReactElement {
               on={endpoint.reachable}
             >
               {endpoint.reachable ? (
-                <Val glyph="✓" tone="ok">
-                  Reachable
-                </Val>
+                <Val tone="ok">Reachable</Val>
               ) : (
-                <Val glyph="×" tone="bad">
-                  Not running
-                </Val>
+                <Val tone="bad">Not running</Val>
               )}
               {endpoint.custom && (
                 <Pill title={`Remove "${endpoint.label}"`} onClick={() => void remove(endpoint)}>
@@ -356,7 +352,7 @@ export function LocalModelsModal({ onClose }: Props): React.ReactElement {
               onClick={() => void scan()}
               title="Re-check every local endpoint"
             >
-              <SolarIcon name="reload" />
+              <Icon name="reload" />
               {scanning ? "Scanning\u2026" : "Scan"}
             </Pill>
           </>

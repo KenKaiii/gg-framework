@@ -1,5 +1,6 @@
+import type { NextStepsSource } from "@kenkaiiii/gg-protocol";
 import type { UserAwayReason } from "@kenkaiiii/gg-engine/internal/system-prompt.js";
-import type { RunProgress } from "@kenkaiiii/gg-protocol";
+import type { RunProgress, StoppedDraft } from "@kenkaiiii/gg-protocol";
 import type { JiwaStore } from "../chat-agents/jiwa.js";
 import type { MemoryStore } from "../chat-agents/memory.js";
 import type {
@@ -28,11 +29,11 @@ import type { RunClaim } from "@kenkaiiii/gg-engine/internal/core/run-claim.js";
 import type { GoalRecord } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
 import type { RunLifecycle } from "@kenkaiiii/gg-engine/internal/core/run-lifecycle.js";
 import type { HfSearchRow } from "../hf-pull.js";
+import type { McpReadyProbe } from "./mcp-sync.js";
 import type { ServeController } from "../modes/serve-mode.js";
 import type { GitHubCI } from "@kenkaiiii/gg-engine/internal/utils/github-ci.js";
-import type { ProgressManager } from "./progress-manager.js";
-import type { TrophyManager } from "./trophy-manager.js";
 import type { ShellRunner } from "./shell-runs.js";
+import type { UnsavedResults } from "./history-routes.js";
 import type { PrCardQueue } from "./pr-card.js";
 import type { HfPullState } from "@kenkaiiii/gg-protocol";
 import type { PhoneControl } from "./phone-bridge/routes.js";
@@ -44,11 +45,20 @@ import type { Provider } from "@kenkaiiii/gg-ai";
  *  exposed as getter/setter pairs so writes land on the closure variable. */
 export interface SessionRouteContext {
   session: AgentSession;
+  selectionQueue: Promise<void>;
+  readonly drainingStrandedQueue: boolean;
+  pendingSendNext?: Promise<void>;
+  sendNextEpoch?: number;
   readonly mode: WorkspaceMode;
+  readonly allowConversationReferences?: boolean;
   chatAgent: "general" | "therapist" | "research";
   running: boolean;
   readonly runLifecycle: RunLifecycle;
   autopilot: boolean;
+  /** TLDR mode as this session uses it (always false outside Code). */
+  readonly tldr: boolean;
+  /** Save TLDR mode app-wide and apply it to every window. */
+  readonly setTldr: (on: boolean) => Promise<void>;
   readonly kenStatePayload: () => EffectiveKenModel;
   readonly footerExtras: () => {
     contextWindow: number;
@@ -66,12 +76,12 @@ export interface SessionRouteContext {
     /** A Play session (a channel's captain, or a coder): Code's lists skip it. */
     play: boolean;
   };
-  readonly progress: ProgressManager;
   /** Commands the user runs themselves (`!cmd`). */
   readonly shell: ShellRunner;
+  /** Tool results the transcript doesn't have yet: the rest of their step still runs. */
+  readonly unsavedResults: UnsavedResults;
   /** PR cards owed to the transcript, shown when the run ends. */
   readonly prCards: PrCardQueue;
-  readonly trophies: TrophyManager;
   readonly memoryStore: MemoryStore;
   readonly jiwaStore: JiwaStore;
   clientSeq: number;
@@ -90,7 +100,10 @@ export interface SessionRouteContext {
   /** Ids of every live window session whose cwd is `cwd`, this one included. */
   readonly sessionIdsAt: (cwd: string) => string[];
   /** Apply a saved MCP server change to every open window; result per session id. */
-  readonly syncMcpServer: (name: string) => Promise<Map<string, McpServerChange | null>>;
+  readonly syncMcpServer: (
+    name: string,
+    probe?: McpReadyProbe,
+  ) => Promise<Map<string, McpServerChange | null>>;
   /** Whether any live window session in `cwd` is working right now (see goal list status). */
   readonly busyAt: (cwd: string) => boolean;
   /** Set when this session's cwd is a Goal folder; null for every other session. */
@@ -113,6 +126,7 @@ export interface SessionRouteContext {
   readonly runStrandedQueue: () => Promise<void>;
   readonly offerPendingPlan: () => void;
   kenRunning: boolean;
+  kenThread?: { source: NextStepsSource; text: string };
   readonly ensureKenSession: () => Promise<AgentSession>;
   gitBranch: string | null;
   injectedAutopilotPrompts: string[];
@@ -138,7 +152,7 @@ export interface SessionRouteContext {
   taskRunAll: boolean;
   kenAutoAbort: AbortController;
   kenAutoSession: AgentSession | null;
-  pendingCancelDrain: { generation: number; text: string } | null;
+  pendingCancelDrain: { generation: number; text: string; draft?: StoppedDraft } | null;
   readonly CANCEL_TIMEOUT_MS: number;
   /** The global Stop also ends a Fix all run (between steps too). */
   readonly stopFixAll: () => void;
@@ -146,7 +160,7 @@ export interface SessionRouteContext {
   readonly fixAllHolds: () => Promise<string | null>;
   readonly deactivateApprovedPlan: () => void;
   readonly activateApprovedPlan: (planPath: string | undefined) => Promise<number>;
-  readonly planProgressPayload: () => { total: number; completed: number[] };
+  readonly planProgressPayload: () => { total: number; completed: number[]; steps: string[] };
   /** The run in progress (start, tokens, step), or null between runs. */
   readonly runProgress: () => RunProgress | null;
   /** What a window joining mid-run can't rebuild from history: unsaved replies, armed hooks, compaction. */

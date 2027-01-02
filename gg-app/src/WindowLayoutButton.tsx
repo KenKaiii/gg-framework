@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { setupWindows, arrangeAllWindows } from "./agent";
 import { supportsNativeSelectPopup } from "./platform";
 import { playSound } from "./sounds";
@@ -13,7 +13,7 @@ import { playSound } from "./sounds";
 export function WindowLayoutButton({
   label,
 }: {
-  /** Show a text label beside the icon (the deck's ⋯ keypad). */
+  /** Show an action row in the More popover. */
   label?: string;
 }): React.ReactElement {
   const [open, setOpen] = useState(false);
@@ -37,9 +37,11 @@ export function WindowLayoutButton({
       0,
     );
     document.addEventListener("keydown", closeOnEscape);
-    requestAnimationFrame(() =>
-      rootRef.current?.querySelector<HTMLElement>("[role='menuitem']")?.focus(),
-    );
+    requestAnimationFrame(() => {
+      const menu = rootRef.current?.querySelector<HTMLElement>("[role='menu']");
+      if (menu?.closest(".tools-list")) menu.scrollIntoView?.({ block: "nearest" });
+      menu?.querySelector<HTMLElement>("[role='menuitem']")?.focus();
+    });
     return () => {
       window.clearTimeout(listenerId);
       document.removeEventListener("mousedown", closeOnOutsideClick);
@@ -84,12 +86,23 @@ export function WindowLayoutButton({
     items[next]?.focus();
   }
 
+  const face = label ? "pop-item more-action" : "btn btn-ghost btn-sm btn-nav-icon";
+  const content = (
+    <>
+      <Icon name="window" />
+      {label && (
+        <span className="pop-item-text">
+          <span className="pop-item-main">{label}</span>
+          <span className="pop-item-meta">Tile project windows on screen</span>
+        </span>
+      )}
+    </>
+  );
   if (supportsNativeSelectPopup()) {
     return (
       <span className="winlayout">
-        <span className="winlayout-icon-btn btn btn-ghost btn-sm btn-nav-icon" aria-hidden="true">
-          <SolarIcon name="window" />
-          {label && <span className="winlayout-label">{label}</span>}
+        <span className={`winlayout-icon-btn ${face}`} aria-hidden="true">
+          {content}
         </span>
         <select
           className="winlayout-select"
@@ -114,10 +127,20 @@ export function WindowLayoutButton({
   }
 
   return (
-    <div className="winlayout" ref={rootRef}>
+    <div
+      className="winlayout"
+      ref={rootRef}
+      onKeyDown={(event) => {
+        if (open && event.key === "Escape") {
+          event.stopPropagation();
+          setOpen(false);
+          triggerRef.current?.focus();
+        }
+      }}
+    >
       <button
         ref={triggerRef}
-        className="btn btn-ghost btn-sm btn-nav-icon"
+        className={face}
         disabled={busy}
         title="Arrange into multiple project windows"
         aria-label="Arrange into multiple project windows"
@@ -126,8 +149,7 @@ export function WindowLayoutButton({
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((current) => !current)}
       >
-        <SolarIcon name="window" />
-        {label && <span className="winlayout-label">{label}</span>}
+        {content}
       </button>
       {open && (
         <>

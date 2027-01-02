@@ -3,6 +3,8 @@ import type { AgentDefinition } from "../core/agents.js";
 import { getSupportedThinkingLevels } from "@kenkaiiii/gg-core";
 import {
   boundSubAgentOutput,
+  childSubAgentEnv,
+  currentSubAgentDepth,
   renderAgentRoster,
   SUB_AGENT_BLOCKING_OUTPUT_CHARS,
   resolveAgentDefinition,
@@ -20,6 +22,16 @@ function agent(overrides: Partial<AgentDefinition> & { name: string }): AgentDef
     ...overrides,
   };
 }
+
+describe("childSubAgentEnv", () => {
+  it("hands a session's extra environment to children and to their children", () => {
+    const child = childSubAgentEnv({ PATH: "/bin" }, { GG_PLAY_HELPER: "1" });
+    expect(child).toMatchObject({ PATH: "/bin", GG_PLAY_HELPER: "1" });
+    const grandchild = childSubAgentEnv(child);
+    expect(grandchild.GG_PLAY_HELPER).toBe("1");
+    expect(currentSubAgentDepth(grandchild)).toBe(2);
+  });
+});
 
 describe("spawnedTasks", () => {
   it.each([
@@ -51,15 +63,15 @@ describe("spawnedTasks", () => {
 
 describe("selectSubAgent", () => {
   it.each([
-    ["an inheriting child", agent({ name: "worker" }), "claude-opus-5-5-fast"],
+    ["an inheriting child", agent({ name: "worker" }), "claude-fable-5-2-fast"],
     [
       "an agent file naming the paid tier",
-      agent({ name: "pinned", model: "claude-opus-5-5-fast" }),
-      "claude-opus-5-5",
+      agent({ name: "pinned", model: "claude-fable-5-2-fast" }),
+      "claude-fable-5-2",
     ],
   ])("never starts %s on a model that spends real money", (_label, definition, parentModel) => {
     expect(selectSubAgent([definition], definition.name, "anthropic", parentModel).model).toBe(
-      "claude-opus-5-5",
+      "claude-fable-5-2",
     );
   });
 
@@ -83,7 +95,7 @@ describe("selectSubAgent", () => {
   });
 
   it.each([
-    ["anthropic", "claude-opus-5-5"],
+    ["anthropic", "claude-opus-5-6"],
     ["gemini", "gemini-3.8-flash"],
     ["glm", "glm-5.3"],
     ["deepseek", "deepseek-v4-pro"],
@@ -116,7 +128,7 @@ describe("selectSubAgent", () => {
         agent({ name: "worker", model: "inherit" }),
         agent({ name: "owl", model: "fast" }),
       ];
-      for (const model of ["gpt-6.2-astra", "gpt-6.2-sol"]) {
+      for (const model of ["gpt-6.3-astra", "gpt-6.2-sol"]) {
         for (const name of ["worker", "owl", undefined]) {
           expect(selectSubAgent(agents, name, "openai", model, thinkingLevel).thinkingLevel).toBe(
             thinkingLevel,
@@ -144,7 +156,7 @@ describe("selectSubAgent", () => {
   it("runs a Claude reviewer at the parent's level, not the lowest", () => {
     // Children used to run Claude at "low", so a /commit reviewer skimmed the
     // file list and replied CLEAR without reading the diff.
-    expect(selectSubAgent([], undefined, "anthropic", "claude-opus-5-5", "max").thinkingLevel).toBe(
+    expect(selectSubAgent([], undefined, "anthropic", "claude-opus-5-6", "max").thinkingLevel).toBe(
       "max",
     );
   });
@@ -152,7 +164,7 @@ describe("selectSubAgent", () => {
   it("steps a pinned model down to its nearest level, never above the parent", () => {
     const pinned = agent({ name: "pinned", model: "claude-opus-4-6" });
     expect(
-      selectSubAgent([pinned], "pinned", "anthropic", "claude-opus-5-5", "xhigh"),
+      selectSubAgent([pinned], "pinned", "anthropic", "claude-opus-5-6", "xhigh"),
     ).toMatchObject({ model: "claude-opus-4-6", thinkingLevel: "high" });
   });
 
@@ -167,9 +179,9 @@ describe("selectSubAgent", () => {
     const pinnedLowest = getSupportedThinkingLevels("anthropic", "claude-retired-model")[0];
     // A retired model's ladder differs from Opus's, so this proves the rung follows the
     // model the child runs on, not the parent.
-    expect(pinnedLowest).not.toBe(getSupportedThinkingLevels("anthropic", "claude-opus-5-5")[0]);
+    expect(pinnedLowest).not.toBe(getSupportedThinkingLevels("anthropic", "claude-opus-5-6")[0]);
 
-    expect(selectSubAgent([pinned], "pinned", "anthropic", "claude-opus-5-5", "low")).toMatchObject(
+    expect(selectSubAgent([pinned], "pinned", "anthropic", "claude-opus-5-6", "low")).toMatchObject(
       {
         model: "claude-retired-model",
         thinkingLevel: pinnedLowest,

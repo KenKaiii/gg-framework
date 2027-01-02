@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useRememberedToggle } from "./remembered-toggle";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { formatElapsed } from "./activity-format";
 import {
   SHELL_PREVIEW_LINES,
@@ -104,8 +104,10 @@ function ShellRun({
   const elapsed = useElapsed(item.startedAt, running);
   const [expanded, setExpanded] = useRememberedToggle(`shell:${item.runId}`, false);
   const [copied, setCopied] = useState(false);
-  const { start, total } = shellTail(text);
-  const folded = total > SHELL_PREVIEW_LINES && !expanded;
+  const exit = exitLabel(item);
+  const previewLines = !running && exit.tone === "ok" ? 3 : SHELL_PREVIEW_LINES;
+  const { start, total } = shellTail(text, previewLines);
+  const folded = total > previewLines && !expanded;
   const segments = trimTrailingNewline(shellSegments(text, folded ? start : 0));
 
   useEffect(() => {
@@ -122,14 +124,18 @@ function ShellRun({
       .catch(() => toast("Couldn't copy to the clipboard.", "error"));
   };
 
-  const exit = exitLabel(item);
   const note = item.truncated
     ? item.restored
       ? "Saved output shows the last lines only"
       : "Output stopped showing after 1 MB"
     : null;
   return (
-    <div className="shell-run" role="group" aria-label={`Command: ${item.command}`}>
+    <div
+      className="shell-run"
+      data-done={!running || undefined}
+      role="group"
+      aria-label={`Command: ${item.command}`}
+    >
       <div className="shell-run-head">
         <code className="shell-run-cmd">
           <span className="shell-run-prompt" aria-hidden="true">
@@ -154,8 +160,13 @@ function ShellRun({
           )}
         </pre>
       )}
-      {total > SHELL_PREVIEW_LINES && (
-        <button type="button" className="shell-run-more" onClick={() => setExpanded(!expanded)}>
+      {total > previewLines && (
+        <button
+          type="button"
+          className="shell-run-more"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
           {expanded ? "Show less" : `Show all ${total.toLocaleString()} lines`}
         </button>
       )}
@@ -193,7 +204,7 @@ function ShellRun({
               onClick={copy}
               aria-label={copied ? "Copied" : "Copy output"}
             >
-              {copied ? <SolarIcon name="check" /> : <SolarIcon name="copy" />}
+              {copied ? <Icon name="check" /> : <Icon name="copy" />}
               {copied ? "Copied" : "Copy"}
             </button>
           )

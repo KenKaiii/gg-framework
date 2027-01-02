@@ -16,7 +16,7 @@
 
 Domains where **building the thing is the problem**, not the privacy policy. Evaluate these *before* any other checklist: if the product cannot lawfully exist as described, nothing downstream matters.
 
-Snapshot **11 Aug 2026**, spot re-verified 3 Oct 2026 and 22 Oct 2026 (see `provenance.md`). Markers: **[V]** verified · **[S]** re-verify · **[U]** genuinely unresolved.
+Snapshot **11 Aug 2026**; this file has not been re-checked since; later passes covered other files (see `provenance.md`). Markers: **[V]** verified · **[S]** re-verify · **[U]** genuinely unresolved.
 
 Each entry gives the trigger, the **safe subset** a small dev can ship, and the **red line** that means stop.
 

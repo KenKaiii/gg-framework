@@ -4,6 +4,7 @@ import { useTerminalSize } from "./hooks/useTerminalSize.js";
 import { useChatLayoutMeasurements } from "./hooks/useChatLayoutMeasurements.js";
 import { useTaskPickerController } from "./hooks/useTaskPickerController.js";
 import { useModeState } from "./hooks/useModeState.js";
+import { IMPLEMENT_PLAN_PROMPT } from "@kenkaiiii/gg-engine/internal/core/plan-handoff.js";
 import { useSessionPersistence } from "./hooks/useSessionPersistence.js";
 import { useContextCompaction } from "./hooks/useContextCompaction.js";
 import { useDoublePress } from "./hooks/useDoublePress.js";
@@ -29,7 +30,7 @@ import {
   extractMediaPaths,
   type ImageAttachment,
 } from "@kenkaiiii/gg-engine/internal/utils/image.js";
-import type { AgentTool, AgentTurnTiming } from "@kenkaiiii/gg-agent";
+import type { AgentOptions, AgentTool, AgentTurnTiming } from "@kenkaiiii/gg-agent";
 import {
   buildSubAgentCompletionFollowUp,
   type SubAgentManager,
@@ -62,7 +63,8 @@ import { getGitBranch } from "@kenkaiiii/gg-engine/internal/utils/git.js";
 import {
   getAuthStorageKeys,
   getModel,
-  getVideoByteLimit,
+  getModelMedia,
+  getRequiredThinkingLevel,
   log,
   apiKeyStorageKeys,
 } from "@kenkaiiii/gg-core";
@@ -195,6 +197,7 @@ import {
   TRUNCATED_CONTINUING_NOTICE_TEXT,
   TRUNCATED_INCOMPLETE_NOTICE_TEXT,
   TRUNCATED_EMPTY_RESPONSE_NOTICE_TEXT,
+  TRUNCATED_OUTPUT_LIMIT_NOTICE_TEXT,
   TRUNCATED_PROVIDER_ERROR_NOTICE_TEXT,
   TRUNCATED_REFUSAL_NOTICE_TEXT,
   lastVisibleTranscriptItem,
@@ -224,7 +227,7 @@ export {
 } from "./item-helpers.js";
 
 /** Tools that get aggregated into a single compact group when possible. */
-const AGGREGATABLE_TOOLS = new Set(["read", "grep", "find", "ls", "steroids"]);
+const AGGREGATABLE_TOOLS = new Set(["read", "grep", "find", "ls"]);
 
 const RUNNING_INDICATOR_ANIMATION_MS = 1_200;
 
@@ -234,7 +237,7 @@ export interface AppProps {
   provider: Provider;
   model: string;
   tools: AgentTool[];
-  webSearch?: boolean;
+  webSearch?: AgentOptions["webSearch"];
   messages: Message[];
   maxTokens: number;
   thinking?: ThinkingLevel;
@@ -669,7 +672,10 @@ export function App(props: AppProps) {
     onRuntimeStateChange?.({ provider: currentProvider });
   }, [currentProvider, onRuntimeStateChange]);
   useEffect(() => {
-    if (thinkingLevel && !isThinkingLevelSupported(currentProvider, currentModel, thinkingLevel)) {
+    if (!thinkingLevel) {
+      const required = getRequiredThinkingLevel(currentModel);
+      if (required) setThinkingLevel(required);
+    } else if (!isThinkingLevelSupported(currentProvider, currentModel, thinkingLevel)) {
       setThinkingLevel(getNextThinkingLevel(currentProvider, currentModel, undefined));
     }
   }, [currentProvider, currentModel, thinkingLevel]);
@@ -851,7 +857,7 @@ export function App(props: AppProps) {
       props.subAgentManager?.rebindParentSession(sessionId) ?? Promise.resolve(),
     [props.subAgentManager],
   );
-  const { persistCompactedSession, persistNewMessages } = useSessionPersistence({
+  const { persistCheckpoint, persistNewMessages } = useSessionPersistence({
     sessionManagerRef,
     sessionPathRef,
     sessionStatsRef,
@@ -901,11 +907,18 @@ export function App(props: AppProps) {
     }
   }, [props.settingsFile]);
 
+  const authStorage = props.authStorage;
+  const resolveClaudeCode = useCallback(
+    async () =>
+      authStorage ? resolveClaudeCodeProcess(authStorage, currentProvider, props.cwd) : null,
+    [authStorage, currentProvider, props.cwd],
+  );
   const { compactionAbortRef, compactConversation, transformContext, recordProviderUsage } =
     useContextCompaction({
       currentModel,
       currentProvider,
-      authStorage: props.authStorage,
+      authStorage,
+      resolveClaudeCode,
       contextWindowOptions,
       activeApiKey,
       activeAccountId,
@@ -914,8 +927,7 @@ export function App(props: AppProps) {
       getId,
       approvedPlanPathRef,
       settingsRef,
-      messagesRef,
-      persistCompactedSession,
+      persistCheckpoint,
     });
 
   // ── Background task bar state (external store) ──────────
@@ -941,7 +953,6 @@ export function App(props: AppProps) {
 
   // Resolve fresh OAuth credentials before each agent loop run. Only wired up
   // when authStorage exists; without it the loop uses the static apiKey props.
-  const authStorage = props.authStorage;
   const resolveCredentials = useCallback(
     async (opts?: { forceRefresh?: boolean; rejectedToken?: string }) => {
       if (!authStorage) throw new Error("resolveCredentials called without authStorage");
@@ -967,17 +978,20 @@ export function App(props: AppProps) {
       model: currentModel,
       tools: currentTools,
       webSearch: props.webSearch,
+      getTransportSessionId: () => sessionStatsRef.current.sessionId,
       maxTokens: props.maxTokens,
       supportsImages: getModel(currentModel)?.supportsImages ?? true,
-      supportsVideo: getModel(currentModel)?.supportsVideo ?? false,
+      supportsVideo: getModelMedia(currentModel, activeAccountId, activeBaseUrl).supportsVideo,
       thinking: thinkingLevel,
       apiKey: activeApiKey,
       baseUrl: activeBaseUrl,
       accountId: activeAccountId,
       resolveCredentials: authStorage ? resolveCredentials : undefined,
-      resolveClaudeCode: authStorage
-        ? () => resolveClaudeCodeProcess(authStorage, currentProvider, props.cwd)
-        : undefined,
+      resolveClaudeCode,
+      getCompactionSettings: () => ({
+        threshold: settingsRef.current?.get("compactThreshold"),
+        compactAtTokens: settingsRef.current?.get("compactAtTokens"),
+      }),
       transformContext,
       getLoopBreakMessage: (stats, stage) => {
         if (!idealReviewEnabledRef.current) return null;
@@ -1005,7 +1019,12 @@ export function App(props: AppProps) {
     },
     {
       onComplete: useCallback(() => {
-        persistNewMessages();
+        void persistNewMessages().catch((err: unknown) => {
+          setLiveItems((prev) => [
+            ...prev,
+            toErrorItem(err, getId(), "Could not save conversation"),
+          ]);
+        });
         // Auto-clear plan progress and approved plan when all steps are completed
         const steps = planStepsRef.current;
         if (steps.length > 0 && steps.every((s) => s.completed)) {
@@ -1755,7 +1774,7 @@ export function App(props: AppProps) {
       // enough — some models (notably Opus) treat each [DONE:n] as a
       // natural completion boundary regardless. The stuck-guard caps
       // nudges per step so a genuinely blocked agent surfaces.
-      getFollowUpMessages: useCallback(() => {
+      getFollowUpMessages: useCallback(async () => {
         const childCompletionFollowUp = buildSubAgentCompletionFollowUp(props.subAgentManager);
 
         // Background processes started this run and never read block
@@ -1766,7 +1785,7 @@ export function App(props: AppProps) {
         const gateFollowUp = budgetGateTurn(
           buildHostCompletionGateFollowUp(
             childCompletionFollowUp,
-            props.processManager?.list() ?? [],
+            (await props.processManager?.listForCompletion(runStartedAt)) ?? [],
             runStartedAt,
             processGateRef.current,
           ),
@@ -1811,6 +1830,7 @@ export function App(props: AppProps) {
         (
           reason: "max_tokens" | "refusal" | "provider_error" | "empty_response",
           continued: boolean,
+          outputLimit?: boolean,
         ) => {
           const text =
             reason === "max_tokens"
@@ -1820,7 +1840,9 @@ export function App(props: AppProps) {
               : reason === "refusal"
                 ? TRUNCATED_REFUSAL_NOTICE_TEXT
                 : reason === "empty_response"
-                  ? TRUNCATED_EMPTY_RESPONSE_NOTICE_TEXT
+                  ? outputLimit
+                    ? TRUNCATED_OUTPUT_LIMIT_NOTICE_TEXT
+                    : TRUNCATED_EMPTY_RESPONSE_NOTICE_TEXT
                   : TRUNCATED_PROVIDER_ERROR_NOTICE_TEXT;
           setLiveItems((prev) => [
             ...prev,
@@ -2003,11 +2025,7 @@ export function App(props: AppProps) {
           compactConversation: async () => {
             const ac = new AbortController();
             compactionAbortRef.current = ac;
-            const compacted = await compactConversation(messagesRef.current, ac.signal);
-            if (!ac.signal.aborted && compacted !== messagesRef.current) {
-              messagesRef.current = compacted;
-              await persistCompactedSession(compacted);
-            }
+            messagesRef.current = await compactConversation(messagesRef.current, ac.signal);
             if (compactionAbortRef.current === ac) compactionAbortRef.current = null;
           },
           quit: showSessionSummaryAndExit,
@@ -2065,6 +2083,8 @@ export function App(props: AppProps) {
 
       if (
         await submitPromptCommand({
+          accountId: activeAccountId,
+          baseUrl: activeBaseUrl,
           trimmed,
           inputImages,
           currentModel,
@@ -2096,7 +2116,11 @@ export function App(props: AppProps) {
       const videoCount = inputImages.filter((img) => img.kind === "video").length;
       const modelInfo = getModel(currentModel);
       const modelSupportsImages = modelInfo?.supportsImages ?? true;
-      const modelSupportsVideo = modelInfo?.supportsVideo ?? false;
+      const modelSupportsVideo = getModelMedia(
+        currentModel,
+        activeAccountId,
+        activeBaseUrl,
+      ).supportsVideo;
       const userContent = buildUserContentWithAttachments(
         input,
         inputImages,
@@ -2201,6 +2225,8 @@ export function App(props: AppProps) {
       }
     },
     [
+      activeAccountId,
+      activeBaseUrl,
       agentLoop,
       compactConversation,
       currentModel,
@@ -2290,7 +2316,8 @@ export function App(props: AppProps) {
               next = prev.filter((t) => t.name !== "web_search");
             } else if (newProvider !== "anthropic" && !hasWebSearch) {
               // Switching FROM anthropic — add client-side web_search
-              next = [...prev, createWebSearchTool()];
+              const search = props.tools.find((tool) => tool.name === "web_search");
+              next = [...prev, search ?? createWebSearchTool()];
             }
             rebuildPromptWithTools(next);
             return next;
@@ -2354,28 +2381,16 @@ export function App(props: AppProps) {
         })();
       }
 
-      // The `read` tool's video capability (its description + native-video
-      // execute path) is baked in at creation from the model's `maxVideoBytes`.
-      // Switching to/from a video-capable model (e.g. text-only MiMo-V2.5-Pro →
-      // omnimodal MiMo-V2.5) must rebuild it, or the tool keeps telling the model
-      // it can't watch video. Rebuild reuses the read tracker, so read-before-edit
-      // history survives. Provider-change rebuilds the prompt above; this covers
-      // same-provider model switches too.
-      setCurrentModel((prevModel) => {
-        if (
-          props.rebuildReadTool &&
-          getVideoByteLimit(prevModel) !== getVideoByteLimit(newModelId)
-        ) {
-          const newReadTool = props.rebuildReadTool(newModelId);
-          setCurrentTools((prev) => {
-            const next = prev.map((tool) => (tool.name === "read" ? newReadTool : tool));
-            currentToolsRef.current = next;
-            void replaceSystemPrompt({ tools: next });
-            return next;
-          });
-        }
-        return newModelId;
-      });
+      // Equal video limits don't imply equal audio support or credential requirements.
+      if (props.rebuildReadTool && prevModelId !== newModelId) {
+        const read = props.rebuildReadTool(newModelId);
+        setCurrentTools((prev) => {
+          const next = prev.map((tool) => (tool.name === "read" ? read : tool));
+          rebuildPromptWithTools(next);
+          return next;
+        });
+      }
+      setCurrentModel(newModelId);
       const modelInfo = getModel(newModelId);
       const displayName = modelInfo?.name ?? newModelId;
       setLiveItems((prev) => [
@@ -2414,6 +2429,7 @@ export function App(props: AppProps) {
       props.credentialsByProvider,
       props.authStorage,
       props.rebuildReadTool,
+      props.tools,
       replaceSystemPrompt,
     ],
   );
@@ -3023,17 +3039,9 @@ export function App(props: AppProps) {
           approvedPlanPath: planPath,
         });
 
-        // Create a new session file BEFORE remount so the new tree
-        // picks it up via sessionStore.sessionPath.
-        let newSessionPath: string | undefined;
-        const sm = sessionManagerRef.current;
-        if (sm) {
-          const s = await sm.create(props.cwd, currentProvider, currentModel);
-          newSessionPath = s.path;
-          sessionStatsRef.current.sessionId = s.id;
-          if (props.sessionStore) props.sessionStore.sessionId = s.id;
-          await props.subAgentManager?.resetParentSession(s.id);
-        }
+        const messages: Message[] = [{ role: "system", content: newPrompt }];
+        const session = await persistCheckpoint({ kind: "plan", messages });
+        if (session) await props.subAgentManager?.resetParentSession(session.id);
 
         if (props.resetUI && props.sessionStore) {
           // Clear the overlay so the new mount lands on the chat,
@@ -3041,13 +3049,12 @@ export function App(props: AppProps) {
           props.sessionStore.overlay = null;
           props.sessionStore.planAutoExpand = false;
           props.resetUI({
-            wipeSession: true,
-            messages: [{ role: "system" as const, content: newPrompt }],
+            messages,
             approvedPlanPath: planPath,
             planSteps: steps,
-            sessionPath: newSessionPath,
+            sessionPath: session?.path,
             pendingAction: {
-              prompt: "The plan has been approved. Implement it now, following each step in order.",
+              prompt: IMPLEMENT_PLAN_PROMPT,
               planEvent: { event: "approved" },
             },
           });
@@ -3058,26 +3065,14 @@ export function App(props: AppProps) {
         approvedPlanPathRef.current = planPath;
         planStepsRef.current = steps;
         setPlanSteps(steps);
-        clearPendingHistory();
-        setHistory([{ kind: "banner", id: "banner" }]);
-        setLiveItems([]);
         setPlanAutoExpand(false);
         setOverlay(null);
-        messagesRef.current = [{ role: "system" as const, content: newPrompt }];
+        messagesRef.current = messages;
         agentLoop.reset();
-        persistedIndexRef.current = messagesRef.current.length;
-        if (newSessionPath) sessionPathRef.current = newSessionPath;
-        setLiveItems([
-          {
-            kind: "info",
-            text: "Plan approved — starting fresh session for implementation",
-            id: getId(),
-          },
-        ]);
+        persistedIndexRef.current = messages.length;
+        setLiveItems((prev) => [...prev, { kind: "plan_event", event: "approved", id: getId() }]);
         setDoneStatus(null);
-        await agentLoop.run(
-          "The plan has been approved. Implement it now, following each step in order.",
-        );
+        await agentLoop.run(IMPLEMENT_PLAN_PROMPT);
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
         log("ERROR", "error", errMsg);

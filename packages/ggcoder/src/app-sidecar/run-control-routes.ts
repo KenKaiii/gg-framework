@@ -1,3 +1,4 @@
+import type { QueuedNextEdit, StoppedDraft } from "@kenkaiiii/gg-protocol";
 import type http from "node:http";
 import { resolveFastModeModel, type Provider, type ThinkingLevel } from "@kenkaiiii/gg-ai";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@kenkaiiii/gg-core";
 import { openCodeCatalogs } from "@kenkaiiii/gg-engine/internal/core/opencode-catalog-store.js";
 import { setGoalStopped } from "@kenkaiiii/gg-engine/internal/core/goals-store.js";
+import { draftAttachment } from "./attachments.js";
 import { readBody, json } from "./http.js";
 import {
   ALL_PROVIDERS,
@@ -37,6 +39,136 @@ export function stopSource(raw: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Stop the run in flight. Unless `keepQueue`, the queue drains into the
+ * draft once per run; a stopped run leaves a "stopped" row saying how.
+ */
+export async function stopActiveRun(
+  ctx: SessionRouteContext,
+  source: string | null,
+  opts: { keepQueue?: boolean } = {},
+): Promise<{
+  result: Awaited<ReturnType<SessionRouteContext["runLifecycle"]["cancel"]>>;
+  drained: string;
+  draft?: StoppedDraft;
+}> {
+  log("INFO", "run-control", "stop requested", {
+    source: source ?? "unknown",
+    running: String(ctx.runLifecycle.running),
+  });
+  // Even between task runs, cancellation stops the sweep. Active provider
+  // ownership invokes the full abort hook exactly once through lifecycle.
+  ctx.taskRunAll = false;
+  ctx.autopilotCancelled = true;
+  ctx.stopFixAll();
+  if (!ctx.runLifecycle.running) {
+    ctx.kenAutoAbort.abort();
+    ctx.kenAutoAbort = new AbortController();
+    ctx.kenAutoSession?.setSignal(ctx.kenAutoAbort.signal);
+  }
+  if (!opts.keepQueue) {
+    // An upload still being prepared must not start a turn after Stop settles.
+    ctx.sendNextEpoch = (ctx.sendNextEpoch ?? 0) + 1;
+    const generation = ctx.runLifecycle.generation;
+    if (!ctx.pendingCancelDrain || ctx.pendingCancelDrain.generation !== generation) {
+      const draft: StoppedDraft = { ids: [], attachments: [] };
+      const text = ctx.session.drainQueue((id, attachments, turns) => {
+        draft.ids.push(id);
+        if (turns?.length) (draft.conversationTurns ??= []).push(...turns);
+        for (const attachment of attachments) {
+          const { kind, name, mediaType, data } = draftAttachment(attachment);
+          // The redactor caps individual strings at 1M; only return bytes to the stopping client.
+          const chunks: string[] = [];
+          for (let i = 0; i < data.length; i += 524288) chunks.push(data.slice(i, i + 524288));
+          draft.attachments.push({ kind, name, mediaType, chunks });
+        }
+      });
+      ctx.pendingCancelDrain = { generation, text, ...(draft.ids.length ? { draft } : {}) };
+      ctx.broadcast("queued", {
+        count: 0,
+        messages: [],
+        ...(draft.ids.length ? { returnedIds: draft.ids } : {}),
+      });
+    }
+  }
+  const pending = opts.keepQueue ? null : ctx.pendingCancelDrain;
+  const result = await ctx.runLifecycle.cancel(ctx.CANCEL_TIMEOUT_MS);
+  if (result.status === "cancelled") {
+    // The transcript says the run was stopped, and how, now and on reopen.
+    void ctx.session.persistAppMarker("run_stopped", { source }).catch(() => {});
+    ctx.broadcast("run_stopped", { source });
+  }
+  return {
+    result,
+    drained: pending?.text ?? "",
+    ...(pending?.draft ? { draft: pending.draft } : {}),
+  };
+}
+
+function readQueuedId(raw: string, res: http.ServerResponse): Record<string, unknown> | null {
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    json(res, 400, { error: "invalid JSON body" });
+    return null;
+  }
+  if (typeof body?.id !== "string" || !body.id.trim()) {
+    json(res, 400, { error: "missing queued message id" });
+    return null;
+  }
+  return body;
+}
+
+export function parseQueuedNext(value: unknown, res: http.ServerResponse): QueuedNextEdit | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    json(res, 400, { error: "Invalid Send next options" });
+    return null;
+  }
+  const { model, confirmPaid, text } = value as Record<string, unknown>;
+  if (
+    Object.keys(value).some((key) => !["model", "confirmPaid", "text"].includes(key)) ||
+    (text !== undefined && typeof text !== "string") ||
+    (model != null && (typeof model !== "string" || !model.trim())) ||
+    (confirmPaid !== undefined && (typeof confirmPaid !== "boolean" || !model))
+  ) {
+    json(res, 400, { error: "Invalid Send next options" });
+    return null;
+  }
+  const edit: QueuedNextEdit = typeof text === "string" ? { text } : {};
+  if (model === null) edit.model = null;
+  if (typeof model === "string") {
+    const target = getModel(model);
+    if (!target || (!ALL_PROVIDERS.includes(target.provider) && target.provider !== "local")) {
+      json(res, 404, { error: "Unknown queued model" });
+      return null;
+    }
+    if (target.billing?.paid && confirmPaid !== true) {
+      json(res, 409, {
+        error: `${target.name} spends real money: ${target.billing.detail} Confirm before queuing.`,
+        requiresPaidConfirmation: true,
+        billing: target.billing,
+      });
+      return null;
+    }
+    edit.model = model;
+    if (target.billing?.paid) edit.confirmPaid = true;
+  }
+  return edit;
+}
+
+export function drainIfIdle(ctx: SessionRouteContext): void {
+  if (!ctx.running && !ctx.autopilotActive && !ctx.runClaim.active) void ctx.runStrandedQueue();
+}
+
+function broadcastQueued(
+  ctx: SessionRouteContext,
+): ReturnType<typeof ctx.session.listQueuedMessages> {
+  const queued = ctx.session.listQueuedMessages();
+  ctx.broadcast("queued", { count: queued.length, messages: queued });
+  return queued;
 }
 
 /** How long the ChatGPT plan's model list is trusted before it is read again. */
@@ -117,11 +249,54 @@ export function resolveThinkingRequest(
     return { ok: true, level: getNextThinkingLevel(provider, model, current) };
   }
   const level = (body as { level: unknown }).level;
-  if (level === null) return { ok: true, level: undefined };
+  if (level === null) {
+    return getModel(model)?.requiresThinking
+      ? { ok: false, error: `${model} requires adaptive thinking` }
+      : { ok: true, level: undefined };
+  }
   if (typeof level !== "string") return { ok: false, error: "level must be a string or null" };
   const match = getSupportedThinkingLevels(provider, model).find((l) => l === level);
   if (!match) return { ok: false, error: `${model} doesn't support thinking level "${level}"` };
   return { ok: true, level: match };
+}
+
+// Keep model changes, reasoning saves and their broadcasts in request order per session.
+function queueSelection(
+  ctx: SessionRouteContext,
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  apply: (raw: string) => Promise<void>,
+): void {
+  const body = readBody(req, res);
+  ctx.selectionQueue = ctx.selectionQueue
+    .then(async () => {
+      const raw = await body;
+      if (raw !== null) await apply(raw);
+    })
+    .catch((err: unknown) => {
+      log("WARN", "app-sidecar", "failed to apply model selection", { err: String(err) });
+      if (!res.headersSent) json(res, 500, { error: "Could not apply the model settings" });
+    });
+}
+
+async function saveSelection(
+  ctx: SessionRouteContext,
+  change: "model" | "thinking",
+): Promise<void> {
+  const { provider, model } = ctx.session.getState();
+  const thinkingLevel = ctx.session.getThinkingLevel();
+  // This is only the starting pick for new sessions. Existing ones restore their own records.
+  try {
+    await saveProjectModelPrefs(
+      ctx.cwd,
+      { provider, model, thinkingEnabled: !!thinkingLevel, thinkingLevel },
+      change === "thinking",
+    );
+  } catch (err) {
+    log("WARN", "app-sidecar", "failed to persist project defaults", { err: String(err) });
+  }
+  if (change === "model") await persistModelSelection(ctx.paths.settingsFile, provider, model);
+  await persistThinkingLevel(ctx.paths.settingsFile, thinkingLevel);
 }
 
 export function handleRunControlRoutes(
@@ -158,6 +333,7 @@ export function handleRunControlRoutes(
               name: m.name,
               provider: m.provider,
               ...(m.billing ? { billing: m.billing } : {}),
+              ...(m.requiresThinking ? { requiresThinking: true } : {}),
               // Listed, but can't run on what's connected; the picker says why.
               ...(reason ? { unavailable: reason } : {}),
             };
@@ -186,8 +362,7 @@ export function handleRunControlRoutes(
   }
 
   if (method === "POST" && url === "/model") {
-    void readBody(req, res).then(async (raw) => {
-      if (raw === null) return;
+    queueSelection(ctx, req, res, async (raw) => {
       let modelId: string;
       let confirmPaid: boolean;
       try {
@@ -214,7 +389,7 @@ export function handleRunControlRoutes(
         });
         return;
       }
-      if (ctx.running) {
+      if (ctx.running || ctx.drainingStrandedQueue) {
         json(res, 409, { error: "cannot switch model while running" });
         return;
       }
@@ -237,23 +412,13 @@ export function handleRunControlRoutes(
       }
       // Clamp the reasoning level to what the new model supports (mirrors the
       // CLI): keep thinking on at the first supported tier if it was on but
-      // the prior level is unsupported here; leave it off if it was off.
+      // the prior level is unsupported here. Required thinking is set by switchModel.
       const prevLevel = ctx.session.getThinkingLevel();
       if (prevLevel && !isThinkingLevelSupported(target.provider, target.id, prevLevel)) {
         ctx.session.setThinkingLevel(getNextThinkingLevel(target.provider, target.id, undefined));
+        await ctx.session.recordThinkingLevel();
       }
-      // Persist per-project so THIS window/project restores its own model on
-      // restart (not the single global slot every window shares). Keep the
-      // global write too as a "last used" fallback for never-opened projects
-      // and so the CLI stays in sync.
-      await saveProjectModelPrefs(ctx.cwd, {
-        provider: target.provider,
-        model: target.id,
-        thinkingEnabled: !!ctx.session.getThinkingLevel(),
-        thinkingLevel: ctx.session.getThinkingLevel() ?? undefined,
-      });
-      await persistModelSelection(ctx.paths.settingsFile, target.provider, target.id);
-      await persistThinkingLevel(ctx.paths.settingsFile, ctx.session.getThinkingLevel());
+      await saveSelection(ctx, "model");
       const payload = {
         thinkingLevel: ctx.session.getThinkingLevel() ?? null,
         supportedThinkingLevels: getSupportedThinkingLevels(target.provider, target.id),
@@ -270,7 +435,6 @@ export function handleRunControlRoutes(
       // the footer's context meter rescales immediately.
       ctx.broadcast("extras", ctx.footerExtras());
       json(res, 200, { provider: target.provider, model: target.id, ...payload });
-      void ctx.trophies.count("modelSwitches", ctx.sessionId);
     });
     return true;
   }
@@ -331,7 +495,6 @@ export function handleRunControlRoutes(
           provider: target.provider,
           model: target.id,
         });
-        void ctx.trophies.count("kenPins", ctx.sessionId);
       }
       const payload = ctx.kenStatePayload();
       ctx.broadcast("ken_model_change", payload);
@@ -350,17 +513,9 @@ export function handleRunControlRoutes(
   if (method === "POST" && url === "/queued/cancel") {
     void readBody(req, res).then((raw) => {
       if (raw === null) return;
-      let id: string;
-      try {
-        id = (JSON.parse(raw) as { id?: string }).id ?? "";
-      } catch {
-        json(res, 400, { error: "invalid JSON body" });
-        return;
-      }
-      if (!id.trim()) {
-        json(res, 400, { error: "missing queued message id" });
-        return;
-      }
+      const body = readQueuedId(raw, res);
+      if (!body) return;
+      const id = body.id as string;
       // `false` means it already drained into the run between render and
       // click. That is a race, not an error, so report it as a normal result
       // and let the client reconcile through the ordered event stream.
@@ -372,7 +527,67 @@ export function handleRunControlRoutes(
         ...(cancelled ? { cancelledId: id } : {}),
       });
       json(res, 200, { cancelled, queued });
-      if (cancelled) void ctx.trophies.count("queueCancels", ctx.sessionId);
+      if (cancelled && queued.length) drainIfIdle(ctx);
+    });
+    return true;
+  }
+
+  // Switch a queued message between steering this turn and waiting for the next.
+  if (method === "POST" && url === "/queued/mode") {
+    void readBody(req, res).then((raw) => {
+      if (raw === null) return;
+      const body = readQueuedId(raw, res);
+      if (!body) return;
+      if (body.mode !== "steer" && body.mode !== "next") {
+        json(res, 400, { error: "mode must be steer or next" });
+        return;
+      }
+      if (
+        body.model !== undefined ||
+        body.confirmPaid !== undefined ||
+        (body.edit !== undefined && body.mode !== "next")
+      ) {
+        json(res, 400, { error: "Model edits require Send next" });
+        return;
+      }
+      const edit = body.edit === undefined ? undefined : parseQueuedNext(body.edit, res);
+      if (edit === null) return;
+      const id = body.id as string;
+      const changed = edit
+        ? ctx.session.setQueuedMessageMode(id, "next", { edit })
+        : ctx.session.setQueuedMessageMode(id, body.mode);
+      json(res, 200, { changed, queued: broadcastQueued(ctx) });
+      if (edit && changed) drainIfIdle(ctx);
+    });
+    return true;
+  }
+
+  // Stop the run and start a fresh turn with this queued message first. The
+  // run's own end (prompt route or autopilot) drains the queue as new turns.
+  if (method === "POST" && url === "/queued/send-now") {
+    void (async () => {
+      const raw = await readBody(req, res);
+      if (raw === null) return;
+      const body = readQueuedId(raw, res);
+      if (!body) return;
+      const id = body.id as string;
+      if (!ctx.session.setQueuedMessageMode(id, "next", { front: true })) {
+        json(res, 200, { sent: false, queued: broadcastQueued(ctx) });
+        return;
+      }
+      broadcastQueued(ctx);
+      if (ctx.running || ctx.autopilotActive) {
+        const { result } = await stopActiveRun(ctx, "send_now", { keepQueue: true });
+        if (result.status === "failed") {
+          json(res, 504, { error: "cancel_failed", reason: result.reason });
+          return;
+        }
+      }
+      // The run may have ended on its own just before the stop landed.
+      if (!ctx.running && !ctx.autopilotActive) void ctx.runStrandedQueue();
+      json(res, 200, { sent: true });
+    })().catch((error) => {
+      json(res, 500, { error: error instanceof Error ? error.message : String(error) });
     });
     return true;
   }
@@ -395,7 +610,6 @@ export function handleRunControlRoutes(
       // Push the updated task list right away rather than waiting for the poll.
       ctx.broadcast("tasks", { tasks: ctx.session.listBackgroundProcesses() });
       json(res, 200, { message });
-      void ctx.trophies.count("processKills", ctx.sessionId);
     });
     return true;
   }
@@ -422,7 +636,6 @@ export function handleRunControlRoutes(
         ...(body.cwd ? { cwd: body.cwd } : {}),
       });
       json(res, result.ok ? 200 : 400, result);
-      if (result.ok) void ctx.trophies.count("transcriptImports", ctx.sessionId);
     });
     return true;
   }
@@ -432,9 +645,8 @@ export function handleRunControlRoutes(
     // mid-run change cannot affect the turn the user is watching — it just
     // persists a level the footer then reports for a run that never used it.
     // Locked like POST /model; the footer button is disabled to match.
-    void readBody(req, res).then((raw) => {
-      if (raw === null) return;
-      if (ctx.running) {
+    queueSelection(ctx, req, res, async (raw) => {
+      if (ctx.running || ctx.drainingStrandedQueue) {
         json(res, 409, { error: "cannot change reasoning level while running" });
         return;
       }
@@ -451,21 +663,14 @@ export function handleRunControlRoutes(
       }
       const next = resolved.level;
       ctx.session.setThinkingLevel(next);
-      // Persist per-project so THIS window restores its thinking state on
-      // restart; keep the global write as a fallback (mirrors the CLI).
-      void saveProjectModelPrefs(ctx.cwd, {
-        provider: st.provider,
-        model: st.model,
-        thinkingEnabled: !!next,
-        thinkingLevel: next ?? undefined,
-      }).then(() => persistThinkingLevel(ctx.paths.settingsFile, next));
+      await ctx.session.recordThinkingLevel();
+      await saveSelection(ctx, "thinking");
       const payload = {
         thinkingLevel: next ?? null,
         supportedThinkingLevels: getSupportedThinkingLevels(st.provider, st.model),
       };
       ctx.broadcast("thinking_change", payload);
       json(res, 200, payload);
-      void ctx.trophies.count("thinkingChanges", ctx.sessionId);
     });
     return true;
   }
@@ -488,28 +693,7 @@ export function handleRunControlRoutes(
       const raw = await readBody(req, res);
       if (raw === null) return;
       const source = stopSource(raw);
-      log("INFO", "run-control", "stop requested", {
-        source: source ?? "unknown",
-        running: String(ctx.runLifecycle.running),
-      });
-      // Even between task runs, cancellation stops the sweep. Active provider
-      // ownership invokes the full abort hook exactly once through lifecycle.
-      ctx.taskRunAll = false;
-      ctx.autopilotCancelled = true;
-      ctx.stopFixAll();
-      if (!ctx.runLifecycle.running) {
-        ctx.kenAutoAbort.abort();
-        ctx.kenAutoAbort = new AbortController();
-        ctx.kenAutoSession?.setSignal(ctx.kenAutoAbort.signal);
-      }
-
-      const generation = ctx.runLifecycle.generation;
-      if (!ctx.pendingCancelDrain || ctx.pendingCancelDrain.generation !== generation) {
-        ctx.pendingCancelDrain = { generation, text: ctx.session.drainQueue() };
-        ctx.broadcast("queued", { count: 0, messages: [] });
-      }
-      const result = await ctx.runLifecycle.cancel(ctx.CANCEL_TIMEOUT_MS);
-      const drained = ctx.pendingCancelDrain.text;
+      const { result, drained, draft } = await stopActiveRun(ctx, source);
       if (result.status === "failed") {
         ctx.broadcast("cancel_failed", {
           error: "cancel_failed",
@@ -521,6 +705,7 @@ export function handleRunControlRoutes(
           reason: result.reason,
           runState: ctx.runLifecycle.state,
           drained,
+          draft,
         });
         return;
       }
@@ -528,13 +713,8 @@ export function handleRunControlRoutes(
         cancelled: result.status === "cancelled",
         runState: ctx.runLifecycle.state,
         drained,
+        draft,
       });
-      if (result.status === "cancelled") {
-        void ctx.trophies.count("cancels", ctx.sessionId);
-        // The transcript says the run was stopped, and how, now and on reopen.
-        void ctx.session.persistAppMarker("run_stopped", { source }).catch(() => {});
-        ctx.broadcast("run_stopped", { source });
-      }
       // A goal the user stopped stays stopped: reopening it mustn't rerun
       // the turn they cancelled as if the app had crashed mid-work.
       const goal = ctx.goal;
@@ -581,7 +761,6 @@ export function handleRunControlRoutes(
         });
         // The new conversation's file, so a daemon restart reopens it.
         json(res, 200, { ok: true, sessionPath: ctx.session.getState().sessionPath ?? null });
-        void ctx.trophies.count("newSessions", ctx.sessionId);
       })
       .catch((err) => {
         json(res, 500, { error: err instanceof Error ? err.message : String(err) });
@@ -589,15 +768,7 @@ export function handleRunControlRoutes(
     return true;
   }
 
-  // Accept an approved plan and begin implementation in a FRESH session
-  // (mirrors the CLI's handleApprovePlan). The plan-mode conversation — all the
-  // research, file reads, and exploration done while drafting — must NOT bleed
-  // into the build, or it bloats the context and distracts the model. So:
-  //   1. newSession() wipes history + starts a new session file.
-  //   2. setApprovedPlan() bakes the plan into the fresh system prompt so the
-  //      model emits `[DONE:n]` markers the plan-progress widget reads.
-  //   3. session_reset tells the webview to clear its transcript; it then runs
-  //      the "implement it now" prompt in the clean session.
+  // Leave planning research out of the build context but keep it in the displayed conversation.
   if (method === "POST" && url === "/plan/accept") {
     void readBody(req, res).then(async (raw) => {
       if (raw === null) return;
@@ -644,7 +815,6 @@ export function handleRunControlRoutes(
         });
         ctx.broadcast("plan_progress", ctx.planProgressPayload());
         json(res, 200, { ok: true, planTotal });
-        void ctx.trophies.count("plansApproved", ctx.sessionId);
       } catch (err) {
         json(res, 500, { error: err instanceof Error ? err.message : String(err) });
       }

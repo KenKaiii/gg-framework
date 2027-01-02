@@ -13,8 +13,9 @@ import { useEffect, useRef } from "react";
 import type { PlayCritter } from "./agent";
 import { asciiHash } from "./ascii-ground";
 import { ASCII_FAMILY } from "./ascii-metrics";
+import { ICON_GRID, ICONS } from "./icons";
 import { dotLookFor } from "./CritterMark";
-import { TINT_FALLBACK, drawDots, motionFor, type CritterMood } from "./dot-critter";
+import { TINT_FALLBACK, drawCritter, motionFor, type CritterMood } from "./dot-critter";
 import { heatRgb, inkRgb, mixRgb, tokenRgb, useThemeName } from "./studio-ink";
 import { TERRAINS, pickTerrain, terrainGlyph } from "./terrain";
 import { prefersReducedMotion } from "./transcript-motion";
@@ -37,6 +38,8 @@ export const CREW_HEIGHT = 72;
 const ROW = 8;
 const FONT_PX = 8;
 const IDLE_SIT_S = 60;
+const replyPath = ICONS["chat-dots"].match(/ d="([^"]+)"/)?.[1];
+const reply = typeof Path2D !== "undefined" && replyPath ? new Path2D(replyPath) : null;
 const BEAM_FRAME_S = 0.03;
 const BEAM_FRAMES = 18;
 const APPEAR_AT = 6;
@@ -121,7 +124,7 @@ interface Props {
   random?: () => number;
 }
 
-/** One crew critter as Play's dot creature, standing on `bottom` and facing its way. */
+/** One crew critter as a Softie, standing on `bottom` and facing its way. */
 function paintCritter(
   g: CanvasRenderingContext2D,
   w: Walker,
@@ -137,7 +140,7 @@ function paintCritter(
   // Its feet (y 30 of 32) on the floor, mirrored when it walks left.
   g.translate(w.dir < 0 ? x + box : x, bottom - box + (box * 2) / 32);
   g.scale(((w.dir < 0 ? -1 : 1) * box) / 32, box / 32);
-  drawDots(g, w.look, box, mood, t, rgb, still, { ...w.motion, react: -1 });
+  drawCritter(g, w.look, box, mood, t, rgb, still, { ...w.motion, react: -1 });
   g.restore();
 }
 
@@ -460,11 +463,12 @@ export function PlanCrew({
           mixRgb(own, heat, w.heat),
           still,
         );
-        if (sits) {
+        if (sits && reply) {
           g.save();
-          g.font = `bold 13px ${ASCII_FAMILY}`;
+          g.translate(w.x + ww / 2 - 7, fy - box * 0.8 - 13 + Math.sin(t * 2.4) * 1.5);
+          g.scale(14 / ICON_GRID, 14 / ICON_GRID);
           g.fillStyle = `rgb(${heat})`;
-          g.fillText("?", w.x + ww / 2 - 4, fy - box * 0.8 - 12 + Math.sin(t * 2.4) * 1.5);
+          g.fill(reply);
           g.restore();
         }
       });

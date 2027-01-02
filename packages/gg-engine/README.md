@@ -23,7 +23,7 @@ import { AgentSession } from "@kenkaiiii/gg-engine";
 
 const session = new AgentSession({
   provider: "anthropic",
-  model: "claude-sonnet-5-5",
+  model: "claude-sonnet-5-6",
   cwd: process.cwd(),
 });
 session.eventBus.on("text_delta", ({ text }) => process.stdout.write(text));

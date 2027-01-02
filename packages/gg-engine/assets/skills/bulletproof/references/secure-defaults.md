@@ -98,7 +98,7 @@ Do not invent constructions. Use a vetted library's high-level API.
 - Encode at the point of use, not on input. Escaping for HTML, SQL, shell, and JSON are different operations; a single "sanitize" pass at ingress is a false sense of safety.
 - Bound everything: body size, array length, string length, upload size, nesting depth, page size, and decompressed size.
 - Canonicalize paths with `realpath` and verify containment **after** resolution; reject `..` and absolute entries in archives.
-- For file uploads: validate content by sniffing, not by extension or client-supplied MIME; store outside the web root with generated names; never serve them from your app's origin if they can be HTML.
+- For file uploads: require an allowlisted extension, matching magic bytes and a successful parse of the format; never trust the client-supplied MIME; store outside the web root with generated names; never serve them from your app's origin if they can be HTML.
 
 ## Web response headers
 

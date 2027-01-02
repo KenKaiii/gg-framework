@@ -11,6 +11,7 @@ import {
   readScroll,
   saveScroll,
   selectorFor,
+  watchPageUrl,
   type LiveReport,
 } from "./page";
 import type { PageToApp } from "./protocol";
@@ -47,6 +48,27 @@ describe("live preview picker", () => {
 });
 
 describe("embedded picker (the app's preview panel)", () => {
+  it("updates the address on navigation without a polling delay", () => {
+    const navigation = Object.assign(new EventTarget(), { oncurrententrychange: null });
+    vi.stubGlobal("navigation", navigation);
+    const poll = vi.spyOn(window, "setInterval");
+    try {
+      const post = vi.fn();
+      const picker = createEmbeddedPicker(post);
+      watchPageUrl(picker.checkUrl);
+      history.pushState({}, "", "/cart");
+      navigation.dispatchEvent(new Event("currententrychange"));
+      expect(post).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "gg-embed:url", url: location.href }),
+      );
+      expect(poll).not.toHaveBeenCalled();
+    } finally {
+      history.replaceState({}, "", "/");
+      poll.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("only answers GG Coder's own window framing the page", () => {
     const parent = {} as Window;
     expect(isAppMessage(parent, "tauri://localhost", parent)).toBe(true);
@@ -203,10 +225,38 @@ describe("staying current", () => {
     expect(sources[0]!.closed).toBe(true);
   });
 
-  it("follows the leader's reloads without a connection of its own", async () => {
+  it("closes the stream when leaving and restores it once from the page cache", () => {
+    const open = vi.fn();
+    const close = vi.fn();
+    const stop = connectLiveChannel({
+      reload: vi.fn(),
+      EventSourceCtor: class {
+        constructor() {
+          open();
+        }
+        addEventListener() {}
+        close = close;
+      } as unknown as typeof EventSource,
+    });
+    try {
+      window.dispatchEvent(new PageTransitionEvent("pageshow"));
+      expect(open).toHaveBeenCalledTimes(1);
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+      expect(close).toHaveBeenCalledTimes(1);
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      expect(open).toHaveBeenCalledTimes(2);
+    } finally {
+      stop();
+    }
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps listening and can become leader after a canceled reload", async () => {
+    vi.useFakeTimers();
     const reload = vi.fn();
-    let deliver: ((e: { data: unknown }) => void) | null = null;
     const opened = vi.fn();
+    let takeLock!: () => Promise<void>;
+    const messages = new EventTarget();
     const stop = connectLiveChannel({
       reload,
       EventSourceCtor: class {
@@ -216,8 +266,54 @@ describe("staying current", () => {
         addEventListener() {}
         close() {}
       } as unknown as typeof EventSource,
-      // Another page holds the lock: this one never gets it.
-      locks: { request: () => new Promise(() => {}) } as unknown as LockManager,
+      locks: {
+        request: (_key: string, take: () => Promise<void>) => {
+          takeLock = take;
+          return new Promise(() => {});
+        },
+      } as unknown as LockManager,
+      BroadcastChannelCtor: class {
+        addEventListener = messages.addEventListener.bind(messages);
+        close() {}
+      } as unknown as typeof BroadcastChannel,
+    });
+    try {
+      for (let n = 0; n < 2; n++) {
+        messages.dispatchEvent(new MessageEvent("message", { data: "reload" }));
+      }
+      expect(reload).toHaveBeenCalledTimes(2);
+      const released = takeLock();
+      expect(opened).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(300);
+      expect(opened).toHaveBeenCalledTimes(1);
+      stop();
+      await released;
+    } finally {
+      stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("follows the leader's reloads without a connection of its own", async () => {
+    const reload = vi.fn();
+    let deliver: ((e: { data: unknown }) => void) | null = null;
+    const opened = vi.fn();
+    let takeLock!: () => Promise<void>;
+    const stop = connectLiveChannel({
+      reload,
+      EventSourceCtor: class {
+        constructor() {
+          opened();
+        }
+        addEventListener() {}
+        close() {}
+      } as unknown as typeof EventSource,
+      locks: {
+        request: (_key: string, take: () => Promise<void>) => {
+          takeLock = take;
+          return new Promise(() => {});
+        },
+      } as unknown as LockManager,
       BroadcastChannelCtor: class {
         addEventListener(_t: string, fn: (e: { data: unknown }) => void) {
           deliver = fn;
@@ -230,6 +326,49 @@ describe("staying current", () => {
     expect(opened).not.toHaveBeenCalled();
     deliver!({ data: "reload" });
     expect(reload).toHaveBeenCalledTimes(1);
+    const released = takeLock();
+    expect(opened).not.toHaveBeenCalled();
     stop();
+    await released;
   });
+});
+
+it("marks by keyboard and rejects a replaced target at the same selector", () => {
+  document.body.innerHTML = "<button>Save</button>";
+  const sent: PageToApp[] = [];
+  const picker = createEmbeddedPicker((m) => sent.push(m));
+  picker.receive({ type: "gg-embed:picking", on: true });
+  const button = document.querySelector("button")!;
+  button.focus();
+  for (const key of ["ArrowRight", "ArrowDown", "Enter"])
+    button.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey: true, bubbles: true }));
+  picker.receive({ type: "gg-embed:picking", on: false });
+  const msg = sent[0];
+  if (msg.type !== "gg-embed:picked" || !msg.placement) throw Error("no mark");
+  expect(msg.placement.box).toMatchObject({ width: 12, height: 12 });
+  const pins = [{ ...msg.element, ...msg.placement, id: 1 }];
+  button.textContent = "Delete";
+  picker.receive({ type: "gg-embed:marks", pins, active: 1, reveal: false });
+  expect(sent[1]).toEqual({ type: "gg-embed:checked", checks: [{ id: 1, moved: true }] });
+  picker.receive({ type: "gg-embed:marks", pins: [], active: null, reveal: false });
+});
+
+it("hiding browser chat returns clicks and the context menu to the page until restored", () => {
+  document.body.innerHTML = "<button>Save</button>";
+  const host = document.createElement("gg-live-preview");
+  const button = document.querySelector("button")!;
+  const post = vi.fn();
+  const picker = createEmbeddedPicker(post, host);
+  picker.receive({ type: "gg-embed:picking", on: true });
+  picker.setHidden(true);
+  expect(post).toHaveBeenCalledWith({ type: "gg-embed:picking", on: false });
+  post.mockClear();
+  const rightClick = () =>
+    button.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  button.click();
+  expect(rightClick()).toBe(true);
+  expect(post).not.toHaveBeenCalled();
+  picker.setHidden(false);
+  expect(rightClick()).toBe(false);
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "gg-embed:picked" }));
 });

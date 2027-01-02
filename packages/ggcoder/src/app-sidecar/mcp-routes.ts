@@ -30,7 +30,28 @@ export function handleMcpRoutes(
   if (method === "GET" && (url === "/mcp" || url.startsWith("/mcp?"))) {
     const targetCwd = new URL(url, `http://${ctx.host}`).searchParams.get("cwd") ?? ctx.cwd;
     void buildMcpRows(targetCwd, ctx.paths.settingsFile)
-      .then((servers) => json(res, 200, { servers }))
+      .then(async (servers) => {
+        // The probe owns a temporary client. Open sessions need their own live tools.
+        await Promise.all(
+          servers.map(async (server) => {
+            if (!server.ok) return;
+            const changes = await ctx.syncMcpServer(server.name, {
+              scope: server.scope,
+              cwd: targetCwd,
+            });
+            const failed = [...changes.values()].find(
+              (change) => change && !change.connected && !change.removed,
+            );
+            if (failed) {
+              server.ok = false;
+              server.toolCount = 0;
+              server.requiresAuth = failed.requiresAuth;
+              server.error = "An open session couldn't reconnect. Try Refresh again.";
+            }
+          }),
+        );
+        json(res, 200, { servers });
+      })
       .catch((err) => {
         log("ERROR", "app-sidecar", "buildMcpRows failed", {
           message: err instanceof Error ? err.message : String(err),

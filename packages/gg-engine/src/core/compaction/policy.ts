@@ -1,6 +1,8 @@
 import type { Provider } from "@kenkaiiii/gg-ai";
+import { getContextWindow, getModel, usesOpenAICodexTransport } from "@kenkaiiii/gg-core";
 
 export const DEFAULT_COMPACTION_THRESHOLD = 0.85;
+const CODEX_COMPACTION_THRESHOLD = 0.9;
 
 /**
  * Caps on the context window used for compaction TRIGGERING, per provider.
@@ -21,19 +23,12 @@ export const DEFAULT_COMPACTION_THRESHOLD = 0.85;
  * "uncapped" needs evidence too: automatic prompt caching with cheap cache
  * hits and no long-context tier, or measured fast turns at large sizes.
  * Providers with no evidence either way keep {@link DEFAULT_LATENCY_WINDOW_CAP}.
- * Verified 2026-10-16 against the vendors' agents in source (deepseek-harness,
- * gemini-cli, qwen-code, codex, CodeWhale's model/pricing tables) and docs.
  */
 const PROVIDER_WINDOW_CAPS: Partial<Record<Provider, number | "uncapped">> = {
   // Measured: TTFT 1.1s <50K → 3.6s at 700K–1M, ~100% cache reads over
-  // 26,000+ turns (session logs, 2026-10). No long-context price tier. Claude
+  // 26,000+ turns (session logs, 2026-10). Haiku API has its own price line.
   anthropic: "uncapped",
-  // Price line: once input passes 272K, OpenAI bills the WHOLE request at 2×
-  // input/cache and 1.5× output (OpenAI model pages, via CodeWhale pricing.rs
-  // OPENAI_LONG_CONTEXT_SURCHARGE_THRESHOLD). Codex itself stays under it,
-  // compacting at 90% of a 272K window (codex-rs/protocol/src/openai_models.rs
-  // auto_compact_token_limit). Trigger 231K on both routes: the API key's
-  // 1.05M window is capped here, the Codex OAuth route already passes 272K.
+  // API keys only: crossing 272K can reprice the whole request. ChatGPT uses the Codex window.
   openai: 272_000,
   // Measured slow: every turn re-prefilled the whole context on the Coding
   // Plan endpoint at ~3–5K tok/s (2026-09-22 sidecar log: 44–68s TTFT at 213K).
@@ -51,49 +46,22 @@ const PROVIDER_WINDOW_CAPS: Partial<Record<Provider, number | "uncapped">> = {
   // 150–200K, 12.5s at 200–250K (2,377 turns, session logs 2026-10/11), even
   // with 95–100% cache reads. Trigger 170K keeps turns under the cliff.
   xiaomi: 200_000,
-  // MiniMax-M3 doubles its price once input passes 512K (0.30 → 0.60 in, cache
-  // 0.06 → 0.12: CodeWhale pricing.rs MINIMAX_M3_LONG_CONTEXT_THRESHOLD, from
-  // MiniMax's pay-as-you-go page), and 512K is the guaranteed window; "1M" is
-  // up to. Trigger 435K stays under the line.
-  minimax: 512_000,
-  // Google's own Gemini CLI compresses at 50% of the window on this same
-  // Code Assist route (packages/cli/src/ui/constants.ts
-  // DEFAULT_COMPRESSION_THRESHOLD = 0.5; tokenLimit 1_048_576 for every
-  // Gemini model), and implicit caching on Code Assist is unverified. 616K ×
-  // 0.85 = 524K ≈ 50% of 1,048,576. Flash and Flash Lite are flat-priced at any
-  // prompt size; 3.1 Pro has its own price-line cap in MODEL_WINDOW_CAPS.
-  gemini: 616_000,
+  // M3.1 Flash has no M3 price guard (platform.minimax.io/docs/pricing/overview).
+  minimax: "uncapped",
+  // AI Studio API, not Code Assist: use the ordinary default except for Pro's price line.
+  gemini: "uncapped",
   // Price line: xAI bills the WHOLE request at 2× ($4 / $1 cached / $12) once a
   // grok-4.7 prompt reaches 200K tokens (docs.x.ai/developers/pricing;
   // CodeWhale pricing.rs GROK_4_6_LONG_CONTEXT_THRESHOLD = 200_000). Trigger
   // 170K stays under the line.
   xai: 200_000,
-  // Qwen's own agent (qwen-code) runs qwen3.8-max at a 1M window and compacts
-  // at 85% (chatCompressionService DEFAULT_PCT). OpenRouter lists cache reads
-  // at $0.25 vs $2.00 input and no long-context tier.
-  openrouter: "uncapped",
 };
 
-/**
- * Per-model caps, checked before the provider's rule: a model whose pricing
- * differs from the rest of its provider.
- */
-const MODEL_WINDOW_CAPS: Readonly<Record<string, number>> = {
-  // Price line: Gemini 3.1 Pro bills the WHOLE request at $4 / $18 instead of
-  // $2 / $12 once the prompt passes 200K tokens (Gemini API pricing); the
-  // Flash models stay flat. On a Code Assist licence this compacts earlier than
-  // Gemini CLI's 50%, which keeps API-key users off the higher rate.
-  "gemini-3.1-pro-preview": 200_000,
-};
-
-/** Conservative ceiling for providers with NO evidence either way (Sakana, and
- *  the Hugging Face and OpenCode gateways — whose served window, caching and
- *  long-context price tiers vary by backend).
- *  Only bites windows above ~470K; 200–272K windows are unaffected. */
+// Undocumented routes (Sakana, gateways and local endpoints) have no common cache guarantee.
 const DEFAULT_LATENCY_WINDOW_CAP = 400_000;
 
 /**
- * Default absolute trigger for every provider and model (settings
+ * Default absolute trigger outside ChatGPT plans (settings
  * `compactAtTokens` overrides it; set it higher to compact later). Measured on
  * claude-opus-5-5, 122K turns with ~100% cache reads: TTFT p50 1.1s <50K,
  * 1.9s at 200K, 2.8s at 400K, then 4.0–4.4s from 500K. gpt-6-astra (3.6s →
@@ -106,12 +74,21 @@ const DEFAULT_LATENCY_WINDOW_CAP = 400_000;
 export const DEFAULT_COMPACT_AT_TOKENS = 400_000;
 
 /** The effective trigger window cap for a provider (and model), if one applies. */
-export function resolveLatencyWindowCap(provider: Provider, model?: string): number | undefined {
-  const modelCap = model === undefined ? undefined : MODEL_WINDOW_CAPS[model];
-  if (modelCap !== undefined) return modelCap;
+export function resolveLatencyWindowCap(
+  provider: Provider,
+  model?: string,
+  claudeCode = false,
+): number | undefined {
+  // Haiku API jumps 5× above 100K (platform.claude.com/docs/en/about-claude/pricing).
+  if (provider === "anthropic" && model === "claude-haiku-5-5" && !claudeCode) return 100_000;
+  // Only M3 doubles past 512K (platform.minimax.io/docs/pricing/overview).
+  if (provider === "minimax" && model === "MiniMax-M3") return 512_000;
+  // Pro reprices the whole prompt (ai.google.dev/gemini-api/docs/pricing).
+  if (provider === "gemini" && model === "gemini-3.1-pro-preview") return 200_000;
+  // Qwen Code's 85% of 1M and OpenRouter's cheap cache hits apply to this snapshot only.
+  if (provider === "openrouter" && model === "qwen/qwen3.8-max-0902") return undefined;
   const rule = PROVIDER_WINDOW_CAPS[provider];
-  if (rule === "uncapped") return undefined;
-  return rule ?? DEFAULT_LATENCY_WINDOW_CAP;
+  return rule === "uncapped" ? undefined : (rule ?? DEFAULT_LATENCY_WINDOW_CAP);
 }
 
 export interface CompactionPolicy {
@@ -120,41 +97,75 @@ export interface CompactionPolicy {
   policyKey: string;
 }
 
-/** One trigger policy shared by app sessions and CLI compaction. */
-export function resolveCompactionPolicy(options: {
+interface CompactionPolicyOptions {
   provider: Provider;
   model: string;
   contextWindow: number;
   threshold?: number;
-  /** Absolute trigger ceiling (settings `compactAtTokens`; unset =
-   *  {@link DEFAULT_COMPACT_AT_TOKENS}). The trigger is
+  /** Absolute trigger ceiling (settings `compactAtTokens`). The trigger is
    *  min(threshold × window, compactAtTokens). Compaction collapses history to a summary plus
    *  a small recent tail, so the context lands far below this target and the
    *  trigger does not re-fire on the next turn. */
   compactAtTokens?: number;
   accountId?: string;
+  claudeCode?: boolean;
   approvedPlanPath?: string;
-}): CompactionPolicy {
-  const threshold =
-    Number.isFinite(options.threshold) && options.threshold! > 0 && options.threshold! < 1
-      ? options.threshold!
-      : DEFAULT_COMPACTION_THRESHOLD;
-  const latencyCap = resolveLatencyWindowCap(options.provider, options.model);
+}
+
+export function outputCapForRequest(
+  options: Omit<CompactionPolicyOptions, "contextWindow" | "approvedPlanPath"> & {
+    maxTokens: number;
+  },
+): number {
+  const { targetTokens } = resolveCompactionPolicy({
+    ...options,
+    contextWindow: getContextWindow(options.model, options),
+  });
+  // Codex's smaller route window limits input only; output fits in the model's total window.
+  const totalWindow = getContextWindow(options.model, { provider: options.provider });
+  const ceiling = getModel(options.model)?.maxOutputTokens ?? options.maxTokens;
+  return Math.max(1, Math.min(options.maxTokens, ceiling, totalWindow - targetTokens));
+}
+
+export function resolveCompactionPolicy(options: CompactionPolicyOptions): CompactionPolicy {
+  const codex = usesOpenAICodexTransport(options);
+  const configured = options.threshold ?? DEFAULT_COMPACTION_THRESHOLD;
+  let threshold = configured > 0 && configured < 1 ? configured : DEFAULT_COMPACTION_THRESHOLD;
+  // GG persists 0.85 even when unset. Codex uses 90%, or a lower user limit.
+  if (
+    codex &&
+    (threshold === DEFAULT_COMPACTION_THRESHOLD || threshold > CODEX_COMPACTION_THRESHOLD)
+  ) {
+    threshold = CODEX_COMPACTION_THRESHOLD;
+  }
+  const latencyCap = codex
+    ? undefined
+    : resolveLatencyWindowCap(options.provider, options.model, options.claudeCode);
   // The trigger fires against the latency-capped window when one applies —
   // min() keeps a provider-declared window smaller than the cap authoritative.
   const effectiveWindow = latencyCap
     ? Math.min(options.contextWindow, latencyCap)
     : options.contextWindow;
-  const windowTarget = Math.max(1, Math.ceil(effectiveWindow * threshold));
+  // Codex ModelInfo::auto_compact_token_limit uses integer division before applying lower limits.
+  const windowTarget = Math.max(
+    1,
+    codex && threshold === CODEX_COMPACTION_THRESHOLD
+      ? Math.floor((effectiveWindow * 9) / 10)
+      : Math.ceil(effectiveWindow * threshold),
+  );
+  const defaultLimit = codex ? windowTarget : DEFAULT_COMPACT_AT_TOKENS;
   const absoluteTarget =
     options.compactAtTokens !== undefined &&
     Number.isFinite(options.compactAtTokens) &&
     options.compactAtTokens > 0
       ? Math.ceil(options.compactAtTokens)
-      : DEFAULT_COMPACT_AT_TOKENS;
+      : defaultLimit;
   const targetTokens = Math.min(windowTarget, absoluteTarget);
-  const transport =
-    options.provider === "openai" && options.accountId ? "codex_oauth" : "public_api";
+  const transport = codex
+    ? "codex_oauth"
+    : options.provider === "anthropic" && options.claudeCode
+      ? "claude_code"
+      : "public_api";
   return {
     threshold,
     targetTokens,

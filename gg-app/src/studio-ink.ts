@@ -44,11 +44,23 @@ export function ink(alpha = 1): string {
 function subscribeTheme(onChange: () => void): () => void {
   if (typeof MutationObserver === "undefined") return () => {};
   const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme", "data-palette", "data-wallpaper"],
+  });
   return () => observer.disconnect();
 }
 
-const readTheme = (): string => document.documentElement.dataset.theme ?? "dark";
+export function useWindowScheme(): "light" | "dark" {
+  return useSyncExternalStore(subscribeTheme, () =>
+    document.documentElement.dataset.theme === "light" ? "light" : "dark",
+  );
+}
+
+const readTheme = (): string => {
+  const { theme, palette, wallpaper } = document.documentElement.dataset;
+  return `${theme ?? "dark"}:${palette ?? ""}:${wallpaper ?? ""}`;
+};
 
 /** The current theme name; canvases repaint when it changes. */
 export function useThemeName(): string {

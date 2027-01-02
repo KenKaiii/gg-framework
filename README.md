@@ -1,55 +1,53 @@
+<h1 align="center">
+  <img src="gg-app/installer/logo.png" alt="" width="96"><br>
+  GG Coder
+</h1>
+
 <p align="center">
-  <img src="gg-app/icon-source.png" alt="GG Coder app icon" width="128">
+  <strong>Finish coding tasks faster with fewer tokens.</strong><br>
+  GG Coder is an optimized AI framework with a desktop app and a CLI.
 </p>
 
 <p align="center">
-  <img src="docs/art/home.png" alt="GG Coder desktop home screen">
+  <a href="https://github.com/KenKaiii/gg-framework/releases/latest"><img src="https://img.shields.io/github/v/release/KenKaiii/gg-framework?style=flat&amp;label=Download&amp;labelColor=1d62b5&amp;color=e4f2ff" alt="GG Coder desktop release"></a>
+  <a href="https://github.com/KenKaiii/gg-framework"><img src="https://img.shields.io/github/stars/KenKaiii/gg-framework?style=flat&amp;label=Stars&amp;labelColor=1d62b5&amp;color=e4f2ff" alt="Star GG Coder on GitHub"></a>
+  <a href="https://github.com/KenKaiii/gg-framework/releases"><img src="https://img.shields.io/github/downloads/KenKaiii/gg-framework/total?style=flat&amp;label=App%20downloads&amp;labelColor=1d62b5&amp;color=e4f2ff" alt="Desktop app downloads"></a>
 </p>
 
 <p align="center">
-  <strong>Cause the other agents piss me off.</strong>
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a>
 </p>
 
 <p align="center">
-  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt-BR.md">Português</a> | <a href="README.de.md">Deutsch</a> | <a href="README.fr.md">Français</a>
+  <img src="docs/art/code.png" alt="GG Coder in Code mode with a new session in the gg-coder project" width="100%">
 </p>
 
-<p align="center">
-  <a href="https://github.com/KenKaiii/gg-framework/releases/latest"><img src="https://img.shields.io/github/v/release/KenKaiii/gg-framework?style=for-the-badge&label=Download&color=b0b6ff" alt="GG Coder desktop release"></a>
-  <a href="https://github.com/KenKaiii/gg-framework"><img src="https://img.shields.io/github/stars/KenKaiii/gg-framework?style=for-the-badge&label=Stars&color=yellow" alt="Star GG Coder on GitHub"></a>
-  <a href="https://github.com/KenKaiii/gg-framework/releases"><img src="https://img.shields.io/github/downloads/KenKaiii/gg-framework/total?style=for-the-badge&label=App%20downloads&color=2ecc71" alt="Desktop app downloads"></a>
-  <a href="https://www.npmjs.com/package/@kenkaiiii/ggcoder"><img src="https://img.shields.io/npm/dm/@kenkaiiii/ggcoder?style=for-the-badge&label=CLI%20downloads&color=2ecc71" alt="ggcoder npm downloads per month"></a>
-  <a href="https://www.npmjs.com/package/@kenkaiiii/ggcoder"><img src="https://img.shields.io/npm/v/@kenkaiiii/ggcoder?style=for-the-badge&label=CLI&color=blue" alt="ggcoder npm version"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg?style=for-the-badge" alt="AGPL-3.0 License"></a>
-  <a href="https://youtube.com/@kenkaidoesai"><img src="https://img.shields.io/badge/YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="YouTube"></a>
-  <a href="https://www.skool.com/kenkai"><img src="https://img.shields.io/badge/Skool-Raid%2B-b0b6ff?style=for-the-badge" alt="Raid+ on Skool"></a>
-  <a href="https://www.kenkais.com"><img src="https://img.shields.io/badge/Website-kenkais.com-b0b6ff?style=for-the-badge" alt="kenkais.com"></a>
-</p>
-
-GG Coder is a desktop coding agent that gets more out of the AI subscription you already pay for.
-
-> [!TIP]
-> **Want the step-by-step guide?**
->
-> - **Raid+:** land your first paying client in 90 days or your money back, plus private tools you won't find anywhere else: [skool.com/kenkai](https://www.skool.com/kenkai)
-> - **Want it built for you?** [work.kenkais.com](https://work.kenkais.com/)
-
-> ⭐ **If GG Coder saves you time or money, give it a star.** It's the main way other developers find it.
+When you code for hours every day, each extra request costs you time and tokens. Fewer tokens per task let you do more before you hit your subscription limit or spend less on API calls. And if you cut your wait by just 25 minutes a day, you get **over two hours back in a five-day week**.
 
 ## Why GG Coder
 
-The coding agents from the big AI providers are bloated: huge built-in instructions sent with every request, and little you can change beyond add-ons like skills. You pay for that bloat in usage, and you wait for it on every step.
+**Cause the other agents piss me off.**
 
-GG Coder runs the same powerful models without the bloat. The job gets done sooner and uses less: more out of your subscription, or a smaller API bill.
+A new interface around the same agent still sends the same prompts. GG Coder has its own [agent loop](packages/gg-agent/README.md) and [coding engine](packages/gg-engine/README.md). You can build on both without the desktop app.
 
-> [!NOTE]
-> **Faster doesn't mean more tokens per second.** Every agent below ran the same model, so the model itself was equally fast for all of them. What differs is the agent: how much it makes the model read and write, and how many steps it takes to finish. Less of both gets the job done sooner and uses less.
+### Switch models, keep your workflow
 
-<img src="docs/art/readme-usage.webp" alt="Where your usage goes: a bloated agent re-sends huge built-in instructions with every request, GG Coder sends a sliver and finishes in fewer requests" width="100%">
+When a better model comes along, you shouldn’t have to switch apps or rebuild your setup. In the same GG Coder project, you can plan a feature with Claude, review the diff with GPT, or run a local model.
 
-In a race of 20 agents on the same model, GG Coder finished first and used the least. Claude Code took 39% longer and used 169% more for the same work.
+Put your test commands in the project instructions, turn your release checklist into a skill, and connect your issue tracker through MCP. That setup stays with you when you change providers.
+
+### How GG Coder saves tokens and time
+
+Take a one-line fix. The model needs to know how to read and edit a file. It doesn’t need instructions for every tool it might ever use. GG Coder loads specialized tools on demand and keeps the start of the prompt stable so providers can reuse cached tokens.
+
+<img src="docs/art/readme-usage.webp" alt="Example: over four requests, 100 tokens of built-in instructions per request add up to 400 tokens, compared with 4,000 for a 1,000-token prompt." width="100%">
+
+We measured **time to a correct result**, not tokens per second. In our November 2026 benchmark, 20 agents ran the same seven tasks on Claude Haiku 5.5. GG Coder finished fastest and had the lowest cost.
 
 <img src="docs/art/readme-race.webp" alt="Same task, same model: GG Coder finishes in 102 s for $0.014, Claude Code takes 142 s and $0.037" width="100%">
+
+<details>
+<summary>View all 20 agents and how we tested them</summary>
 
 | Agent              | Time to finish | Usage           |
 | ------------------ | -------------- | --------------- |
@@ -76,11 +74,14 @@ In a race of 20 agents on the same model, GG Coder finished first and used the l
 
 <sub>Table: one full race on 4 November 2026. 20 agents, each on a current stable release (GG Coder v0.102.0), 7 tasks, 5 runs each (700 runs), all on Claude Haiku 5.5 with the same thinking setting. Every agent got the same prompts and a fresh copy of the project each run, and ran bare, GG Coder included: its own built-in prompt and tools, with no skills, plugins, MCP servers or custom instructions. The tasks use small test projects plus one question about Vite's codebase (v8.3.5), so no agent works on its own code. A run counts only if hidden tests pass or the answer is correct.</sub>
 
+</details>
+
+> ⭐ **If GG Coder saves you time or money, give it a star.** It's the main way other developers find it.
+
 ## Also included
 
-- **Done means checked.** Ken Autopilot keeps the work going until it's actually verified.
-- **Ship it properly, even as a beginner.** Coding is only part of it. One-click checks for security, compliance, data safety, accessibility, tests and more, so you don't need to know what to ask for.
 - **Your subscriptions.** Claude, ChatGPT, Kimi Code, MiniMax and MiMo plans, any API key, or local models.
+- **Ship it properly, even as a beginner.** Coding is only part of it. One-click checks for security, compliance, data safety, accessibility, tests and more, so you don't need to know what to ask for.
 - **Play:** one channel for all your projects. Its captain hands each job to a coder in the right project, watches your CI and pull requests, and stops for your approval before anything risky.
   <br><img src="docs/art/readme-play.webp" alt="A Play channel: the captain hands the fix to a coder, asks before pushing, then reports back" width="100%">
 - **GG Goals:** hand over a whole goal; a team of workers sees it through.
@@ -112,6 +113,10 @@ In a race of 20 agents on the same model, GG Coder finished first and used the l
 
 ## Build with the framework
 
+<a href="https://www.npmjs.com/package/@kenkaiiii/ggcoder"><img src="https://img.shields.io/npm/v/@kenkaiiii/ggcoder?style=flat&amp;label=CLI&amp;labelColor=1d62b5&amp;color=e4f2ff" alt="ggcoder npm version"></a>
+<a href="https://www.npmjs.com/package/@kenkaiiii/ggcoder"><img src="https://img.shields.io/npm/dm/@kenkaiiii/ggcoder?style=flat&amp;label=CLI%20downloads&amp;labelColor=1d62b5&amp;color=e4f2ff" alt="ggcoder npm downloads per month"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-e4f2ff?style=flat&amp;labelColor=1d62b5" alt="AGPL-3.0 License"></a>
+
 Want the engine without the desktop app? Use the same packages in your own apps. Install just what you need.
 
 - [**@kenkaiiii/gg-ai**](packages/gg-ai/README.md): Connect to AI providers and stream responses.
@@ -134,6 +139,8 @@ The package links above cover setup and usage. Licensed under AGPL-3.0: you can 
 Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) before you start.
 
 ## Learn with me
+
+[YouTube](https://youtube.com/@kenkaidoesai) · [Raid+](https://www.skool.com/kenkai) · [kenkais.com](https://www.kenkais.com)
 
 Want to make money with AI? **[Raid+](https://www.skool.com/kenkai)**: land your first paying client in 90 days or your money back, plus private tools you won't find anywhere else.
 

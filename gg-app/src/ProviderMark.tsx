@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { PROVIDER_MARKS, type ProviderMarkName } from "./provider-marks";
-import { SolarIcon } from "./SolarIcon";
+import { ICON_GRID, ICONS } from "./icons";
 
 const BY_PROVIDER: Readonly<Record<string, ProviderMarkName>> = {
   anthropic: "claude",
@@ -47,21 +47,24 @@ export function ProviderMark({
   // Gradient ids must be unique per copy, or a hidden copy blanks the others.
   const uid = useId().replace(/[^\w-]/g, "");
   const name = markFor(provider, endpoint);
-  if (!name) return <SolarIcon name="server" size={size} className="pmark" />;
-  const mark: { plain: string; color?: string } = PROVIDER_MARKS[name];
+  // Keep one SVG mounted as a session's server glyph resolves to its provider mark.
+  const mark: { plain: string; color?: string } = name
+    ? PROVIDER_MARKS[name]
+    : { plain: ICONS.server };
   const colored = tone === "color" && mark.color !== undefined;
   return (
     <svg
-      className="pmark"
-      data-mark={name}
-      data-tone={colored ? "color" : "plain"}
+      className={name ? "pmark" : "ui-icon pmark"}
+      data-icon={name ? undefined : "server"}
+      data-mark={name ?? undefined}
+      data-tone={name ? (colored ? "color" : "plain") : undefined}
       fill="currentColor"
       width={size}
       height={size}
-      viewBox="0 0 24 24"
+      viewBox={name ? "0 0 24 24" : `0 0 ${ICON_GRID} ${ICON_GRID}`}
       aria-hidden="true"
       focusable="false"
-      // Vendored constant markup (provider-marks.ts), never user input.
+      // Vendored constant markup (provider-marks.ts and icons.ts), never user input.
       dangerouslySetInnerHTML={{
         __html: (colored ? mark.color! : mark.plain).replace(/_R_0_/g, uid),
       }}

@@ -4,23 +4,31 @@ import type { Item } from "./transcript-item";
 export const IMPLEMENT_PLAN_PROMPT =
   "The plan has been approved. Implement it now, following each step in order.";
 
-/** How much of the first prompt a chat's title shows. */
-export const CHAT_TITLE_LIMIT = 10;
+const SESSION_TITLE_LIMIT = 60;
 
-/** A chat's title: its first prompt cut to {@link CHAT_TITLE_LIMIT} characters. */
-export function chatTitle(prompt: string | null | undefined): string {
+export function sessionTitleOf(
+  prompt: string | null | undefined,
+  fallback = "New session",
+): string {
   const text = prompt?.replace(/\s+/g, " ").trim() ?? "";
-  if (!text) return "New chat";
+  if (!text) return fallback;
   // Code points, so an emoji is never cut in half.
   const chars = Array.from(text);
-  if (chars.length <= CHAT_TITLE_LIMIT) return text;
-  return `${chars.slice(0, CHAT_TITLE_LIMIT).join("").trimEnd()}\u2026`;
+  if (chars.length <= SESSION_TITLE_LIMIT) return text;
+  return `${chars.slice(0, SESSION_TITLE_LIMIT).join("").trimEnd()}\u2026`;
 }
 
 /** The first prompt the user typed themselves (not an @Ken question). */
 export function firstUserPrompt(items: readonly Item[]): string | null {
   for (const item of items) {
-    if (item.kind === "user" && !item.ken && !item.kenSent && item.text.trim()) return item.text;
+    if (
+      item.kind === "user" &&
+      !item.ken &&
+      !item.kenSent &&
+      item.prAnswer?.answer !== "ship" &&
+      item.text.trim()
+    )
+      return item.text;
   }
   return null;
 }
@@ -30,12 +38,27 @@ export function firstUserPrompt(items: readonly Item[]): string | null {
  * when it has one (a checklist run, a slash command), so a hidden full prompt
  * is never put in the title row or the sidebar.
  */
-export function firstPromptTitle(items: readonly Item[]): string | null {
+export function firstPromptTitle(
+  items: readonly Item[],
+  saved?: string,
+  sessionLabel?: string,
+): string | null {
+  // Only a persisted rename can override a command chip: a preview may be its hidden body.
+  if (sessionLabel?.trim()) return sessionLabel;
   for (const item of items) {
-    // An accepted plan's build opens with Accept's prompt; the conversation keeps its own title.
-    if (item.kind === "user" && item.text.trim() === IMPLEMENT_PLAN_PROMPT) continue;
+    // A later prompt must not rename an accepted build or a partially recoverable transcript.
+    if (
+      item.kind === "compaction" ||
+      (item.kind === "user" && item.text.trim() === IMPLEMENT_PLAN_PROMPT)
+    ) {
+      if (saved) return saved;
+      continue;
+    }
     if (item.kind === "user" && !item.ken && !item.kenSent && item.text.trim()) {
-      return item.label?.trim() || item.text;
+      if (item.prAnswer?.answer === "ship") return saved && saved !== item.text ? saved : "Ship it";
+      // A saved name wins over ordinary history. Never expose an expanded command as its title.
+      if (item.command || item.label) return item.label?.trim() || item.text;
+      return saved || item.text;
     }
   }
   return null;

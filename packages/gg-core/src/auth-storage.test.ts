@@ -502,6 +502,7 @@ describe("AuthStorage — OpenAI dual credential (ChatGPT plan vs. API key)", ()
     const storage = await makeStorage();
     await storage.setCredentials("openai", apiKeyCreds());
     await storage.setCredentials(OPENAI_CHATGPT_KEY, planCreds());
+    expect(storage.getStoredAccountId("openai")).toBe("user-sub");
     // AgentSession passes storageKeys: ["openai"] — which must NOT shortcut past
     // the plan preference.
     const creds = await storage.resolveCredentials("openai", { storageKeys: ["openai"] });
@@ -519,6 +520,7 @@ describe("AuthStorage — OpenAI dual credential (ChatGPT plan vs. API key)", ()
     const creds = await storage.resolveCredentials("openai", { storageKeys: ["openai"] });
     expect(creds.accessToken).toBe("sk-openai-key");
     expect(creds.accountId).toBeUndefined();
+    expect(storage.getStoredAccountId("openai")).toBeUndefined();
     // The key is active now: a 401 should clear it, not refresh the sidelined plan.
     expect(await storage.isStaticApiKey("openai")).toBe(true);
     expect(storage.getStoredBaseUrl("openai")).toBeUndefined();

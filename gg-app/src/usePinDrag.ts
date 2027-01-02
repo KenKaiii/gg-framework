@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { playSound } from "./sounds";
 
 /** Spread on each pinned item (a row, or a project's whole group). */
 export interface PinItemProps {
@@ -24,6 +25,8 @@ const SLOP = 4;
 const SWAP_INTO = 16;
 /** The dropped item gliding into its slot (Studio.css `[data-settling]`). */
 const SETTLE_MS = 180;
+/** When that ease-out glide looks landed: the set-down sound plays then. */
+const LANDS_S = 0.09;
 
 interface Press {
   readonly key: string;
@@ -125,6 +128,7 @@ export function usePinDrag(onMove: PinMove): {
   const settle = (p: Press, at: number, commit: boolean): void => {
     press.current = null;
     document.documentElement.classList.remove("pin-grabbing");
+    playSound("drop", reducedMotion() ? 0 : LANDS_S);
     const el = p.peers[p.self]!;
     el.setAttribute("data-settling", "");
     el.style.transform = `translateY(${offsetTo(p, at)}px)`;
@@ -183,6 +187,7 @@ export function usePinDrag(onMove: PinMove): {
     peers[0]!.parentElement?.setAttribute("data-pin-sorting", "");
     peers[self]!.setAttribute("data-dragging", "");
     document.documentElement.classList.add("pin-grabbing");
+    playSound("lift");
   };
 
   const item = (group: string, key: string): PinItemProps => ({
@@ -222,6 +227,7 @@ export function usePinDrag(onMove: PinMove): {
       const at = landingSlot(p.tops, p.slots, p.self, dy);
       if (at === p.at) return;
       p.at = at;
+      playSound("slot");
       const room = p.slots[p.self]!;
       p.peers.forEach((peer, i) => {
         if (i === p.self) return;

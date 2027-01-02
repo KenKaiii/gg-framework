@@ -5,7 +5,7 @@ import type {
   TextareaHTMLAttributes,
 } from "react";
 import { openUrl } from "./agent";
-import { SolarIcon } from "./SolarIcon";
+import { StatusGlyph } from "./StatusGlyph";
 
 /*
  * The parts every Settings page is built from, as in the Studio mockup's
@@ -17,32 +17,46 @@ import { SolarIcon } from "./SolarIcon";
 export function SetSection({
   title,
   count,
+  action,
   children,
 }: {
   readonly title: string;
   /** Quiet text after the title, e.g. "2 of 3". */
   readonly count?: string;
+  readonly action?: ReactNode;
   readonly children: ReactNode;
 }): React.ReactElement {
+  const heading = (
+    <h3>
+      {title}
+      {count && <small>{count}</small>}
+    </h3>
+  );
   return (
     <section className="cs-sec" aria-label={title}>
-      <h3>
-        {title}
-        {count && <small>{count}</small>}
-      </h3>
-      {children}
+      {action ? (
+        <div className="cs-sec-heading">
+          {heading}
+          {action}
+        </div>
+      ) : (
+        heading
+      )}
+      <div className="cs-rows">{children}</div>
     </section>
   );
 }
 
 export function SetRow({
   name,
+  leading,
   desc,
   on = false,
   stack = false,
   children,
 }: {
   readonly name: ReactNode;
+  readonly leading?: ReactNode;
   readonly desc?: ReactNode;
   /** Connected or running: the name reads brighter. */
   readonly on?: boolean;
@@ -52,6 +66,7 @@ export function SetRow({
 }): React.ReactElement {
   return (
     <div className={`cs-row${on ? " on" : ""}${stack ? " stack" : ""}`}>
+      {leading}
       <div className="cs-txt">
         <b>{name}</b>
         {desc && <span>{desc}</span>}
@@ -145,23 +160,16 @@ export function Field({
   );
 }
 
-/** A state, in the sidebar's marks: a check done ("✓"), ? needs you, × failed; off has no mark. */
 export function Val({
-  glyph,
   tone,
   children,
 }: {
-  readonly glyph?: string;
-  readonly tone?: "ok" | "ask" | "bad";
+  readonly tone?: "ok" | "ask" | "bad" | "run";
   readonly children: ReactNode;
 }): React.ReactElement {
   return (
     <span className="cs-val" data-tone={tone}>
-      {glyph && (
-        <span className="g" aria-hidden="true">
-          {glyph === "✓" ? <SolarIcon name="check" /> : glyph}
-        </span>
-      )}
+      {tone && <StatusGlyph status={tone} />}
       {children}
     </span>
   );

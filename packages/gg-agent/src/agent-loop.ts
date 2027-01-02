@@ -1,8 +1,12 @@
 import { ZodError, prettifyError } from "zod";
 import {
   stream,
+  usesOpenAIResponses,
   EventStream,
   GGAIError,
+  ProviderConnection,
+  ProviderError,
+  IncompleteStreamError,
   ResponseStalledError,
   type Message,
   type ToolCall,
@@ -44,7 +48,15 @@ import {
 
 const DEFAULT_MAX_TURNS = 300;
 /** Per-tool cancellation ceiling; a tool may raise it via `timeoutMs`. */
-const DEFAULT_TOOL_TIMEOUT_MS = 300_000;
+export const DEFAULT_TOOL_TIMEOUT_MS = 300_000;
+
+export function toolTimeoutMs(tool: AgentTool, parsed?: unknown): number {
+  const base = tool.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS;
+  const extension = tool.timeoutExtension;
+  if (!extension) return base;
+  const extra = parsed === undefined ? extension.maxMs : extension.forArgs(parsed);
+  return base + Math.max(0, Math.min(extra, extension.maxMs));
+}
 
 /**
  * Instant interrupt: once a steering message preempts a tool batch, an
@@ -348,7 +360,7 @@ export function isThinkingBlockError(err: unknown): boolean {
 export function classifyOverload(
   err: unknown,
 ): "rate_limit" | "overloaded" | "provider_error" | null {
-  if (!(err instanceof Error)) return null;
+  if (!(err instanceof Error) || err instanceof IncompleteStreamError) return null;
   if (isBillingError(err)) return null;
   // Usage-window exhaustion is not retriable — keep it out of the backoff bucket.
   if (isUsageLimitError(err)) return null;
@@ -436,6 +448,56 @@ function isBareTimeout(e: { name?: unknown; message?: unknown }): boolean {
   return TIMEOUT_MESSAGES.some((re) => re.test(e.message as string));
 }
 
+const TRANSPORT_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ECONNABORTED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ENOTFOUND",
+  "ERR_HTTP2_GOAWAY_SESSION",
+  "ERR_HTTP2_INVALID_SESSION",
+  "ERR_HTTP2_INVALID_STREAM",
+  "ERR_HTTP2_SESSION_ERROR",
+  "ERR_HTTP2_STREAM_ERROR",
+  "ERR_STREAM_PREMATURE_CLOSE",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_RESPONSE_STATUS_CODE",
+  "UND_ERR_REQ_CONTENT_LENGTH_MISMATCH",
+  "UND_ERR_RES_CONTENT_LENGTH_MISMATCH",
+]);
+
+// Only log known error codes: nested fetch errors can include credentials and URLs.
+const NETWORK_DIAGNOSTIC_CODES = new Set([
+  ...TRANSPORT_CODES,
+  "EAI_AGAIN",
+  "EMFILE",
+  "ENFILE",
+  "EADDRNOTAVAIL",
+  "ENOBUFS",
+  "UND_ERR_CLOSED",
+  "UND_ERR_DESTROYED",
+  "CERT_HAS_EXPIRED",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+]);
+
+function networkErrorCode(err: unknown): string | undefined {
+  for (let depth = 0; depth < 8 && err && typeof err === "object"; depth++) {
+    const { code, cause } = err as { code?: unknown; cause?: unknown };
+    if (typeof code === "string" && NETWORK_DIAGNOSTIC_CODES.has(code)) return code;
+    err = cause ?? (err instanceof AggregateError ? err.errors[0] : undefined);
+  }
+  return undefined;
+}
+
 /**
  * Detect socket-level transport failures — the remote peer (or an
  * intermediary) closed the TCP connection mid-stream before the response
@@ -446,23 +508,7 @@ function isBareTimeout(e: { name?: unknown; message?: unknown }): boolean {
  * request, optionally as non-streaming.
  */
 export function isTransportFailure(err: unknown): boolean {
-  const codes = new Set([
-    "ECONNRESET",
-    "ECONNREFUSED",
-    "ECONNABORTED",
-    "ETIMEDOUT",
-    "EPIPE",
-    "EHOSTUNREACH",
-    "ENETUNREACH",
-    "ENOTFOUND",
-    "UND_ERR_SOCKET",
-    "UND_ERR_CONNECT_TIMEOUT",
-    "UND_ERR_HEADERS_TIMEOUT",
-    "UND_ERR_BODY_TIMEOUT",
-    "UND_ERR_RESPONSE_STATUS_CODE",
-    "UND_ERR_REQ_CONTENT_LENGTH_MISMATCH",
-    "UND_ERR_RES_CONTENT_LENGTH_MISMATCH",
-  ]);
+  if (err instanceof IncompleteStreamError) return true;
   const messages = [
     /^terminated$/i,
     /\bother side closed\b/i,
@@ -483,7 +529,7 @@ export function isTransportFailure(err: unknown): boolean {
       name?: unknown;
       status?: unknown;
     };
-    if (typeof e.code === "string" && codes.has(e.code)) return true;
+    if (typeof e.code === "string" && TRANSPORT_CODES.has(e.code)) return true;
     if (typeof e.message === "string") {
       for (const re of messages) if (re.test(e.message)) return true;
     }
@@ -583,7 +629,7 @@ const CACHE_HEALTH_LOW_RATIO = 0.5; // less than half served from cache on a lar
 
 export interface CacheHealth {
   /** Served-from-cache share of the prompt, or null when the prompt is too
-   *  small for the ratio to matter. */
+   *  small for the ratio to matter or OpenAI Responses did not report reads. */
   ratio: number | null;
   promptTokens: number;
   cacheRead: number;
@@ -591,12 +637,18 @@ export interface CacheHealth {
 }
 
 /** Per-turn prompt-cache health from normalized provider usage. */
-export function assessCacheHealth(usage: Usage): CacheHealth {
+export function assessCacheHealth(
+  usage: Usage,
+  route?: Pick<AgentOptions, "provider" | "baseUrl" | "accountId">,
+): CacheHealth {
   const input = usage.inputTokens ?? 0;
   const cacheRead = usage.cacheRead ?? 0;
   const cacheWrite = usage.cacheWrite ?? 0;
   const promptTokens = input + cacheRead + cacheWrite;
-  if (promptTokens < CACHE_HEALTH_MIN_PROMPT_TOKENS) {
+  if (
+    promptTokens < CACHE_HEALTH_MIN_PROMPT_TOKENS ||
+    (usage.cacheRead == null && route && usesOpenAIResponses(route))
+  ) {
     return { ratio: null, promptTokens, cacheRead, low: false };
   }
   const ratio = cacheRead / promptTokens;
@@ -605,6 +657,25 @@ export function assessCacheHealth(usage: Usage): CacheHealth {
     promptTokens,
     cacheRead,
     low: ratio < CACHE_HEALTH_LOW_RATIO,
+  };
+}
+
+export function isTerminalTransportError(error: Error): boolean {
+  return error instanceof GGAIError && error.source === "network";
+}
+
+// History already contains the preserved segments. Join them only for the caller.
+function resumedReply(message: AssistantMessage, prefix: string): AssistantMessage {
+  if (!prefix) return message;
+  const { content } = message;
+  if (typeof content === "string") return { ...message, content: prefix + content };
+  const [first, ...rest] = content;
+  return {
+    ...message,
+    content:
+      first?.type === "text"
+        ? [{ ...first, text: prefix + first.text }, ...rest]
+        : [{ type: "text", text: prefix }, ...content],
   };
 }
 
@@ -644,9 +715,9 @@ export async function* agentLoop(
   let overloadRetries = 0;
   let emptyResponseRetries = 0;
   let stallRetries = 0;
-  // Set once per logical turn when a stall killed a long-running tool call,
-  // so the replay asks for smaller pieces instead of regenerating the same
-  // oversized call (which dies the same way every time).
+  let preservedText = "";
+  const connection = options.providerConnection ?? new ProviderConnection();
+  let connectionFailures = 0;
   let splitToolCallHintAdded = false;
   // Sticky across the stall retries of one logical turn: any attempt died while
   // a tool call's input was still open. Feeds the exhausted-retries error.
@@ -694,10 +765,19 @@ export async function* agentLoop(
     "where it stopped — do not repeat or restart it.]";
   const SPLIT_TOOL_CALL_PROMPT =
     "[Your previous response was cut off while you were still writing a tool " +
-    "call's arguments, after minutes without data from the provider. None of " +
-    "that call was applied. Do not resend it as one large call: split the " +
-    "work into smaller pieces (e.g. a shorter first version, then further " +
-    "edits, or one file per call).]";
+    "call's arguments. None of that call was applied. Do not resend it as " +
+    "one large call: split the work into smaller pieces (e.g. a shorter " +
+    "first version, then further edits, or one file per call).]";
+  const addSplitToolCallHint = () => {
+    if (splitToolCallHintAdded) return false;
+    splitToolCallHintAdded = true;
+    messages.push({
+      role: "user",
+      content: SPLIT_TOOL_CALL_PROMPT,
+      provenance: { source: "runtime", kind: "continuation", visibility: "hidden" },
+    });
+    return true;
+  };
   // Bounded auto-continue after the model hits its output-token limit
   // (stopReason "max_tokens" with no tool calls). The assistant partial is
   // already in history, so the continuation resumes exactly where the output
@@ -708,6 +788,13 @@ export async function* agentLoop(
     "text above is what was already delivered to the user. Continue exactly " +
     "from where it stopped — do not repeat or restart it.]";
   let maxTokensContinuations = 0;
+  // Reasoning alone can use the whole output limit. Replaying the same request
+  // then tends to fail the same way, so its retries ask for less reasoning.
+  const SHORTER_REASONING_PROMPT =
+    "[Your previous response used its whole output limit on reasoning, so no " +
+    "answer or tool call was delivered. Keep the reasoning short and go " +
+    "straight to the next tool call or the answer.]";
+  let reasoningHitLimit = false;
   // Non-streaming fallback usage, aggregated per session (see "stream_call").
   let providerCalls = 0;
   let nonStreamingCalls = 0;
@@ -810,13 +897,9 @@ export async function* agentLoop(
     localBackend || usesSilentReasoningBudget
       ? STREAM_THINKING_HARD_TIMEOUT_MS // 30min absolute cap before output
       : STREAM_HARD_TIMEOUT_MS; // 90s
-  // Runaway tool-call circuit breaker. When a model glitches mid-tool-call it
-  // can emit tens of thousands of toolcall_delta events without ever closing.
-  // Cap accumulated arg chars and event count so one bad stream cannot hang the
-  // run indefinitely. The loop automatically replays the untouched turn twice;
-  // only repeated failures surface to the user.
-  const MAX_TOOLCALL_DELTA_CHARS = 1_000_000; // 1 MB of accumulated tool-call args
-  const MAX_TOOLCALL_DELTA_EVENTS = 20_000; // 20k delta events in one stream
+  // Providers can stream one token per event. The character cap bounds all nonempty deltas.
+  const MAX_TOOLCALL_DELTA_CHARS = 1_000_000;
+  const MAX_EMPTY_TOOLCALL_DELTAS = 20_000;
   let logicalTurnStartedAt = 0;
   let firstProviderEventAt: number | undefined;
   let providerDurationMs = 0;
@@ -902,6 +985,7 @@ export async function* agentLoop(
 
       // ── Call LLM with overflow recovery ──
       let response;
+      let liveAccountId = options.accountId;
       // Per-attempt abort controller: allows idle timeout to abort the stream
       // without affecting the caller's signal. The caller's abort is forwarded.
       const streamController = new AbortController();
@@ -912,18 +996,17 @@ export async function* agentLoop(
 
       // Stream event counters — declared here so timeout callbacks can access them
       let streamEventCount = 0;
+      let receivedBytes = false;
+      const previousFailures = connectionFailures;
+      connectionFailures = 0;
       let lastEventTime = Date.now();
       let streamCallStart = Date.now();
       // Track event types for diagnostics — shows what arrived before a stall
       const eventTypeCounts: Record<string, number> = {};
       let lastEventType = "";
-      // Runaway tool-call detection — accumulated across all toolcall_delta
-      // events in this stream attempt. When tripped we abort the stream and
-      // bail out without retrying (the model has glitched, retries won't help).
       let toolcallDeltaChars = 0;
-      let toolcallDeltaCount = 0;
-      let runawayDetected: { kind: "chars" | "events"; chars: number; events: number } | null =
-        null;
+      let emptyToolcallDeltas = 0;
+      let runawayDetected: { kind: "chars" | "empty"; chars: number; events: number } | null = null;
       // Text streamed this attempt — preserved across transport-failure retries
       // instead of being discarded and re-billed (see the retry branch below).
       let attemptText = "";
@@ -1041,7 +1124,6 @@ export async function* agentLoop(
         // failure is not fatal here: fall back to the captured credential and
         // let the provider report the real auth error.
         let liveApiKey = options.apiKey;
-        let liveAccountId = options.accountId;
         if (options.resolveCredentials) {
           try {
             const fresh = await options.resolveCredentials();
@@ -1113,7 +1195,11 @@ export async function* agentLoop(
               // (identity when nothing has been learned).
               maxTokens: clampOutputTokens(ceilingKey, options.maxTokens),
               temperature: options.temperature,
-              thinking: options.thinking,
+              // Local servers all accept "low"; elsewhere a changed effort drops the cache.
+              thinking:
+                reasoningHitLimit && options.provider === "local" && options.thinking
+                  ? "low"
+                  : options.thinking,
               thinkingLevels: options.thinkingLevels,
               apiKey: liveApiKey,
               baseUrl: options.baseUrl,
@@ -1132,10 +1218,11 @@ export async function* agentLoop(
               clearToolUses: options.clearToolUses,
               defaultHeaders: options.defaultHeaders,
               providerOptions: options.providerOptions,
-              fetch: options.fetch,
+              fetch: options.fetch ?? connection.fetch,
               // Raw bytes (incl. SSE pings) prove the connection is alive during
               // silent thinking; only re-arm an armed timer, never mid-yield.
               onTransportActivity: () => {
+                receivedBytes = true;
                 if (idleTimer && !streamController.signal.aborted) resetIdleTimer();
               },
               // Flip to non-streaming fallback after repeated stream stalls.
@@ -1273,7 +1360,7 @@ export async function* agentLoop(
           } else if (event.type === "toolcall_delta") {
             const chunkChars = event.argsJson?.length ?? 0;
             toolcallDeltaChars += chunkChars;
-            toolcallDeltaCount++;
+            if (chunkChars === 0) emptyToolcallDeltas++;
             // The tool call is still partial here — it only reaches the
             // assistant message (and execution) via result.response, which a
             // rule hit never awaits.
@@ -1284,14 +1371,13 @@ export async function* agentLoop(
               break;
             }
             if (
-              !runawayDetected &&
-              (toolcallDeltaChars > MAX_TOOLCALL_DELTA_CHARS ||
-                toolcallDeltaCount > MAX_TOOLCALL_DELTA_EVENTS)
+              toolcallDeltaChars > MAX_TOOLCALL_DELTA_CHARS ||
+              emptyToolcallDeltas > MAX_EMPTY_TOOLCALL_DELTAS
             ) {
               runawayDetected = {
-                kind: toolcallDeltaChars > MAX_TOOLCALL_DELTA_CHARS ? "chars" : "events",
+                kind: toolcallDeltaChars > MAX_TOOLCALL_DELTA_CHARS ? "chars" : "empty",
                 chars: toolcallDeltaChars,
-                events: toolcallDeltaCount,
+                events: eventTypeCounts.toolcall_delta,
               };
               diag("runaway_toolcall_detected", {
                 ...runawayDetected,
@@ -1299,6 +1385,8 @@ export async function* agentLoop(
                 model: options.model,
               });
               streamController.abort();
+              // A buffered response can still resolve after abort; never execute it.
+              throw streamController.signal.reason;
             }
             yield {
               type: "toolcall_delta" as const,
@@ -1389,7 +1477,10 @@ export async function* agentLoop(
         if (firstProviderEventAt === undefined) firstProviderEventAt = Date.now();
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
+        const networkCode = networkErrorCode(err);
         diag("stream_error", {
+          ...(networkCode ? { networkCode } : {}),
+          receivedBytes,
           error: errMsg.slice(0, 200),
           events: streamEventCount,
           totalMs: Date.now() - streamCallStart,
@@ -1564,15 +1655,6 @@ export async function* agentLoop(
           turn--; // Don't count the failed turn
           continue;
         }
-        // Stream stall: the API connection hung without closing.
-        // Malformed stream: the SDK's SSE decoder hit truncated/corrupted JSON.
-        // Both are transport failures — retry with exponential backoff and flip
-        // to non-streaming mode after STALL_RETRIES_BEFORE_NON_STREAMING attempts,
-        // since broken SSE often recovers when replayed as plain HTTP.
-        // Runaway tool-call: the model never closed a tool-call block and blew
-        // past the size/count caps. The partial call was never added to message
-        // history, so replay the untouched turn automatically — exactly what a
-        // manual "continue" fixed, without forcing the user to intervene.
         if (runawayDetected) {
           diag("runaway_toolcall_aborted", {
             ...runawayDetected,
@@ -1582,7 +1664,9 @@ export async function* agentLoop(
           if (runawayToolcallRetries < MAX_RUNAWAY_TOOLCALL_RETRIES) {
             runawayToolcallRetries++;
             const delayMs = RUNAWAY_TOOLCALL_RETRY_DELAY_MS * runawayToolcallRetries;
+            const splitHint = addSplitToolCallHint();
             diag("retry", {
+              splitHint,
               reason: "runaway_toolcall",
               attempt: runawayToolcallRetries,
               maxAttempts: MAX_RUNAWAY_TOOLCALL_RETRIES,
@@ -1604,17 +1688,22 @@ export async function* agentLoop(
 
           const detail =
             runawayDetected.kind === "chars"
-              ? `${(runawayDetected.chars / 1024).toFixed(0)} KB of tool-call arguments`
-              : `${runawayDetected.events} tool-call delta events`;
+              ? "The tool input was still too large"
+              : "The provider kept sending empty tool input";
           yield {
             type: "error" as const,
             error: new Error(
-              `The model repeatedly failed to close a tool call after ${MAX_RUNAWAY_TOOLCALL_RETRIES} automatic retries ` +
-                `(${detail}). Switch models and retry; your conversation is preserved.`,
+              `${detail} after ${MAX_RUNAWAY_TOOLCALL_RETRIES} automatic retries. ` +
+                "Ask for smaller steps or switch models and retry. Your conversation is preserved.",
             ),
           };
           break;
         }
+        const responses = usesOpenAIResponses({
+          provider: options.provider,
+          baseUrl: options.baseUrl,
+          accountId: liveAccountId,
+        });
         const malformed = isMalformedStream(err);
         const socketDrop = isTransportFailure(err);
         const transportFailure =
@@ -1624,7 +1713,28 @@ export async function* agentLoop(
         // The provider answered and then went quiet — as opposed to never
         // answering at all. Non-streamed attempts carry no events, so this
         // stays sticky from the streamed attempts that preceded them.
-        if (transportFailure && streamEventCount > 0) stalledAfterConnecting = true;
+        if (transportFailure && (receivedBytes || streamEventCount > 0))
+          stalledAfterConnecting = true;
+        // Responses always streams. Discard failed pools even on the last attempt so manual retry is fresh.
+        if (!options.fetch && transportFailure) {
+          if (
+            socketDrop &&
+            !malformed &&
+            !idleTimedOut &&
+            !receivedBytes &&
+            streamEventCount === 0
+          ) {
+            connectionFailures = previousFailures + 1;
+          }
+          if (responses || (connectionFailures === 2 && stallRetries < MAX_STALL_RETRIES)) {
+            connection.renew();
+            diag("session_connection_renewed", {
+              provider: options.provider,
+              model: options.model,
+              stallRetries: Math.min(stallRetries + 1, MAX_STALL_RETRIES),
+            });
+          }
+        }
         if (transportFailure && stallRetries < MAX_STALL_RETRIES) {
           stallRetries++;
           const cause = malformed
@@ -1632,7 +1742,11 @@ export async function* agentLoop(
             : socketDrop
               ? "socket_drop"
               : "stream_stall";
-          if (!useNonStreamingFallback && stallRetries >= STALL_RETRIES_BEFORE_NON_STREAMING) {
+          if (
+            !responses &&
+            !useNonStreamingFallback &&
+            stallRetries >= STALL_RETRIES_BEFORE_NON_STREAMING
+          ) {
             useNonStreamingFallback = true;
             diag("non_streaming_fallback_enabled", {
               stallRetries,
@@ -1650,7 +1764,7 @@ export async function* agentLoop(
           // tool call was mid-stream: partial tool-call JSON is unusable, and
           // the model must re-issue the call intact on the replay.
           let preservedChars = 0;
-          if (attemptText.length >= MIN_PARTIAL_PRESERVE_CHARS && toolcallDeltaCount === 0) {
+          if (attemptText.length >= MIN_PARTIAL_PRESERVE_CHARS && !eventTypeCounts.toolcall_delta) {
             messages.push({
               role: "assistant" as const,
               content: [{ type: "text" as const, text: attemptText }],
@@ -1664,26 +1778,11 @@ export async function* agentLoop(
                 visibility: "hidden" as const,
               },
             });
+            preservedText += attemptText;
             preservedChars = attemptText.length;
           }
-          // A tool call that stayed open for minutes before the stream died is
-          // almost always one oversized write: the replay regenerates the same
-          // call and hits the same wall. Ask for smaller pieces, once per turn.
-          // The partial call was never added to history, so only the hint lands.
-          let splitHint = false;
-          if (toolInputOpen && attemptMs >= VISIBLE_STALL_AFTER_MS && !splitToolCallHintAdded) {
-            splitToolCallHintAdded = true;
-            splitHint = true;
-            messages.push({
-              role: "user" as const,
-              content: SPLIT_TOOL_CALL_PROMPT,
-              provenance: {
-                source: "runtime" as const,
-                kind: "continuation" as const,
-                visibility: "hidden" as const,
-              },
-            });
-          }
+          const splitHint =
+            toolInputOpen && attemptMs >= VISIBLE_STALL_AFTER_MS && addSplitToolCallHint();
           diag("retry", {
             reason: cause,
             attempt: stallRetries,
@@ -1806,10 +1905,8 @@ export async function* agentLoop(
 
       overloadRetries = 0;
       stallRetries = 0;
-      splitToolCallHintAdded = false;
       stalledInToolCall = false;
       stalledAfterConnecting = false;
-      runawayToolcallRetries = 0;
 
       // Detect empty/degenerate responses — the API occasionally returns 0 tokens
       // with no content, or "thinks" without producing actionable output.
@@ -1822,7 +1919,8 @@ export async function* agentLoop(
         contentArr.some(
           (p) => p.type === "text" || p.type === "tool_call" || p.type === "server_tool_call",
         );
-      if (!hasActionableContent) {
+      // A completed hosted search is billable even when the answer is missing. Don't replay it.
+      if (!hasActionableContent && !response.usage.serverToolUse?.webSearchRequests) {
         if (emptyResponseRetries < MAX_EMPTY_RESPONSE_RETRIES) {
           emptyResponseRetries++;
           diag("retry", {
@@ -1832,7 +1930,20 @@ export async function* agentLoop(
             provider: options.provider,
             model: options.model,
             contentTypes: contentArr?.map((p) => p.type).join(",") ?? "empty",
+            stopReason: response.stopReason,
           });
+          if (response.stopReason === "max_tokens" && !reasoningHitLimit) {
+            reasoningHitLimit = true;
+            messages.push({
+              role: "user" as const,
+              content: SHORTER_REASONING_PROMPT,
+              provenance: {
+                source: "runtime" as const,
+                kind: "continuation" as const,
+                visibility: "hidden" as const,
+              },
+            });
+          }
           yield {
             type: "retry" as const,
             reason: "empty_response" as const,
@@ -1848,8 +1959,13 @@ export async function* agentLoop(
         // Exhausted retries — fall through and let the agent finish, but flag
         // it so the terminal branch warns instead of ending silently.
       }
+      const replyPrefix = preservedText;
+      preservedText = "";
       const emptyExhausted = !hasActionableContent;
       emptyResponseRetries = 0;
+      splitToolCallHintAdded = false;
+      reasoningHitLimit = false;
+      runawayToolcallRetries = 0;
 
       // Only clear the non-streaming fallback after an actionable response —
       // an empty non-streaming reply means the upstream issue hasn't resolved,
@@ -1870,10 +1986,22 @@ export async function* agentLoop(
         totalUsage.cacheWrite = (totalUsage.cacheWrite ?? 0) + response.usage.cacheWrite;
       }
 
+      if (response.usage.serverToolUse) {
+        const totals = (totalUsage.serverToolUse ??= {});
+        for (const key of ["webSearchRequests", "webFetchRequests"] as const) {
+          const count = response.usage.serverToolUse[key];
+          if (count !== undefined) totals[key] = (totals[key] ?? 0) + count;
+        }
+      }
+
       // Per-turn prompt-cache health. This is the evidence that decides
       // which providers need a latency cap in resolveCompactionPolicy: a
       // large prompt consistently served mostly uncached is the GLM pattern.
-      const cacheHealth = assessCacheHealth(response.usage);
+      const cacheHealth = assessCacheHealth(response.usage, {
+        provider: options.provider,
+        baseUrl: options.baseUrl,
+        accountId: liveAccountId,
+      });
       if (cacheHealth.ratio !== null) {
         diag("cache_health", {
           promptTokens: cacheHealth.promptTokens,
@@ -1974,7 +2102,12 @@ export async function* agentLoop(
             model: options.model,
             stopReason: response.stopReason,
           });
-          yield { type: "truncated" as const, reason: "empty_response" as const, continued: false };
+          yield {
+            type: "truncated" as const,
+            reason: "empty_response" as const,
+            continued: false,
+            ...(response.stopReason === "max_tokens" ? { outputLimit: true } : {}),
+          };
         } else if (response.stopReason === "max_tokens") {
           if (maxTokensContinuations < MAX_OUTPUT_CONTINUATIONS) {
             maxTokensContinuations++;
@@ -2010,7 +2143,7 @@ export async function* agentLoop(
         // Check for queued steering messages — if present, inject and continue
         // the loop instead of returning (follow-up pattern).
         if (options.getSteeringMessages) {
-          const steering = await options.getSteeringMessages();
+          const steering = await options.getSteeringMessages({ atStop: true });
           if (steering && steering.length > 0) {
             for (const msg of steering) {
               yield { type: "steering_message" as const, content: msg.content };
@@ -2036,7 +2169,7 @@ export async function* agentLoop(
           totalUsage: { ...totalUsage },
         };
         return {
-          message: response.message,
+          message: resumedReply(response.message, replyPrefix),
           totalTurns: turn,
           totalUsage: { ...totalUsage },
         };
@@ -2075,6 +2208,7 @@ export async function* agentLoop(
       const preempt = new AbortController();
       const unsubscribeSteering = options.onSteeringAvailable?.(() => preempt.abort());
       const executionOptions: ToolBatchExecutionOptions = {
+        transportSessionId: options.transportSessionId,
         signal: options.signal,
         preemptSignal: options.onSteeringAvailable ? preempt.signal : undefined,
         maxToolResultChars: options.maxToolResultChars,
@@ -2111,6 +2245,16 @@ export async function* agentLoop(
       // abort. Persist paired results first, then leave approval to the host.
       if (executionResult.endRun) break;
       const toolsAborted = executionResult.aborted;
+      // Hand plan failures back to session recovery only after every tool call has a result.
+      const searchError = executionOptions.searchError;
+      if (
+        !toolsAborted &&
+        !executionResult.preempted &&
+        liveAccountId &&
+        searchError?.provider === options.provider
+      ) {
+        throw searchError;
+      }
 
       if (fatalToolArgumentError) {
         if (fatalToolArgumentRecoverable && !toolArgumentAutoContinueUsed) {
@@ -2204,6 +2348,7 @@ export async function* agentLoop(
       }
     }
   } finally {
+    if (!options.providerConnection) connection.dispose();
     // Sanitize orphaned server_tool_use blocks on abort.
     // When a stream is aborted mid-server-tool (e.g. web_search), the
     // assistant message containing the server_tool_use may already be in
@@ -2273,6 +2418,8 @@ export interface ToolExecutionRecord {
 }
 
 interface ToolBatchExecutionOptions {
+  searchError?: ProviderError;
+  transportSessionId?: string;
   signal?: AbortSignal;
   /** Fires when a steering message preempts this batch (not the Stop button). */
   preemptSignal?: AbortSignal;
@@ -2402,7 +2549,7 @@ async function executeSingleToolCall(
       // that, this default preempts the tool's own timeout and replaces its
       // specific error with a generic cancellation.
       const callerSignal = options.signal;
-      const toolTimeout = AbortSignal.timeout(tool.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS);
+      const toolTimeout = AbortSignal.timeout(toolTimeoutMs(tool, parsed));
       // Instant interrupt: a steering message aborts interruptible tools too.
       const preemptSignal = isInterruptibleTool(tool, toolCall.name)
         ? options.preemptSignal
@@ -2411,6 +2558,7 @@ async function executeSingleToolCall(
         (s): s is AbortSignal => s !== undefined,
       );
       const ctx: ToolContext = {
+        transportSessionId: options.transportSessionId,
         signal: toolSignals.length === 1 ? toolTimeout : AbortSignal.any(toolSignals),
         toolCallId: toolCall.id,
         onUpdate: (update: unknown) => {
@@ -2488,6 +2636,14 @@ async function executeSingleToolCall(
             toolCall.name,
           );
         }
+      } else if (
+        toolCall.name === "web_search" &&
+        err instanceof ProviderError &&
+        err.provider === "openai"
+      ) {
+        options.searchError ??= err;
+        resultContent =
+          "Web search interrupted by a provider error. Retry the search after reconnecting.";
       } else {
         resultContent = redactValue(
           err instanceof Error ? err.message : String(err),
@@ -2934,7 +3090,7 @@ function normalizeToolResult(raw: ToolExecuteResult): StructuredToolResult {
 function toolResultPreview(content: ToolResultContent): string {
   if (typeof content === "string") return content;
   return content
-    .map((block) => (block.type === "text" ? block.text : `[image ${block.mediaType}]`))
+    .map((block) => (block.type === "text" ? block.text : `[${block.type} ${block.mediaType}]`))
     .join("\n");
 }
 

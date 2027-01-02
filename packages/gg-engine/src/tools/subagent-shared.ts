@@ -181,8 +181,11 @@ export function currentSubAgentDepth(env: NodeJS.ProcessEnv = process.env): numb
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
 }
 
-export function childSubAgentEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return { ...env, [SUB_AGENT_DEPTH_ENV]: String(currentSubAgentDepth(env) + 1) };
+export function childSubAgentEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  extra: Readonly<Record<string, string>> = {},
+): NodeJS.ProcessEnv {
+  return { ...env, ...extra, [SUB_AGENT_DEPTH_ENV]: String(currentSubAgentDepth(env) + 1) };
 }
 
 let subAgentCliEntry: string | undefined;

@@ -63,6 +63,10 @@ export const sizeLine = (f: FeatureMapFeature): string =>
 /** 0 faint (fine), 1 brighter, 2 bright and heavy-ruled (needs a look). */
 export const severity = (score: number): 0 | 1 | 2 => (score >= 0.66 ? 2 : score >= 0.33 ? 1 : 0);
 
+/** How many boxes need a look (severity 2): the Map tab's count. */
+export const needsALook = (features: readonly FeatureMapFeature[]): number =>
+  features.filter((f) => severity(problemScore(f)) === 2).length;
+
 // ── The wire boundary: the sidecar's answer is checked before the panel trusts it. ──
 
 const MAX_FEATURES = 80;

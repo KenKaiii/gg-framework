@@ -85,21 +85,31 @@ async function currentBranch(dir: string): Promise<string | null> {
 export async function listBranches(
   dir: string,
   limit: number | null = MAX_BRANCHES,
+  include?: string | null,
 ): Promise<BranchList> {
   const root = await realRoot(dir);
   const current = await currentBranch(dir);
-  const { stdout } = await runBackgroundGit(
-    [
-      "for-each-ref",
-      "--sort=-committerdate",
-      ...(limit === null ? [] : [`--count=${limit}`]),
-      "--format=%(refname:short)%00%(committerdate:unix)%00%(worktreepath)",
-      "refs/heads",
-    ],
-    { cwd: dir, timeoutMs: READ_TIMEOUT_MS },
-  );
+  const refs = async (ref: string, count: number | null) => {
+    const { stdout } = await runBackgroundGit(
+      [
+        "for-each-ref",
+        "--sort=-committerdate",
+        ...(count === null ? [] : [`--count=${count}`]),
+        "--format=%(refname:lstrip=2)%00%(committerdate:unix)%00%(worktreepath)",
+        ref,
+      ],
+      { cwd: dir, timeoutMs: READ_TIMEOUT_MS },
+    );
+    return stdout.split("\n").filter(Boolean);
+  };
+  const lines = await refs("refs/heads", limit);
+  if (include && lines.length === limit && !lines.some((line) => line.startsWith(`${include}\0`))) {
+    // An older default branch still needs to be reachable from the merged-PR suggestion.
+    const [extra] = await refs(`refs/heads/${include}`, 1);
+    if (extra?.startsWith(`${include}\0`)) lines.push(extra);
+  }
   const branches: BranchRow[] = [];
-  for (const line of stdout.split("\n")) {
+  for (const line of lines) {
     if (!line) continue;
     const [name = "", time = "0", tree = ""] = line.split("\0");
     if (!name) continue;
@@ -250,6 +260,7 @@ export interface SwitchRequest {
   create: boolean;
   /** Other windows share this checkout: never switch it, use a worktree. */
   isolate: boolean;
+  expectedWorktree?: boolean;
   /** Where new worktrees go (`~/.gg/worktrees`). */
   worktreesRoot: string;
 }
@@ -272,7 +283,18 @@ export async function switchBranch(req: SwitchRequest): Promise<SwitchOutcome> {
 
   // Checked out in another worktree: git won't switch to it here; go there.
   if (existing?.worktree && existsSync(existing.worktree)) {
+    if (req.expectedWorktree === false) {
+      throw new BranchSwitchError(
+        `“${branch}” is now open in another worktree. Reopen Branches to review the switch.`,
+      );
+    }
     return { kind: "moved", branch, path: existing.worktree, created: false, copied: [] };
+  }
+
+  if (req.expectedWorktree) {
+    throw new BranchSwitchError(
+      `The worktree for “${branch}” is no longer available. Reopen Branches to choose another.`,
+    );
   }
 
   if (!req.isolate) {

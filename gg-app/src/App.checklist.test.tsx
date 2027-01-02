@@ -13,6 +13,13 @@ const transitionDescriptor = Object.getOwnPropertyDescriptor(document, "startVie
 let composerStyles: HTMLStyleElement;
 
 beforeEach(() => {
+  // The composer loads its beam after two seconds, even on an idle session.
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    matches: false,
+    media,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
   Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value: vi.fn() });
   // The real composer and footer use flex. Native `hidden` alone loses to
   // author display rules; hiding the chat must not depend on checklist CSS.
@@ -24,6 +31,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   composerStyles.remove();
   clearMocks();
   localStorage.clear();
@@ -183,9 +191,9 @@ function harness(
 }
 
 /**
- * The project tools live in the deck's ⋯ keypad, which closes once a tool is
+ * The project tools live in the deck's ⋯ popover, which closes once a tool is
  * picked. `findTool` waits for the window to be ready; `clickTool` opens the
- * keypad (when it isn't already) and presses the named key.
+ * popover (when it isn't already) and presses the named key.
  */
 /** Queries inside the conversation, not the title row that names it. */
 function transcriptView(): ReturnType<typeof within> {
@@ -199,7 +207,7 @@ async function findTool(name: string): Promise<string> {
   return name;
 }
 function clickTool(name: string): void {
-  if (!screen.queryByRole("region", { name: "More" })) {
+  if (!screen.queryByRole("dialog", { name: "More" })) {
     fireEvent.click(screen.getByRole("button", { name: "More" }));
   }
   fireEvent.click(screen.getByRole("button", { name }));
@@ -412,7 +420,7 @@ describe("checklist workspace navigation", () => {
     expect(await screen.findByText("Git initialized · Not reviewed")).toBeTruthy();
     expect(screen.queryByText("Reading project setup…")).toBeNull();
   });
-  it("opens in the deck over the message box, keeps the chat and draft, and refetches on open", async () => {
+  it("floats above the rail, keeps the chat and draft live, and refetches on open", async () => {
     const { fetches } = harness();
     render(<App />);
     const open = await findTool("Checklist");
@@ -421,14 +429,14 @@ describe("checklist workspace navigation", () => {
     clickTool(open);
     const checklist = await screen.findByRole("region", { name: "Project checklist" });
     await within(checklist).findByText("Git initialized · Not reviewed");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    // A deck tool: inside the deck, with the conversation still on screen and
-    // the message box stepped aside (inert) rather than unmounted.
-    expect(checklist.closest(".deck")).not.toBeNull();
+    const panel = screen.getByRole("dialog", { name: "Checklist" });
+    expect(checklist.closest(".pop-panel")).toBe(panel);
+    expect(panel.closest(".deck")).toBeNull();
     expect(document.querySelector<HTMLElement>(".transcript-frame")?.style.display).not.toBe(
       "none",
     );
-    expect(draft.closest(".deck-main")?.hasAttribute("inert")).toBe(true);
+    expect(draft.closest("[inert], [data-away]")).toBeNull();
+    expect(screen.getByRole("combobox")).toBe(draft);
     fireEvent.click(screen.getByRole("button", { name: "Close Checklist" }));
     expect(screen.queryByRole("region", { name: "Project checklist" })).toBeNull();
     expect(draft.value).toBe("Keep this unfinished thought");
@@ -463,4 +471,121 @@ describe("checklist workspace navigation", () => {
     fireEvent.click(check);
     expect(sends).toHaveBeenCalledOnce();
   });
+});
+
+it("shows only review, share and Ask Ken on a completed reply with suggestions", async () => {
+  const source = { conversationId: "chat", runId: "completed" };
+  const { emit, sends } = harness([], { conversationId: source.conversationId });
+  render(<App />);
+  await screen.findByRole("button", { name: "More" });
+  const input = screen.getByRole<HTMLTextAreaElement>("combobox");
+  fireEvent.change(input, { target: { value: "unsent draft" } });
+  act(() => {
+    emit({ type: "run_start", data: {} });
+    emit({
+      type: "text_delta",
+      data: { text: "Review complete. ".repeat(12) + "\nRun login checks" },
+    });
+  });
+  expect(screen.queryByText("Next steps")).toBeNull();
+  act(() => {
+    emit({ type: "turn_review", data: { ...source, count: 10, uncertain: false } });
+    emit({ type: "run_end", data: { completedReply: source } });
+  });
+  const actions = within(await screen.findByRole("group", { name: "Reply actions" }));
+  const review = actions.getByRole("button", { name: "Review 10 files" });
+  expect(transcriptView().getByRole("button", { name: "Review 10 files" })).toBe(review);
+  expect(actions.getByRole("button", { name: "Share review" })).toBeTruthy();
+  expect(actions.getByRole("button", { name: "Ask Ken" })).toBeTruthy();
+  expect(actions.getAllByRole("button")).toHaveLength(3);
+  expect(screen.queryByText("Next steps")).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "Next steps" })).toBeNull();
+  act(() => emit({ type: "next_steps_prompt", data: { text: "Selected login checks" } }));
+  expect(
+    await transcriptView().findByText("Selected login checks", { selector: ".user-msg" }),
+  ).toBeTruthy();
+  expect(input.value).toBe("unsent draft");
+  expect(sends).not.toHaveBeenCalled();
+});
+
+it("keeps a saved review with its reply and leaves a partial review separate", async () => {
+  const source = { conversationId: "chat", runId: "saved" };
+  harness(
+    [
+      {
+        role: "assistant",
+        text: "All checks passed. ".repeat(12),
+        completedReply: source,
+      },
+      { role: "assistant", text: "", turnReview: { ...source, count: 10, uncertain: false } },
+      {
+        role: "assistant",
+        text: "",
+        turnReview: { ...source, runId: "partial", count: 1, uncertain: true },
+      },
+    ],
+    { conversationId: source.conversationId },
+  );
+  render(<App />);
+  const actions = await screen.findByRole("group", { name: "Reply actions" });
+  expect(within(actions).getByRole("button", { name: "Review 10 files" })).toBeTruthy();
+  expect(transcriptView().queryByRole("button", { name: "Next steps" })).toBeNull();
+  expect(actions.contains(transcriptView().getByRole("button", { name: "Review 1 file" }))).toBe(
+    false,
+  );
+});
+
+it("keeps the selected reply when retrying a failed Ask Ken send", async () => {
+  const source = { conversationId: "chat", runId: "saved" };
+  harness([{ role: "assistant", text: "I fixed the timeout.", completedReply: source }], {
+    conversationId: source.conversationId,
+  });
+  const send = vi
+    .spyOn(agent, "sendKenPrompt")
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue(undefined);
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Ask Ken" }));
+  const input = screen.getByRole<HTMLTextAreaElement>("combobox");
+  fireEvent.change(input, { target: { value: "@Ken How?" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(input.value).toBe("@Ken How?"));
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(send).toHaveBeenNthCalledWith(2, "How?", source);
+});
+
+it("addresses Ken in the main composer and keeps the selected reply as context", async () => {
+  const source = { conversationId: "chat", runId: "saved" };
+  const { emit, sends } = harness(
+    [{ role: "assistant", text: "I fixed the timeout.", completedReply: source }],
+    { conversationId: source.conversationId },
+  );
+  const send = vi.spyOn(agent, "sendKenPrompt").mockResolvedValue(undefined);
+  render(<App />);
+  const ask = await screen.findByRole("button", { name: "Ask Ken" });
+  const input = screen.getByRole<HTMLTextAreaElement>("combobox");
+  fireEvent.click(ask);
+  await waitFor(() => expect(document.activeElement).toBe(input));
+  expect(input.value).toBe("@Ken ");
+  expect(input.selectionStart).toBe(input.value.length);
+  expect(transcriptView().queryByRole("textbox")).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: "Why this change?" } });
+  act(() => ask.focus());
+  fireEvent.click(ask);
+  fireEvent.click(ask);
+  await waitFor(() => expect(document.activeElement).toBe(input));
+  expect(input.value).toBe("@Ken Why this change?");
+  expect(input.selectionStart).toBe(input.value.length);
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(send).toHaveBeenCalledExactlyOnceWith("Why this change?", source);
+  expect(sends).not.toHaveBeenCalled();
+  act(() => {
+    emit({ type: "ken_run_start", data: { text: "Why this change?", source } });
+    emit({ type: "ken_text_delta", data: { text: "The connection timed out." } });
+    emit({ type: "ken_run_end", data: {} });
+  });
+  expect(transcriptView().getByText("@Ken Why this change?")).toBeTruthy();
+  expect(await transcriptView().findByText("The connection timed out.")).toBeTruthy();
+  expect(input.value).toBe("");
 });

@@ -31,6 +31,7 @@ import {
   getAppPaths,
   getMaxThinkingLevel,
   getModel,
+  getRequiredThinkingLevel,
   closeLogger,
 } from "@kenkaiiii/gg-core";
 import {
@@ -342,7 +343,7 @@ export interface AcpModeOptions {
   /** `~/.gg` by default; where goals (`goals/`) and sessions live. */
   agentDir?: string;
   /**
-   * `ask_user` soft deadline (default: the desktop's interactive 5 min). Past
+   * `ask_user` soft deadline (default: the desktop's interactive 30 min). Past
    * it the model hears "no answer yet" and the client's question stays open.
    */
   askUserDeadlineMs?: number;
@@ -601,10 +602,11 @@ function thinkingOptionsFor(modelId: string): ConfigSelectOption[] {
   const ceiling = getMaxThinkingLevel(modelId);
   const top = THINKING_LADDER.indexOf(ceiling);
   const levels = THINKING_LADDER.slice(0, top < 0 ? THINKING_LADDER.length : top + 1);
-  return [
-    { value: THINKING_OFF, name: "Off", description: "No extended reasoning" },
-    ...levels.map((level) => ({ value: level, name: level })),
-  ];
+  const choices: ConfigSelectOption[] = levels.map((level) => ({ value: level, name: level }));
+  if (!getModel(modelId)?.requiresThinking) {
+    choices.unshift({ value: THINKING_OFF, name: "Off", description: "No extended reasoning" });
+  }
+  return choices;
 }
 
 /**
@@ -616,7 +618,7 @@ function thinkingOptionsFor(modelId: string): ConfigSelectOption[] {
  */
 function configOptionsFor(session: AcpAgentSession): ConfigOption[] {
   const { model } = session.getState();
-  const thinking = session.getThinkingLevel();
+  const thinking = session.getThinkingLevel() ?? getRequiredThinkingLevel(model);
   return [
     {
       id: MODEL_CONFIG_ID,
@@ -1471,7 +1473,7 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
             generation: planGenAtReview,
           });
         },
-        acceptPlan: async (reason) => {
+        acceptPlan: async () => {
           if (pendingPlan.planPath === null || pendingPlan.generation !== planGenAtReview) {
             return false;
           }
@@ -1484,7 +1486,7 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
           }
           // Persisted into the NEW session (as the desktop does) so a reload
           // shows the marker.
-          persistMarker(target, "plan_approved", { reason });
+          persistMarker(target, "plan_approved");
           injectedPrompts = [];
           return true;
         },
@@ -2499,16 +2501,11 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
         modeId: value,
       });
     } else if (configId === THINKING_CONFIG_ID) {
-      if (value === THINKING_OFF) {
-        session.setThinkingLevel(undefined);
-      } else {
-        const { model } = session.getState();
-        const allowed = thinkingOptionsFor(model).map((option) => option.value);
-        if (!allowed.includes(value)) {
-          throw new InvalidParams(`Model '${model}' does not support thinking level '${value}'.`);
-        }
-        session.setThinkingLevel(value as ThinkingLevel);
+      const { model } = session.getState();
+      if (!thinkingOptionsFor(model).some((option) => option.value === value)) {
+        throw new InvalidParams(`Model '${model}' does not support thinking level '${value}'.`);
       }
+      session.setThinkingLevel(value === THINKING_OFF ? undefined : (value as ThinkingLevel));
     } else {
       throw new InvalidParams(`Unknown config option '${configId}'.`);
     }

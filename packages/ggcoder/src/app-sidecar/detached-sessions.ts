@@ -16,6 +16,8 @@ export interface DetachableSession {
   /** A Play session: kept like any other, but never listed (Code's sidebar would show it). */
   play?: () => boolean;
   title?: () => string;
+  requestAt?: () => number | undefined;
+  caption?: () => string | undefined;
   isBusy: () => boolean;
   /** Something it started is still running (a dev server): kept alive, but not listed as working. */
   hasLiveProcesses?: () => boolean;
@@ -73,6 +75,8 @@ export function createDetachedSessions(deps: {
         : s.isBusy()
           ? "run"
           : null;
+      const caption = status === "run" ? s.caption?.() : undefined;
+      const requestAt = status !== "run" ? s.requestAt?.() : undefined;
       const ggWorktreeOf = s.ggWorktreeOf?.() ?? null;
       return status
         ? [
@@ -83,6 +87,8 @@ export function createDetachedSessions(deps: {
               mode: s.mode,
               chatAgent: s.chatAgent,
               title: s.title?.().trim() || null,
+              ...(requestAt ? { requestAt } : {}),
+              ...(caption ? { caption } : {}),
               status,
               ...(ggWorktreeOf ? { ggWorktreeOf } : {}),
             },
@@ -116,13 +122,12 @@ export function createDetachedSessions(deps: {
       return true;
     },
     /** A window opens this conversation again: hand back the live session. */
-    reattach(sessionPath: string, mode: WorkspaceMode, chatAgent: ChatAgentId): string | null {
+    reattach(sessionPath: string, mode: WorkspaceMode): string | null {
       const want = path.resolve(sessionPath);
       for (const id of detached) {
         const s = deps.get(id);
         const own = s?.sessionPath();
-        if (!s || !own || path.resolve(own) !== want) continue;
-        if (s.mode !== mode || (mode === "chat" && s.chatAgent !== chatAgent)) continue;
+        if (!s || s.mode !== mode || !own || path.resolve(own) !== want) continue;
         detached.delete(id);
         announce();
         return id;
@@ -154,24 +159,4 @@ export function createDetachedSessions(deps: {
       if (ended.length > 0 || JSON.stringify(now) !== announced) announce(now, ended);
     },
   };
-}
-
-/**
- * Reattach the live session for a conversation a window reopens. Compaction
- * moves a conversation to a new file, so a window holding the old path is
- * matched through its newest checkpoint; missing it would open a second live
- * session on the same file and fork the history.
- */
-export async function reattachConversation(
-  reg: Pick<ReturnType<typeof createDetachedSessions>, "reattach">,
-  sessionPath: string,
-  mode: WorkspaceMode,
-  chatAgent: ChatAgentId,
-  newestCheckpoint: (sessionPath: string) => Promise<string | null>,
-): Promise<string | null> {
-  const direct = reg.reattach(sessionPath, mode, chatAgent);
-  if (direct) return direct;
-  const newest = await newestCheckpoint(sessionPath).catch(() => null);
-  if (!newest || path.resolve(newest) === path.resolve(sessionPath)) return null;
-  return reg.reattach(newest, mode, chatAgent);
 }

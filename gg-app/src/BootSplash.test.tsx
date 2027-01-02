@@ -98,36 +98,33 @@ describe("BootSplash", () => {
     await act(async () => markAppReady());
     expect(art(container)?.classList.contains("boot-shimmer")).toBe(false);
     expect(onDone).not.toHaveBeenCalled();
-    // The face dissolves over the panel while the app stays hidden...
-    runFrames(3016, 3400);
-    expect(art(container)?.querySelector(".ah-hot, .ah-warm")).toBeTruthy();
-    expect(document.documentElement.hasAttribute("data-booting")).toBe(true);
-    expect(container.classList.contains("boot-out")).toBe(false);
-    // ...and the app fades in under its last grains.
-    runFrames(3416, 3600);
     expect(document.documentElement.hasAttribute("data-booting")).toBe(false);
     expect(container.classList.contains("boot-out")).toBe(true);
+    runFrames(3016, 3160);
+    expect(art(container)?.querySelector(".ah-hot, .ah-warm")).toBeTruthy();
     expect(onDone).not.toHaveBeenCalled();
-    runFrames(3616, 4000);
+    runFrames(3176, 3400);
     expect(onDone).toHaveBeenCalledOnce();
   });
 
-  it("finishes forming the face before dissolving when the app is ready early", async () => {
+  it("reveals an early page immediately and reverses the unfinished face in place", async () => {
     motion(false);
     manualFrames();
     const onDone = vi.fn();
     const { container } = render(<BootSplash onDone={onDone} />);
     await act(async () => markWindowShown());
     runFrames(16, 200);
+    const partial = art(container)?.textContent;
+    expect(partial?.trim()).toBeTruthy();
+    expect(partial).not.toBe(bootFrames().settled);
     await act(async () => markAppReady());
-    expect(document.documentElement.hasAttribute("data-booting")).toBe(true);
-    // Forms in full and holds a moment, still covering the app.
-    runFrames(216, 1450);
-    expect(art(container)?.textContent).toBe(bootFrames().settled);
-    expect(document.documentElement.hasAttribute("data-booting")).toBe(true);
-    runFrames(1466, 2200);
+    expect(document.documentElement.hasAttribute("data-booting")).toBe(false);
     expect(container.classList.contains("boot-out")).toBe(true);
-    runFrames(2216, 2700);
+    runFrames(216, 216);
+    expect(art(container)?.textContent).toBe(partial);
+    expect(onDone).not.toHaveBeenCalled();
+    runFrames(232, 600);
+    expect(art(container)?.textContent?.trim()).toBe("");
     expect(onDone).toHaveBeenCalledOnce();
   });
 

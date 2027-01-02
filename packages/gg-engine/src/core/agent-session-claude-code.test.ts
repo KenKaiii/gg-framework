@@ -7,7 +7,7 @@ import type * as GgAgentModule from "@kenkaiiii/gg-agent";
 import type * as GgCoreModule from "@kenkaiiii/gg-core";
 import type * as McpModule from "./mcp/index.js";
 import type * as LiveSessionModule from "./claude-code/live-session.js";
-import type { ClaudeCodeLoopOptions } from "./claude-code/live-session.js";
+import { splitPending, type ClaudeCodeLoopOptions } from "./claude-code/live-session.js";
 import { useFakeHome } from "../test-support/fake-home.js";
 
 const agentLoopMock = vi.hoisted(() => vi.fn());
@@ -324,6 +324,39 @@ describe("AgentSession on a Claude subscription", () => {
     await session.dispose();
     expect(processes[3]!.closed).toEqual(["shutdown"]);
   }, 20_000);
+
+  it("sends a dequeued phone request and its Proof note together in the first SDK input", async () => {
+    const session = await newSession();
+    try {
+      const inputs: Message[][] = [];
+      claudeCodeLoopMock.mockImplementation(async function* (
+        messages: Message[],
+        opts: ClaudeCodeLoopOptions,
+      ) {
+        inputs.push(splitPending(messages).pending);
+        expect(await opts.getSteeringMessages?.()).toBeNull();
+        yield* claudeCodeRun("cc-phone", "done")(messages, opts);
+      });
+      session.queueMessage("change the menu", [], { fromPhone: true, next: true });
+      const next = session.takeNextQueuedMessage()!;
+      await session.prompt(next.text, undefined, { fromPhone: next.fromPhone });
+      await session.prompt("Automated follow-up", {
+        source: "runtime",
+        kind: "automation",
+        visibility: "hidden",
+      });
+      expect(inputs[0]).toMatchObject([
+        { content: "change the menu" },
+        {
+          content: expect.stringContaining("end with one Proof"),
+          provenance: { visibility: "hidden" },
+        },
+      ]);
+      expect(inputs[1]).toMatchObject([{ content: "Automated follow-up" }]);
+    } finally {
+      await session.dispose();
+    }
+  });
 
   it("marks a reply that answered a question as already read by Claude Code", async () => {
     const session = await newSession();

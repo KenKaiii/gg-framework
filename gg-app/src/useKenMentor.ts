@@ -1,3 +1,4 @@
+import type { NextStepsSource } from "./agent";
 import { useCallback, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { getState, type SidecarEvent } from "./agent";
@@ -60,6 +61,27 @@ export function useKenMentor(opts: {
   const kenThinkingStartRef = useRef<number | null>(null);
   const kenThinkingAccumRef = useRef(0);
   // Id of the active Ken streaming bubble (null when Ken isn't streaming).
+  const origin = useRef<NextStepsSource | undefined>(undefined);
+  const startThread = useCallback(
+    (data: unknown) => {
+      const thread = data as { source?: NextStepsSource; text?: string } | undefined;
+      const src = thread?.source;
+      if (
+        typeof src?.runId !== "string" ||
+        typeof src.conversationId !== "string" ||
+        typeof thread?.text !== "string"
+      ) {
+        origin.current = undefined;
+        return;
+      }
+      if (origin.current?.runId === src.runId) return;
+      origin.current = src;
+      const id = nextId(),
+        text = `@Ken ${thread.text}`;
+      setItems((prev) => [...prev, { kind: "user", ken: true, id, text, kenSource: src }]);
+    },
+    [nextId, setItems],
+  );
   const kenStreamingIdRef = useRef<number | null>(null);
 
   // Ken's streaming bubble, kept independent of GG Coder's path. The first
@@ -72,7 +94,11 @@ export function useKenMentor(opts: {
         const id = nextId();
         kenStreamingIdRef.current = id;
         liveText.begin(id, text);
-        setItems((prev) => [...prev, { kind: "ken", id, text }]);
+        const kenSource = origin.current;
+        setItems((prev) => [
+          ...prev,
+          { kind: "ken", id, text, ...(kenSource ? { kenSource } : {}) },
+        ]);
       } else {
         liveText.append(current, text);
       }
@@ -153,6 +179,7 @@ export function useKenMentor(opts: {
         // Opening or reconnecting to a session: Ken's state is that session's.
         // Not consumed: the rest of the app reads `ready` too.
         case "ready":
+          startThread(d.kenThread);
           if (d.kenRunning === true) {
             setKenRunning(true);
             setKenRunStartTs((start) => start ?? Date.now());
@@ -164,6 +191,7 @@ export function useKenMentor(opts: {
           }
           return false;
         case "ken_run_start":
+          startThread(d);
           setKenRunning(true);
           endKenStreaming();
           // Reset Ken's activity metrics for this run (mirrors the build run_start).
@@ -207,7 +235,7 @@ export function useKenMentor(opts: {
         // the tool starts a fresh paragraph instead of gluing onto the pre-tool
         // text ("...work.Local tools..."). Mirrors the build session's
         // tool_call_start / server_tool_call handling. Covers both client tools
-        // (read/grep/steroids) and Anthropic's native server web_search.
+        // (read/grep) and Anthropic's native server web_search.
         case "ken_tool_call_start":
         case "ken_server_tool_call":
           // Close any open thinking span (mirrors the build's finalizeThinking on
@@ -224,6 +252,7 @@ export function useKenMentor(opts: {
           return true;
         }
         case "ken_run_end":
+          origin.current = undefined;
           setKenRunning(false);
           endKenStreaming();
           // Close any open thinking span so the final readout is accurate.
@@ -231,6 +260,7 @@ export function useKenMentor(opts: {
           setKenRunStartTs(null);
           return true;
         case "ken_error": {
+          origin.current = undefined;
           setKenRunning(false);
           endKenStreaming();
           setKenIsThinking(false);
@@ -253,7 +283,7 @@ export function useKenMentor(opts: {
           return false;
       }
     },
-    [appendKen, endKenStreaming, finalizeKenThinking, fillKenGap, setItems, nextId],
+    [startThread, appendKen, endKenStreaming, finalizeKenThinking, fillKenGap, setItems, nextId],
   );
 
   return {

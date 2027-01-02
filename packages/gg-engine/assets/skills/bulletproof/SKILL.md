@@ -19,8 +19,8 @@ Small teams get breached through a short list of boring mistakes, found by autom
 |---|---|---|
 | Writing a feature that touches a source or sink | **Inline gate** | Apply the control as you write; one line on what it prevents |
 | Making a small edit to existing security code | Inline gate | Read the surrounding control first; never weaken it to make the edit work |
-| Asked "is this safe to ship", hardening, pre-launch, suspected compromise | **Full review** | You MUST read `references/audit-protocol.md` first, then follow it |
-| Finding a live key, unknown workflow, odd `.claude/`/`.vscode/` hook, backdoored dependency | Incident | Tell the user first; rotate and contain |
+| Asked "is this safe to ship", hardening, pre-launch | **Full review** | You MUST read `references/audit-protocol.md` first, then follow it |
+| Suspected compromise, or finding a live key, unknown workflow, odd `.claude/`/`.vscode/` hook, backdoored dependency | Incident | Tell the user first, then follow `references/supply-chain.md`, "If you suspect compromise" |
 
 ## Governing rules
 

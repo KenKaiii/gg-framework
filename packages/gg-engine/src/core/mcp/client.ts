@@ -140,6 +140,11 @@ function resultText(result: ToolExecuteResult): string {
 /** Terminal state of one server's connection attempt, awaited by `whenConnected`. */
 type ConnectionOutcome = { ok: true } | { ok: false; error: string };
 
+interface ConnectionSlot {
+  promise: Promise<ConnectionOutcome>;
+  settle: (outcome: ConnectionOutcome) => void;
+}
+
 /**
  * A server-initiated request for user input, mid tool call. The host resolves
  * it by showing the user a form built from `requestedSchema` and returning
@@ -162,10 +167,7 @@ export class MCPClientManager {
    * Per-server connection settlement, so a caller holding a cached-only tool
    * can wait for the live client instead of failing or hanging forever.
    */
-  private connections = new Map<
-    string,
-    { promise: Promise<ConnectionOutcome>; settle: (outcome: ConnectionOutcome) => void }
-  >();
+  private connections = new Map<string, ConnectionSlot>();
 
   /**
    * In-flight session rebuilds, keyed by server name. N tool calls to the same
@@ -182,6 +184,7 @@ export class MCPClientManager {
    * for the daemon's lifetime — the exact bug sharing is meant to fix.
    */
   private sharedHandles = new Map<string, SharedServerHandle>();
+  private readonly disconnected = new Set<string>();
 
   private readonly catalogCache: McpCatalogCache;
   /** Scans + pins each server's tool descriptions before exposure (gg-safe S2). */
@@ -346,6 +349,11 @@ export class MCPClientManager {
     await state.restarting;
   }
 
+  // Idle shutdown deliberately keeps the connection usable on the next call.
+  hasLostConnection(name: string): boolean {
+    return this.sharedHandles.get(name)?.isDisconnected() ?? this.disconnected.has(name);
+  }
+
   /** Is this server's connection currently live? Diagnostic/test use. */
   isServerRunning(name: string): boolean {
     return this.servers.some((s) => s.name === name);
@@ -482,10 +490,11 @@ export class MCPClientManager {
     // it runs. The pool needs that to answer "which window asked?" when the
     // server elicits mid-call; without it a shared server could only ever
     // cancel its prompts.
+    const slot = this.connections.get(config.name);
     return handle.result.tools.map((tool) => ({
       ...tool,
       execute: async (args: unknown, context?: ToolContext) => {
-        this.assertNotRemoved(config.name);
+        this.assertNotRemoved(config.name, slot);
         const endCall = handle.beginCall();
         try {
           return await tool.execute(args, context as ToolContext);
@@ -497,10 +506,7 @@ export class MCPClientManager {
   }
 
   /** Get-or-create the settlement record for one server name. */
-  private connectionSlot(name: string): {
-    promise: Promise<ConnectionOutcome>;
-    settle: (outcome: ConnectionOutcome) => void;
-  } {
+  private connectionSlot(name: string): ConnectionSlot {
     const existing = this.connections.get(name);
     if (existing) return existing;
     let settle!: (outcome: ConnectionOutcome) => void;
@@ -520,6 +526,7 @@ export class MCPClientManager {
    */
   async whenConnected(name: string, timeoutMs = 30_000): Promise<ConnectionOutcome> {
     if (this.removed.has(name)) return { ok: false, error: "the server was removed" };
+    if (this.hasLostConnection(name)) return { ok: false, error: "the connection was lost" };
     if (this.servers.some((server) => server.name === name)) return { ok: true };
     const slot = this.connectionSlot(name);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -787,6 +794,7 @@ export class MCPClientManager {
     opts: { probe?: boolean; restart?: boolean } = {},
   ): Promise<AgentTool[]> {
     const timeout = config.timeout ?? 30_000;
+    const slot = this.connections.get(config.name);
     const { signal } = this.lifetime;
     const disposedSince = (): Error | null =>
       signal.aborted
@@ -894,9 +902,9 @@ export class MCPClientManager {
     }
 
     const closed = disposedSince();
-    if (closed) {
+    if (closed || slot !== this.connections.get(config.name)) {
       await client.close().catch(() => {});
-      throw closed;
+      throw closed ?? new Error(`MCP server "${config.name}" was replaced while connecting.`);
     }
     this.servers.push({ name: config.name, client, transport, lastCallTime: 0, config });
 
@@ -907,7 +915,9 @@ export class MCPClientManager {
     // for a POOLED connection, where a corpse would otherwise be handed to every
     // session in the daemon, including ones that connect later.
     client.onclose = () => {
-      if (this.disposing || this.idleStopped.has(client)) return;
+      if (signal.aborted || this.idleStopped.has(client)) return;
+      if (!this.servers.some((s) => s.client === client)) return;
+      this.disconnected.add(config.name);
       log("WARN", "mcp", `MCP server "${config.name}" closed unexpectedly`);
       this.onServerClosed?.(config.name);
     };
@@ -994,6 +1004,8 @@ export class MCPClientManager {
         // attributed to "my client was replaced" vs "the server hung up".
         let attemptClient = liveClient();
         const callOnce = async (): Promise<ToolExecuteResult> => {
+          // A refresh can retire this tool while it waits in the call throttle.
+          this.assertNotRemoved(config.name, slot);
           attemptClient = liveClient();
           const result = await attemptClient.callTool(
             { name: tool.name, arguments: args as Record<string, unknown> },
@@ -1010,6 +1022,9 @@ export class MCPClientManager {
               ...(context?.signal ? { signal: context.signal } : {}),
             },
           );
+          if (slot === this.connections.get(config.name) && attemptClient === liveClient()) {
+            this.disconnected.delete(config.name);
+          }
           if (!("content" in result) || !Array.isArray(result.content)) {
             return "(empty response)";
           }
@@ -1025,16 +1040,31 @@ export class MCPClientManager {
           return await callOnce();
         } catch (err) {
           if (err instanceof McpToolError) throw err;
+          // A disconnect by Settings is not an expired HTTP session. Never replay its calls.
+          this.assertNotRemoved(config.name, slot);
           // An expired HTTP session is recoverable exactly once: rebuild the
           // connection and replay the call. A second failure is a real error.
           if (this.canRecoverSession(config, err, attemptClient, context?.signal)) {
             try {
-              await this.reconnectServer(config);
+              await this.reconnectServer(config, slot);
               if (!context?.signal?.aborted) return await callOnce();
             } catch (retryErr) {
               if (retryErr instanceof McpToolError) throw retryErr;
+              this.assertNotRemoved(config.name, slot);
+              if (!context?.signal?.aborted && !ProtocolError.isInstance(retryErr)) {
+                this.disconnected.add(config.name);
+              }
               throw new McpToolError(`MCP tool error: ${formatConnectError(retryErr)}`);
             }
+          }
+          // Reconnect later, never replay a possibly completed call after a network failure.
+          if (
+            !context?.signal?.aborted &&
+            attemptClient === liveClient() &&
+            (this.isConnectionClosed(err) ||
+              (!ProtocolError.isInstance(err) && isNetworkError(err)))
+          ) {
+            this.disconnected.add(config.name);
           }
           const msg = err instanceof Error ? err.message : String(err);
           if (msg.includes("Too Many R") || msg.includes("429")) {
@@ -1060,7 +1090,7 @@ export class MCPClientManager {
         execute: async (args, context) => {
           // Counted synchronously, before any await, so an idle timer that
           // fires while this call is still starting cannot stop the server.
-          this.assertNotRemoved(config.name);
+          this.assertNotRemoved(config.name, slot);
           const idle = this.idleEligible(config) ? this.idleState(config.name) : undefined;
           if (idle) {
             idle.inFlight += 1;
@@ -1122,7 +1152,10 @@ export class MCPClientManager {
    * Rejects if the reconnect itself fails, so the caller reports a real error
    * rather than retrying against a client that was never replaced.
    */
-  private async reconnectServer(config: MCPServerConfig): Promise<void> {
+  private async reconnectServer(
+    config: MCPServerConfig,
+    slot: ConnectionSlot | undefined,
+  ): Promise<void> {
     const inFlight = this.reconnecting.get(config.name);
     if (inFlight) return inFlight;
 
@@ -1137,6 +1170,7 @@ export class MCPClientManager {
           // The session is already gone server-side; a failed close is expected.
         }
       }
+      this.assertNotRemoved(config.name, slot);
       await this.connectServer(config);
     })();
 
@@ -1144,7 +1178,7 @@ export class MCPClientManager {
     try {
       await attempt;
     } finally {
-      this.reconnecting.delete(config.name);
+      if (this.reconnecting.get(config.name) === attempt) this.reconnecting.delete(config.name);
     }
   }
 
@@ -1246,6 +1280,7 @@ export class MCPClientManager {
     await state?.restarting?.catch(() => {});
     this.idle.delete(name);
     this.connections.delete(name);
+    this.disconnected.delete(name);
     this.reconnecting.delete(name);
     this.hiddenTools.delete(name);
     const handle = this.sharedHandles.get(name);
@@ -1264,11 +1299,15 @@ export class MCPClientManager {
     }
   }
 
-  private assertNotRemoved(name: string): void {
+  private assertNotRemoved(name: string, slot: ConnectionSlot | undefined): void {
     if (this.removed.has(name)) {
       throw new McpToolError(
         `MCP server "${name}" was removed from the user's configuration; its tools no longer work.`,
       );
+    }
+    // A previously promoted tool may be absent or guarded in the new catalog.
+    if (slot !== this.connections.get(name)) {
+      throw new McpToolError(`This tool is no longer available from MCP server "${name}".`);
     }
   }
 
@@ -1280,6 +1319,7 @@ export class MCPClientManager {
     this.lifetime = new AbortController();
     await Promise.allSettled([...this.acquiring]);
     this.connections.clear();
+    this.disconnected.clear();
     this.reconnecting.clear();
     // Idle countdowns must not outlive the manager (they are unref'd, but a
     // late fire would still try to close a client we are about to close).

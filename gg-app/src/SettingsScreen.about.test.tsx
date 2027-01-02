@@ -10,7 +10,6 @@ import type { SettingsScreen as SettingsScreenType } from "./SettingsScreen";
 const about = { requested: false, arrive: () => {} };
 vi.mock("./GeneralPage", () => ({ GeneralPage: () => <p>general page</p> }));
 vi.mock("./McpPage", () => ({ McpPage: () => <p>mcp page</p> }));
-vi.mock("./SteroidsPage", () => ({ SteroidsPage: () => <p>steroids page</p> }));
 
 vi.mock("./LoginScreen", () => ({ LoginScreen: () => <p>providers page</p> }));
 vi.mock("./agent", () => ({
@@ -19,9 +18,6 @@ vi.mock("./agent", () => ({
   getServeStatus: vi.fn(() => Promise.resolve({ running: false, configured: false })),
   startServe: vi.fn(),
   stopServe: vi.fn(),
-  setRemoteActive: vi.fn(),
-  getSteroidsStatus: () => Promise.resolve({ installed: true, connected: true }),
-  onSteroidsChange: () => () => {},
   getPhoneStatus: () => Promise.resolve({ relay: null, online: false, phones: [], pairing: null }),
 }));
 

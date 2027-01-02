@@ -20,7 +20,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
   }),
 }));
 
-import { getRadioState, getSteroidsStatus, listProjects, waitForReady } from "./agent";
+import { getRadioState, listGoals, listProjects, listSessions, waitForReady } from "./agent";
 
 const state = {
   stations: [{ id: "lofi", name: "Lofi", description: "", url: "" }],
@@ -61,22 +61,45 @@ describe("getRadioState", () => {
 describe("mount-time session calls", () => {
   beforeEach(() => {
     invoke.mockReset();
-    logError.mockReset();
+    logError.mockReset().mockResolvedValue(undefined);
     emitReady = undefined;
   });
 
-  it.each([
-    ["agent_projects", () => listProjects(), { projects: [] }],
-    ["agent_steroids_status", () => getSteroidsStatus(), { installed: true, connected: true }],
-  ] as const)("%s waits for the window session first", async (command, call, reply) => {
+  it("waits for the new window session if Chat switches between the ready check and list", async () => {
+    const chat = { id: "saved" };
+    invoke
+      .mockResolvedValueOnce(63312)
+      .mockRejectedValueOnce("session not ready")
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ sessions: [chat] });
+
+    const pending = listSessions("/projects/GG Chat", "all");
+    await vi.waitFor(() => expect(emitReady).toBeDefined());
+    expect(invoke).toHaveBeenLastCalledWith("sidecar_port");
+    expect(invoke).toHaveBeenCalledTimes(3);
+    emitReady?.({ payload: 63312 });
+
+    await expect(pending).resolves.toEqual([chat]);
+    expect(invoke.mock.calls[3]).toEqual(invoke.mock.calls[1]);
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("does not retry an unrelated list failure", async () => {
+    invoke.mockResolvedValueOnce(63312).mockRejectedValueOnce("permission denied");
+    await expect(listGoals()).rejects.toBe("permission denied");
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it("agent_projects waits for the window session first", async () => {
+    const command = "agent_projects";
     let port: number | null = null;
     invoke.mockImplementation((name: string) => {
       if (name === "sidecar_port") return Promise.resolve(port);
-      if (name === command) return Promise.resolve(reply);
+      if (name === command) return Promise.resolve({ projects: [] });
       return Promise.reject(new Error(`unexpected ${name}`));
     });
 
-    const pending = call();
+    const pending = listProjects();
     await vi.waitFor(() => expect(emitReady).toBeDefined());
     expect(invoke).not.toHaveBeenCalledWith(command);
 

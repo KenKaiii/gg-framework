@@ -250,21 +250,35 @@ pub(crate) fn permissions_status() -> PermissionsStatus {
     }
 }
 
-/// Open System Settings' Full Disk Access pane directly (macOS only — the
-/// frontend only shows the button when `permissions_status().applicable` is
-/// true). `x-apple.systempreferences` deep-links straight past the generic
-/// Privacy & Security landing page.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum PermissionPane {
+    FullDiskAccess,
+    ScreenRecording,
+    Accessibility,
+    Automation,
+}
+
 #[tauri::command]
-pub(crate) fn open_permissions_settings() -> Result<(), String> {
+pub(crate) fn open_permissions_settings(pane: Option<PermissionPane>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
+        let section = match pane.unwrap_or(PermissionPane::FullDiskAccess) {
+            PermissionPane::FullDiskAccess => "AllFiles",
+            PermissionPane::ScreenRecording => "ScreenCapture",
+            PermissionPane::Accessibility => "Accessibility",
+            PermissionPane::Automation => "Automation",
+        };
         let mut cmd = Command::new("open");
-        cmd.arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles");
+        cmd.arg(format!(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_{section}"
+        ));
         spawn_reaped(cmd).map_err(|e| e.to_string())?;
         Ok(())
     }
     #[cfg(not(target_os = "macos"))]
     {
+        let _ = pane;
         Err("not applicable on this platform".into())
     }
 }

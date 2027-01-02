@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { AskPanel, useAskPresence } from "./AskPanel";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { AskPanel } from "./AskPanel";
 import type { AskQuestion, AskUserPrompt } from "./ask-user";
 
 const prompt = (...questions: AskQuestion[]): AskUserPrompt => ({ id: "ask-1", questions });
@@ -84,19 +84,5 @@ describe("AskPanel", () => {
       "Agent continued with its best guess — your answer will still be sent",
       "Ken left this one for you: Pricing is your call.",
     ]);
-  });
-});
-
-describe("useAskPresence", () => {
-  it("keeps the last question for the exit fade, then drops it", () => {
-    vi.useFakeTimers();
-    const { result, rerender } = renderHook(({ ask }) => useAskPresence(ask), {
-      initialProps: { ask: "q" as string | null },
-    });
-    expect(result.current).toEqual({ shown: "q", leaving: false });
-    rerender({ ask: null });
-    expect(result.current).toEqual({ shown: "q", leaving: true });
-    act(() => vi.advanceTimersByTime(120));
-    expect(result.current).toEqual({ shown: null, leaving: false });
   });
 });

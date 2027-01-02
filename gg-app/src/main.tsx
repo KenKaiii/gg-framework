@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { error as logError, attachConsole } from "@tauri-apps/plugin-log";
 import App from "./App";
@@ -14,8 +14,10 @@ import { CloseGuardHost } from "./CloseGuardHost";
 import { HoldToQuit } from "./HoldToQuit";
 import { tagPlatform } from "./platform";
 import { installColorScheme } from "./color-scheme";
+import { installAppearance } from "./appearance";
 import { parseMode } from "./whatsnew-content";
 import { installMotionAttribute } from "./window-motion";
+import { fadeSetupPage } from "./setup-fade";
 import { installResizeQuiet } from "./resize-quiet";
 import { installTitleBar } from "./title-bar";
 import { loadAppVersion } from "./useAppVersion";
@@ -52,6 +54,7 @@ if (document.documentElement.classList.contains("platform-macos")) installTitleB
 // <html data-theme> picks the light or dark token set (App.css); set it before
 // the first paint so a light window never flashes dark.
 installColorScheme();
+installAppearance();
 // Known before the first screen paints, so the home view's version label never pops in.
 void loadAppVersion().catch(() => {});
 
@@ -80,6 +83,38 @@ const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement,
 // a `?whatsnew=1` flag (see Rust `open_whatsnew_window`). Render ONLY the notes
 // for that window — no agent, no sidecar, no app shell.
 const params = new URLSearchParams(window.location.search);
+const Onboarding = lazy(() => import("./Onboarding").then((m) => ({ default: m.Onboarding })));
+
+function Workspace(): React.ReactElement {
+  const launchedForSetup = params.get("onboarding") === "1";
+  const [setup, setSetup] = useState(launchedForSetup);
+  useEffect(() => {
+    // Only reveal the resized window after Home has replaced the setup DOM.
+    if (!launchedForSetup || setup) return;
+    fadeSetupPage(document.getElementById("root"), "in");
+    void revealWindow();
+  }, [launchedForSetup, setup]);
+  if (setup)
+    return (
+      <Suspense fallback={null}>
+        <Onboarding
+          onFinish={() => {
+            const url = new URL(location.href);
+            url.searchParams.delete("onboarding");
+            history.replaceState(history.state, "", url);
+            setSetup(false);
+          }}
+        />
+      </Suspense>
+    );
+  return (
+    <>
+      <App afterSetup={launchedForSetup} />
+      <WhatsNewModal />
+    </>
+  );
+}
+
 if (params.get("whatsnew") === "1") {
   // Mark the root so the stylesheet can make html/body transparent — the native
   // window is transparent (see Rust `open_whatsnew_window`) so the rounded card's
@@ -100,12 +135,11 @@ if (params.get("whatsnew") === "1") {
   root.render(
     <>
       <AppErrorBoundary>
-        <App />
+        <Workspace />
       </AppErrorBoundary>
       <ZoomController />
       <TooltipLayer />
       <ImageViewerHost />
-      <WhatsNewModal />
       <CloseGuardHost />
       {document.documentElement.classList.contains("platform-macos") && <HoldToQuit />}
       <RevealOnFirstFrame />

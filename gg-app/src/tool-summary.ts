@@ -112,6 +112,13 @@ export function toolTarget(name: string, args: Record<string, unknown>): string 
   }
 }
 
+/** What a live block is on: the newest running call's target, else the last call's, so it never blinks out between calls. */
+export function currentTarget(rows: readonly ToolSummaryRow[]): string | null {
+  const running = rows.filter((row) => row.status === "running");
+  const row = running[running.length - 1] ?? rows[rows.length - 1];
+  return row ? toolTarget(row.name, row.args) : null;
+}
+
 const n = (count: number, one: string, many: string): string =>
   `${count} ${count === 1 ? one : many}`;
 
@@ -168,6 +175,14 @@ export function summarizeTools(rows: readonly ToolSummaryRow[]): string {
 }
 
 /** The turn's last block, folded: "Worked for 12s · ran 2 commands · edited 1 file". */
-export function workedFor(ms: number, rows: readonly ToolSummaryRow[]): string {
-  return [`Worked for ${formatElapsed(Math.max(0, ms))}`, ...parts(rows)].join(" · ");
+export function workedFor(ms: number, rows: readonly ToolSummaryRow[], questionWaitMs = 0): string {
+  const wait =
+    Number.isFinite(questionWaitMs) && questionWaitMs >= 1000 && questionWaitMs <= ms
+      ? questionWaitMs
+      : 0;
+  return [
+    `Worked for ${formatElapsed(Math.max(0, ms - wait))}`,
+    ...(wait ? [`waited ${formatElapsed(wait)} for answers`] : []),
+    ...parts(rows),
+  ].join(" · ");
 }

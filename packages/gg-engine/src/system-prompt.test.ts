@@ -1,7 +1,6 @@
 import fs from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { createSkillTool } from "./tools/skill.js";
-import { createSteroidsTool } from "./tools/steroids.js";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -149,8 +148,10 @@ describe("buildSystemPrompt", () => {
     // a `>` in a reply always means "the agent is waiting on you". The rule must
     // not manufacture questions either, so "no question" stays a valid ending.
     expect(prompt).toContain("No question? Just end.");
-    expect(prompt).toContain('Any question — a blocker or an optional "want me to also…?"');
-    expect(prompt).toContain("is the last line: `> **<question>?** <your next step>`");
+    expect(prompt).toContain(
+      "A blocking question is the last line: `> **<question>?** <your next step>`",
+    );
+    expect(prompt).not.toContain("an optional");
     expect(prompt).not.toContain(
       "Do not default to generic tests, scripts, screenshots, benchmarks, or simulations",
     );
@@ -232,8 +233,8 @@ describe("buildSystemPrompt", () => {
   });
 
   it.each([
-    [[], "6d6afd179a5aa52c7b06f957c2eb580eed552e35ad7205f97a965a67543c4ab3"],
-    [["ask_user"], "891143b675b29d92d8d6125b0dac2aa8295ca51768ccc994bfeed896e5e70110"],
+    [[], "39bf1978cbf1e7752bbb63ce423dae4a99a36da2f7e7eb1232cc1a46aea1e09a"],
+    [["ask_user"], "9bac36d7bfa27c8eaf3087405274a29c5c30afcd94ed1198a68640e6ac531c37"],
   ] as const)(
     "preserves the message-aware takeaway policy with tools %j",
     async (toolNames, hash) => {
@@ -248,7 +249,7 @@ describe("buildSystemPrompt", () => {
         // wrote ~170-word reports; answers, reviews and explanations are the
         // deliverable and keep their length.
         "After changing code, keep the reply under ~100 words",
-        'the check result ("Tests pass (7/7)") and any caveat or change you made beyond the request',
+        "the check result and any caveat or change you made beyond the request",
         "Answers and reviews take the length they need",
         "no sub-headings, examples or lists of checks you ran unless asked",
         "Never claim a check you didn't run; say when one couldn't run",
@@ -257,6 +258,8 @@ describe("buildSystemPrompt", () => {
         expect(talk).toContain(rule);
       }
       for (const obsolete of [
+        // Models copied this example count even when no tests ran.
+        "Tests pass (7/7)",
         "Final reply starts with a bold status",
         "DONE",
         "NOT FIXED",
@@ -300,7 +303,7 @@ describe("buildSystemPrompt", () => {
     // Optional offers on cards turned every discussion reply into a question
     // and a plan before the user had finished talking it through.
     expect(prompt).toContain(
-      'While the user is asking or discussing, answer and stop: no question card, no "want me to…?" offer and no plan',
+      'For discussion alone, answer directly: no question card, no "want me to…?" offer and no unsolicited plan.',
     );
     expect(prompt).not.toContain("an optional");
     expect(prompt).toContain("(work they asked for is blocked on a decision only they can make)");
@@ -386,6 +389,20 @@ describe("buildSystemPrompt", () => {
     );
   });
 
+  it("requires milestone updates only when the host supplies live progress", async () => {
+    const cwd = await makeProject();
+    const live = await buildSystemPrompt(cwd, undefined, true, undefined, [
+      "read",
+      "update_progress",
+    ]);
+    expect(live).toContain("call `update_progress` alongside your first tools");
+    expect(live).toContain("at each milestone");
+    expect(live).toContain("emit approved-plan markers separately");
+    expect(live).not.toContain("speak only when the plan changes");
+    const bare = await buildSystemPrompt(cwd, undefined, false, undefined, ["read"]);
+    expect(bare).not.toContain("update_progress");
+  });
+
   it("renders normal mode as direct coding mode", async () => {
     const cwd = await makeProject();
     const prompt = await buildSystemPrompt(cwd, undefined, false, undefined, [
@@ -400,6 +417,32 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toContain("completing tasks end-to-end");
   });
 
+  it.each([true, false])(
+    "requires follow-through before a follow-up without authorizing new work (ask_user: %s)",
+    async (withCard) => {
+      const tools = ["read", "edit", "bash"];
+      if (withCard) tools.push("ask_user");
+      const prompt = await buildSystemPrompt(
+        await makeProject(),
+        undefined,
+        false,
+        undefined,
+        tools,
+      );
+      expect(prompt).toContain("Verify what the user will actually test");
+      expect(prompt).toContain("Check relevant code before project-specific advice");
+      expect(prompt).toContain(
+        "If logic looks shared or copied, check other paths for the same bug",
+      );
+      expect(prompt).toContain("Fix all confirmed gaps in scope; flag unrelated issues");
+      expect(prompt).toContain("Investigate anomalies even if tests pass");
+      expect(prompt).toContain("On follow-up, check and finish missed steps; say what changed");
+      expect(prompt).toContain("Honor read-only requests");
+      expect(prompt).toContain("Questions alone don't authorize new work");
+      expect(prompt).not.toContain("answer and stop");
+    },
+  );
+
   it("preserves critical operating rules concisely", async () => {
     const cwd = await makeProject({ "AGENTS.md": "Project rules win." });
     const prompt = await buildSystemPrompt(cwd, undefined, true, undefined, [
@@ -410,7 +453,6 @@ describe("buildSystemPrompt", () => {
       "web_search",
       "web_fetch",
       "source_path",
-      "steroids",
     ]);
 
     for (const required of [
@@ -421,7 +463,7 @@ describe("buildSystemPrompt", () => {
       "Plain words",
       "Mention commits only if you made one or were asked",
       "Take safe, reversible steps without asking",
-      "Do the requested task fully, nothing adjacent",
+      "Infer the goal from context",
       "Read before editing; follow existing conventions",
       // Replay-tested on gpt-6-astra against the pi agent: batching moved a
       // 7-file refactor from one edit per turn to all 7 in one response.
@@ -432,13 +474,13 @@ describe("buildSystemPrompt", () => {
       "Find facts yourself",
       "Ask only about unclear requirements, real tradeoffs, secrets/access, cost, or anything destructive",
       // #152: agents paused mid-task to ask "fix it or ignore it?".
-      "Fix broken things the task touches without asking; mention unrelated ones in the final reply",
+      "Fix all confirmed gaps in scope; flag unrelated issues",
       "Fix the root cause minimally",
       "Precedence: user > nearest project instructions > skills > this prompt",
       "Research only what's unresolved: local/installed source first",
       "web_search` then `web_fetch",
       "say when one couldn't run",
-      "A question about code is not permission to edit it",
+      "Questions alone don't authorize new work",
       "Never install packages, delete data, commit/push, publish, or touch git config unless asked",
       // Codex head-to-head: fix + regression test together when the cause is
       // clear (7/8 in replay) instead of write → run → fix → re-run.
@@ -472,71 +514,37 @@ describe("buildSystemPrompt", () => {
     expect(prompt).not.toContain("Run only targeted verification needed for the change");
   });
 
-  it("keeps corpus invocation details in the schema, including gap and consent rules", async () => {
+  it("starts unresolved research with local source in both work and plan mode", async () => {
     const cwd = await makeProject();
-    const prompt = await buildSystemPrompt(cwd, undefined, false, undefined, ["steroids"]);
-    expect(prompt).not.toContain("## Tools");
-    const description = createSteroidsTool("unused").description;
-    expect(description).toContain("Search literal tokens, then read only what you need");
-    expect(description).toContain("regex across all repos (fixed=true literal)");
-    expect(description).toContain("define: where symbols are defined");
-    expect(description).toContain("read bodies with symbols=[names]");
-    expect(description).toContain("so don't look those up again");
-    expect(description).toContain("changes: a release's contents");
-    expect(description).toContain("no rate limits");
-    expect(description).not.toContain("no limits.");
-    expect(description).toContain("Topic not covered = corpus gap");
-    expect(description).toContain("don't retry variants");
-    expect(description).toContain("add once the user agrees");
-    expect(description).toContain("add=true indexes all found (ask the user first)");
-    expect(description).toContain("may be newer than your training");
-    expect(description).toContain("not a default research step");
-    expect(description).not.toContain("full=true");
-    expect(description).not.toContain("STALE");
-    expect(description.length).toBeLessThan(1_800);
-  });
-
-  it("researches unresolved questions rather than forcing corpus calls on every edit", async () => {
-    const cwd = await makeProject();
-    for (const toolNames of [["steroids"], ["read", "bash"]]) {
+    for (const toolNames of [
+      ["read", "bash"],
+      ["read", "bash", "web_fetch"],
+    ]) {
       for (const planMode of [false, true]) {
         const prompt = await buildSystemPrompt(cwd, undefined, planMode, undefined, toolNames);
         expect(prompt).toContain("Research only what's unresolved: local/installed source first");
         expect(prompt).not.toContain("HARD RULE for nontrivial work");
         expect(prompt).not.toContain("BEFORE drafting");
-        expect(prompt).not.toContain("Tip: install Agent Steroids");
         expect(prompt).not.toContain("does not count toward the word budget");
         if (planMode) {
           expect(prompt).toContain("Use read/search tools");
-          expect(prompt).toContain("Repository indexing needs user approval even in plan mode");
           expect(prompt).toContain("no code edits outside `.gg/plans/`");
           expect(prompt).toContain("End it with a heading exactly `## Steps`");
         }
       }
     }
-    const description = createSteroidsTool("unused").description;
-    expect(description).toContain(
-      "when local evidence leaves an API, design choice or risk unresolved",
-    );
-    expect(description).not.toContain("REQUIRED before the first edit/write");
   });
 
-  it("routes public-code research guidance through tool_search when MCP tools are deferred", async () => {
+  it("points to tool_search only when the session can use it", async () => {
     const cwd = await makeProject();
-    // No steroids binary on this machine, tool_search is active.
     const deferred = await buildSystemPrompt(cwd, undefined, false, undefined, [
       "read",
       "bash",
       "tool_search",
     ]);
-    // Research section must not name tools the model can't call yet…
-    expect(deferred).not.toContain("source of truth for HOW to build");
-    // …and must point discovery at tool_search instead (research + tools hint).
     expect(deferred).toContain("Call `tool_search` before concluding a capability is missing.");
 
-    // Neither steroids nor tool_search active: the public-code sentence is omitted.
     const bare = await buildSystemPrompt(cwd, undefined, false, undefined, ["read", "bash"]);
-    expect(bare).not.toContain("source of truth for HOW to build");
     expect(bare).not.toContain("tool_search");
   });
 
@@ -550,7 +558,6 @@ describe("buildSystemPrompt", () => {
       "web_search",
       "web_fetch",
       "source_path",
-      "steroids",
     ];
     const normalPrompt = await buildSystemPrompt(
       normalCwd,
@@ -605,7 +612,6 @@ describe("buildSystemPrompt", () => {
         "web_fetch",
         "source_path",
         "skill",
-        "steroids",
       ],
       new Set<LanguageId>(["typescript"]),
     );
@@ -632,8 +638,7 @@ describe("buildSystemPrompt", () => {
     // in one response when the cause is clear; 7/8 in replay vs 0/8 before).
     // +100 each for "When the user names the checks, run only those." (GLM-5.3
     // vs Dirac head-to-head: GG invented extra lint standards the prompt never
-    // asked for; bench/h2h/DIRAC-FINDINGS.md). Deferring steroids+subagent
-    // removed ~5.4k chars of schemas from the same prefix.
+    // asked for; bench/h2h/DIRAC-FINDINGS.md).
     // +100 for the one-command change clause, which replaced the edit
     // preference and the script rule (Haiku 5.5 arena 2026-10-25: suite 21%
     // faster, 19% cheaper; bench/h2h/arena/RESULTS-2026-10-24-haiku55.md).
@@ -668,17 +673,7 @@ describe("buildSystemPrompt", () => {
       [{ name: "example-skill", description: "Example skill.", content: "", source: "test" }],
       false,
       undefined,
-      [
-        "read",
-        "edit",
-        "write",
-        "bash",
-        "web_search",
-        "web_fetch",
-        "source_path",
-        "skill",
-        "steroids",
-      ],
+      ["read", "edit", "write", "bash", "web_search", "web_fetch", "source_path", "skill"],
       new Set<LanguageId>(["typescript"]),
     );
 
@@ -1031,6 +1026,24 @@ describe("buildSubAgentSystemPrompt", () => {
 
     expect(prompt).not.toContain("Project rules win.");
     expect(prompt).toContain("## Environment");
+  });
+
+  it("groups independent work and checks without skipping the approved plan", async () => {
+    const cwd = await makeProject({ "plan.md": "## Steps\n1. Do it\n2. Test it" });
+    const section = await renderApprovedPlanSection(path.join(cwd, "plan.md"));
+    expect(section).toContain("Batch related tests across steps");
+    expect(section).toContain("Run all planned verification");
+    expect(section).toContain("[DONE:n]");
+    const prompt = await buildSystemPrompt(cwd, undefined, false, undefined, [
+      "bash",
+      "task_output",
+      "subagent",
+    ]);
+    expect(prompt).toContain("launch independent children together");
+    expect(prompt).toContain("gh run watch --exit-status");
+    expect(await buildSystemPrompt(cwd, undefined, false, undefined, ["bash"])).not.toContain(
+      "task_output wait_ms",
+    );
   });
 
   it("briefs a delegating child on standalone task briefs", async () => {

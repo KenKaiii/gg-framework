@@ -40,6 +40,8 @@ describe("General chat agent", () => {
       `New skills go in ${path.join("/tmp/workspace", ".gg", "skills")} as <name>/SKILL.md`,
     );
     expect(options.systemPrompt).toContain("GG Coder and GG Motion cannot");
+    expect(options.systemPrompt).toContain("```chart");
+    expect(options.coreTools).toEqual(["web_search", "web_fetch"]);
     expect(options.promptCacheKeyPrefix).toBe("ggchat:general");
     expect(options.sessionRootDir).toBe(path.resolve("/tmp/gg/chat-sessions/general"));
     expect(options.coderSlashCommands).toBe(false);

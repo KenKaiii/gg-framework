@@ -2,7 +2,6 @@ import type React from "react";
 import { memo } from "react";
 import { Text, Box } from "ink";
 import { useTheme, type Theme } from "../theme/theme.js";
-import { steroidsQuery } from "../tool-group-summary.js";
 import { Spinner } from "./Spinner.js";
 import { ToolUseLoader } from "./ToolUseLoader.js";
 import { MessageResponse } from "./MessageResponse.js";
@@ -551,7 +550,6 @@ function getToolHeaderParts(
       return { label: displayName, detail: action };
     }
     default: {
-      if (name === "steroids") return { label: displayName, detail: steroidsQuery(args) };
       if (name.startsWith("mcp__")) {
         // Pick the most meaningful arg as the detail (skip long blobs)
         const detail = getMCPDetailArg(args);
@@ -560,11 +558,6 @@ function getToolHeaderParts(
       return { label: displayName, detail: "" };
     }
   }
-}
-
-/** MCP tools and the native steroids corpus share the raw-lines result view. */
-function isExternalCodeTool(name: string): boolean {
-  return name === "steroids" || name.startsWith("mcp__");
 }
 
 function toolDisplayName(name: string): string {
@@ -736,7 +729,7 @@ function getInlineSummary(name: string, result: string, isError: boolean): strin
       return firstLine.length > 60 ? firstLine.slice(0, 57) + "…" : firstLine;
     }
     default: {
-      if (isExternalCodeTool(name)) {
+      if (name.startsWith("mcp__")) {
         const lines = result.split("\n").filter((l) => l.length > 0);
         if (lines.length === 0) return "no results";
         // Show first meaningful line as summary for compact display
@@ -1037,7 +1030,7 @@ function buildResultBody(
       };
     }
     default: {
-      if (isExternalCodeTool(name)) {
+      if (name.startsWith("mcp__")) {
         const lines = result.split("\n").filter((l) => l.length > 0);
         if (lines.length === 0) return null;
         const { lines: display, splitAt } = sliceHeadTail(lines, MAX_OUTPUT_LINES);

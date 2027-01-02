@@ -3,7 +3,7 @@ import { contentKey, useRememberedToggle } from "./remembered-toggle";
 import { useAnimatedHeight } from "./animated-height";
 import { CODE_MOUNT_LINES } from "./collapse";
 import { codeLanguage, codeNodeText } from "./markdown-prompt";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { toast } from "./toast";
 
 const LANGUAGE_NAMES: Readonly<Record<string, string>> = {
@@ -131,7 +131,7 @@ function selectWordAtPoint(x: number, y: number): boolean {
  * A fenced code block, as openbot's: a header with the filename, language,
  * Wrap and Copy, then numbered lines that scroll inside 420px. A dump past
  * CODE_MOUNT_LINES mounts only its head until "Show all" (the memory win).
- * `actions`, `trailing` and `body` let a preview card reuse the same header.
+ * Preview cards share the controls, above the code or below the artwork.
  */
 export function CodeBlock({
   children,
@@ -140,6 +140,7 @@ export function CodeBlock({
   trailing,
   body,
   canWrap = true,
+  footnote = false,
   className,
   label,
 }: {
@@ -153,6 +154,7 @@ export function CodeBlock({
   /** Replaces the code area; gets the code area to place. */
   body?: (code: React.ReactNode) => React.ReactNode;
   canWrap?: boolean;
+  footnote?: boolean;
   className?: string;
   /** The header tag, when it isn't the fence's language. */
   label?: string;
@@ -171,9 +173,12 @@ export function CodeBlock({
     lines.length > CODE_MOUNT_LINES ? contentKey("code", text) : null,
     false,
   );
-  const captureHeight = useAnimatedHeight(blockRef, showAll, showAll ? text : undefined);
-
   const cut = !showAll && lines.length > CODE_MOUNT_LINES;
+  const captureHeight = useAnimatedHeight(
+    cut || showAll ? blockRef : null,
+    showAll,
+    showAll ? text : undefined,
+  );
   const shown =
     cut && isValidElement(children)
       ? cloneElement(children, undefined, lines.slice(0, CODE_MOUNT_LINES))
@@ -217,14 +222,12 @@ export function CodeBlock({
     </>
   );
 
-  return (
-    <section
-      ref={blockRef}
-      className={className ? `code-block ${className}` : "code-block"}
-      data-wrap={wrapped ? "" : undefined}
-      aria-label={filename ? `${filename}, ${tag}` : `${tag} code`}
-    >
-      <div className="code-head">
+  const copyLabel = copied ? "Copied" : "Copy code";
+  const controls = (
+    <div className={footnote ? "code-foot" : "code-head"}>
+      {footnote ? (
+        actions
+      ) : (
         <div className="code-heading">
           {filename && (
             <span className="code-file" title={filename}>
@@ -233,35 +236,49 @@ export function CodeBlock({
           )}
           <span className="code-lang">{tag}</span>
         </div>
-        <div className="code-actions">
-          {actions}
-          {canWrap && (
-            <button
-              type="button"
-              className="code-btn"
-              data-dust=""
-              aria-label="Wrap lines"
-              title="Wrap lines"
-              aria-pressed={wrapped}
-              onClick={() => setWrapped(!wrapped)}
-            >
-              <SolarIcon name="enter" />
-            </button>
-          )}
+      )}
+      <div className="code-actions">
+        {!footnote && actions}
+        {canWrap && (
           <button
             type="button"
             className="code-btn"
             data-dust=""
-            aria-label={copied ? "Copied" : "Copy code"}
-            onClick={copy}
+            aria-label="Wrap lines"
+            title="Wrap lines"
+            aria-pressed={wrapped}
+            onClick={() => setWrapped(!wrapped)}
           >
-            <SolarIcon name={copied ? "check" : "copy"} />
-            {copied ? "Copied" : "Copy"}
+            <Icon name="enter" />
           </button>
-          {trailing}
-        </div>
+        )}
+        <button
+          type="button"
+          className="code-btn"
+          data-dust=""
+          aria-label={copyLabel}
+          title={footnote ? copyLabel : undefined}
+          onClick={copy}
+        >
+          <Icon name={copied ? "check" : "copy"} />
+          {!footnote && (copied ? "Copied" : "Copy")}
+        </button>
+        {trailing}
       </div>
+    </div>
+  );
+
+  return (
+    <section
+      ref={blockRef}
+      className={className ? `code-block ${className}` : "code-block"}
+      data-wrap={wrapped ? "" : undefined}
+      data-footnote={footnote ? "" : undefined}
+      aria-label={filename ? `${filename}, ${tag}` : `${tag} code`}
+    >
+      {!footnote && controls}
       {body ? body(code) : code}
+      {footnote && controls}
     </section>
   );
 }

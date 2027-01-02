@@ -3,6 +3,7 @@ import {
   KNOWLEDGE_INDEX_PATH,
   renderKnowledgeSection,
   renderLanguageGuidance,
+  TLDR_RULES,
   type SystemPromptEnvironment,
   type UserAwayReason,
 } from "../system-prompt.js";
@@ -32,17 +33,46 @@ export function fingerprintEnvironment(env: SystemPromptEnvironment): string {
     roots: [...(env.additionalRoots ?? [])],
     allow: [...(env.networkAllow ?? [])],
     away: env.userAway ?? null,
+    tldr: env.tldr === true,
   });
+}
+
+// Phone origin belongs to one request, never to the session or the next run.
+export function buildPhonePromptNote(): Message {
+  return {
+    role: "user",
+    provenance: { source: "runtime", kind: "notification", visibility: "hidden" },
+    content:
+      "Environment note for the preceding user message only: it came from their paired phone. " +
+      "For visible changes requested in that message, load the proof skill and end with one Proof. " +
+      "Prefer screenshots; record video only if requested or needed to show behaviour screenshots cannot capture.",
+  };
 }
 
 const AWAY_LABEL: Record<UserAwayReason, string> = {
   scheduled: "a scheduled run",
-  telegram: "a Telegram message",
-  phone: "a message from their phone",
   play: "a Play job",
   goal: "a Goal",
   fix_all: "a Fix all run",
 };
+
+/** What the TLDR and user-away notes still in the conversation last said. */
+export function toldByNotes(
+  messages: readonly Message[],
+): Pick<SystemPromptEnvironment, "tldr" | "userAway"> {
+  const told: Pick<SystemPromptEnvironment, "tldr" | "userAway"> = {};
+  for (const message of messages) {
+    if (message.role !== "user" || typeof message.content !== "string") continue;
+    const { content, provenance } = message;
+    if (provenance?.source !== "runtime" || provenance.kind !== "notification") continue;
+    if (content.includes("- TLDR mode is on")) told.tldr = true;
+    else if (content.includes("- TLDR mode is off")) told.tldr = false;
+    if (content.includes("- The previous unattended run has ended")) told.userAway = undefined;
+    for (const reason of Object.keys(AWAY_LABEL) as UserAwayReason[])
+      if (content.includes(`- The user is away (${AWAY_LABEL[reason]})`)) told.userAway = reason;
+  }
+  return told;
+}
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((value, i) => value === b[i]);
@@ -80,9 +110,13 @@ export function buildEnvDeltaMessage(
   if ((rendered.userAway ?? null) !== (current.userAway ?? null)) {
     lines.push(
       current.userAway
-        ? `- The user is away (${AWAY_LABEL[current.userAway]}) and won't watch this run. If you change something a user can see, end with a Proof (load the proof skill) so the result reaches them.`
-        : "- The user is back and watching: show screenshots of visible changes; a Proof only before a PR or when asked.",
+        ? `- The user is away (${AWAY_LABEL[current.userAway]}). Being away alone does not call for a Proof or video.`
+        : "- The previous unattended run has ended.",
     );
+  }
+
+  if ((rendered.tldr === true) !== (current.tldr === true)) {
+    lines.push(current.tldr ? TLDR_RULES : "- TLDR mode is off: reply at your normal length.");
   }
 
   if (lines.length === 0) return null;

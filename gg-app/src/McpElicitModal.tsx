@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "./Modal";
 import { ModalDismissButton } from "./modal-embed";
-import { withViewTransition } from "./view-transition";
+import { exitModal } from "./modal-exit";
 import { Dropdown } from "./Dropdown";
 import { mcpElicit, subscribe, type McpElicitAction, type SidecarEvent } from "./agent";
 import { Field, FormActions, FormField, Pill, SetNote, SetRow, Switch } from "./settings-ui";
@@ -119,6 +119,7 @@ function toContent(
  * second dialog on top of the first would hide which server is asking.
  */
 export function McpElicitModal(): React.ReactElement | null {
+  const dialogRef = useRef<HTMLDivElement>(null);
   const [queue, setQueue] = useState<ElicitRequest[]>([]);
   const [values, setValues] = useState<Record<string, FieldValue>>({});
   const [busy, setBusy] = useState(false);
@@ -175,7 +176,7 @@ export function McpElicitModal(): React.ReactElement | null {
         };
         // Send the answer immediately; only its eventual removal is animated.
         // Keep busy until that update commits so a second cancel cannot race it.
-        if (action === "cancel") withViewTransition(dismiss);
+        if (action === "cancel") exitModal(dialogRef.current, dismiss);
         else dismiss();
       }
     },
@@ -196,6 +197,8 @@ export function McpElicitModal(): React.ReactElement | null {
 
   return (
     <Modal
+      key={current.id}
+      dialogRef={dialogRef}
       title={`${current.server} needs your input`}
       onClose={() => void answer("cancel")}
       animateDismiss={false}

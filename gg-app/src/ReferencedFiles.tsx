@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { FileIcon } from "./FileIcon";
-import { SolarIcon } from "./SolarIcon";
+import { Icon } from "./Icon";
 import { pinSize, usePresenceList } from "./usePresenceList";
 
 /** Exit duration of `.mention-bar.leaving` / `.mention-chip.leaving`: equal to `--dur-strip-out` in App.css; scripts/motion-tokens.test.mjs enforces it. */
@@ -49,7 +49,7 @@ export function ReferencedFiles({
             aria-label={`Remove ${p}`}
             onClick={() => onRemove(p)}
           >
-            <SolarIcon name="close" />
+            <Icon name="close" />
           </button>
         </div>
       ))}

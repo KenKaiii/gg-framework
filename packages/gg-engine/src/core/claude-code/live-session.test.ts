@@ -20,6 +20,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = JSON.parse(
   fs.readFileSync(path.join(here, "__fixtures__", "tool-run.json"), "utf8"),
 ) as SDKMessage[];
+/** The fixture's closing assistant message, as sent right before a result. */
+const finalReply = fixture.slice(
+  fixture.map((m) => m.type).lastIndexOf("user") + 1,
+  fixture.map((m) => m.type).lastIndexOf("result"),
+);
 const SESSION_ID = "cc-live";
 const init = { type: "system", subtype: "init", session_id: SESSION_ID } as unknown as SDKMessage;
 
@@ -234,6 +239,17 @@ describe("ClaudeCodeLiveSession", () => {
     expect(calls.closes).toBe(1);
   });
 
+  it("starts Opus 5.6 with adaptive thinking even without a saved level", async () => {
+    const { query, calls } = fakeQuery(answerEach);
+    const live = new ClaudeCodeLiveSession();
+    try {
+      await drain(live, [user("x")], options(query, { model: "claude-opus-5-6" }));
+      expect(calls.options).toMatchObject({ thinking: { type: "adaptive" }, effort: "medium" });
+    } finally {
+      live.close();
+    }
+  });
+
   it("changes effort in place and refuses what needs a restart", async () => {
     const { query, calls } = fakeQuery(answerEach);
     const live = new ClaudeCodeLiveSession();
@@ -254,6 +270,39 @@ describe("ClaudeCodeLiveSession", () => {
 });
 
 describe("ClaudeCodeLiveSession steering", () => {
+  it("keeps a follow-up handed off before an SDK error in the history the session flushes", async () => {
+    const messages = [user("start")];
+    const followUp = user("also check the screenshot");
+    let wake!: () => void;
+    const { query } = fakeQuery(async function* (ctx) {
+      yield init;
+      await ctx.nextInput();
+      wake();
+      const sent = await ctx.nextInput();
+      expect(textOf(sent)).toContain("also check the screenshot");
+      yield result({
+        subtype: "error_during_execution",
+        is_error: true,
+        errors: ["lost connection"],
+      });
+    });
+    const live = new ClaudeCodeLiveSession();
+    await expect(
+      drain(
+        live,
+        messages,
+        options(query, {
+          onSteeringAvailable: (listener) => {
+            wake = listener;
+            return () => {};
+          },
+          getSteeringMessages: () => [followUp],
+        }),
+      ),
+    ).rejects.toThrow("lost connection");
+    expect(messages).toEqual([user("start"), followUp]);
+  });
+
   it("stays for the turn Claude Code queued behind a result", async () => {
     // Regression: steering that missed the running turn got its own turn after
     // the result; the run ended at the first result, so that reply went nowhere
@@ -319,6 +368,106 @@ describe("ClaudeCodeLiveSession steering", () => {
     expect(live.alive).toBe(true);
     live.close();
   });
+
+  it.each([
+    { reports: true, late: false, name: "reports each message it starts" },
+    { reports: true, late: true, name: "still owes a late message its own turn" },
+    { reports: false, late: false, name: "reports nothing but the full list" },
+  ])(
+    "ends a run with more than 64 messages when Claude Code $name",
+    async ({ reports, late }) => {
+      // Regression: `user_message_uuids` stops at 64, so the run waited forever for the rest.
+      let wake: (() => void) | undefined;
+      const queue: Message[] = [];
+      let lateAnswered = false;
+      const { query } = fakeQuery(async function* (ctx) {
+        const started = (input: SDKUserMessage | undefined) =>
+          ({
+            type: "command_lifecycle",
+            command_uuid: input!.uuid,
+            state: "started",
+          }) as unknown as SDKMessage;
+        yield init;
+        const uuids = [(await ctx.nextInput())!.uuid];
+        queue.push(...Array.from({ length: 73 }, (_, i) => user(`note ${i}`)));
+        wake!();
+        while (uuids.length < 74) {
+          const input = await ctx.nextInput();
+          uuids.push(input!.uuid);
+          if (reports) yield started(input);
+        }
+        if (late) {
+          queue.push(user("late"));
+          wake!();
+        }
+        const missed = late ? await ctx.nextInput() : undefined;
+        yield* finalReply;
+        yield result({ queued_turn_count: 0, user_message_uuids: uuids.slice(0, 64) });
+        if (missed) {
+          yield started(missed);
+          lateAnswered = true;
+          yield result({ queued_turn_count: 0, user_message_uuids: [missed.uuid] });
+        }
+        await ctx.nextInput();
+      });
+      const live = new ClaudeCodeLiveSession();
+      await drain(
+        live,
+        [user("Start")],
+        options(query, {
+          getSteeringMessages: () => (queue.length > 0 ? queue.splice(0) : null),
+          onSteeringAvailable: (listener) => {
+            wake = listener;
+            return () => {};
+          },
+        }),
+      );
+      expect(lateAnswered).toBe(late);
+      await tick();
+      expect(live.alive).toBe(true);
+      live.close();
+    },
+    5_000,
+  );
+
+  it("sends a due reminder while the tool runs, so it can't earn a second reply", async () => {
+    let sentBeforeResult = false;
+    const polls: unknown[] = [];
+    let release: (() => void) | undefined;
+    const slow: AgentTool = {
+      ...readTool,
+      execute: () => new Promise<string>((resolve) => (release = () => resolve("done"))),
+    };
+    const { query } = fakeQuery(async function* (ctx) {
+      await ctx.listTools();
+      yield init;
+      const first = await ctx.nextInput();
+      const call = ctx.callTool("read", { path: "a" }, "toolu_slow");
+      const reminder = await ctx.nextInput();
+      sentBeforeResult = textOf(reminder) === "reminder";
+      release!();
+      await call;
+      yield result({ user_message_uuids: [first!.uuid, reminder!.uuid] });
+      await ctx.nextInput();
+    });
+    const live = new ClaudeCodeLiveSession();
+    const messages = [user("Start")];
+    await drain(
+      live,
+      messages,
+      options(query, {
+        tools: [slow],
+        getSteeringMessages: (context) => {
+          polls.push(context);
+          return context?.toolRunning ? [user("reminder")] : null;
+        },
+      }),
+    );
+    expect(sentBeforeResult).toBe(true);
+    expect(polls).toEqual([{ atStop: false, toolRunning: true }, { atStop: true }]);
+    expect(messages).toEqual([user("Start"), user("reminder")]);
+    live.close();
+  }, 5_000);
 
   it("records steering the model already read without sending it again", async () => {
     let wake: (() => void) | undefined;

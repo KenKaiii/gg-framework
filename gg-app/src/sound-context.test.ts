@@ -48,7 +48,7 @@ describe("sound context", () => {
     const ac = soundContext() as unknown as FakeContext;
     restAfter(ac as unknown as AudioContext, 0.5);
     vi.advanceTimersByTime(400);
-    // A longer cue (a trophy with its room) scheduled 0.4 s in.
+    // A longer cue scheduled 0.4 s in.
     ac.currentTime = 0.4;
     restAfter(ac as unknown as AudioContext, 0.4 + 3);
 
@@ -85,7 +85,7 @@ describe("sound context", () => {
     expect(FakeContext.made).toHaveLength(1);
   });
 
-  it("is one context for the cues and the trophy sound", async () => {
+  it("is one context for every cue", async () => {
     const { soundContext } = await import("./sound-context");
     expect(soundContext()).toBe(soundContext());
     expect(FakeContext.made).toHaveLength(1);
@@ -120,11 +120,14 @@ describe("synth cues", () => {
       createBiquadFilter = node;
       createOscillator = source;
       createBufferSource = source;
-      createBuffer = (_c: number, len: number) => ({ getChannelData: () => new Float32Array(len) });
+      createBuffer = (_c: number, len: number, rate: number) => ({
+        duration: len / rate,
+        getChannelData: () => new Float32Array(len),
+      });
     }
     vi.stubGlobal("AudioContext", Synth);
     const { playSynth } = await import("./ascii-sounds");
-    for (const cue of ["click", "done", "levelUp"] as const) {
+    for (const cue of ["click", "done", "updateReady"] as const) {
       playSynth(cue, 0.3);
       const ac = FakeContext.made[0];
       expect(ac?.state).toBe("running");

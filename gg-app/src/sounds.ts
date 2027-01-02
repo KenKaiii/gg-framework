@@ -5,19 +5,29 @@ import fuguUrl from "./assets/fugu.mp3";
 import { playSynth } from "./ascii-sounds";
 
 export type UiSound =
-  "click" | "warning" | "hover" | "done" | "fugu" | "levelUp" | "xp" | "updateReady" | "error";
+  | "click"
+  | "warning"
+  | "hover"
+  | "done"
+  | "fugu"
+  | "updateReady"
+  | "error"
+  | "lift"
+  | "slot"
+  | "drop";
 
-// Per-sound master volume: clicks are frequent so they sit quietest.
+// Velvet's click is mixed quieter than its chord; both use the sampler's default level.
 const VOLUME: Record<UiSound, number> = {
-  click: 0.18,
+  click: 0.55,
   warning: 0.4,
   hover: 0.12,
-  done: 0.45,
+  done: 0.55,
   fugu: 0.6,
-  levelUp: 0.45,
-  xp: 0.4,
   updateReady: 0.42,
   error: 0.42,
+  lift: 0.35,
+  slot: 0.16,
+  drop: 0.55,
 };
 
 let fugu: HTMLAudioElement | null = null;
@@ -49,13 +59,13 @@ export function setSoundEnabled(on: boolean): void {
   }
 }
 
-/** Play a UI sound. Best-effort: autoplay rejections and decode errors are
- *  swallowed so audio never disrupts the UI. */
-export function playSound(sound: UiSound): void {
+/** Play a UI sound, a synthesized one `delay` seconds from now. Best-effort:
+ *  autoplay rejections and decode errors are swallowed so audio never disrupts the UI. */
+export function playSound(sound: UiSound, delay = 0): void {
   if (!enabled) return;
   try {
     if (sound !== "fugu") {
-      playSynth(sound, VOLUME[sound]);
+      playSynth(sound, VOLUME[sound], delay);
       return;
     }
     fugu ??= Object.assign(new Audio(fuguUrl), { preload: "auto" });

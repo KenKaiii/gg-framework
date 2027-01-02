@@ -42,6 +42,26 @@ describe("effectiveMcpServer", () => {
 });
 
 describe("syncMcpServerAcross", () => {
+  it("only retries probes in the matching trusted scope, without applying config edits", async () => {
+    const config = { name: "s", url: "http://localhost:1234/mcp" };
+    await addServer(config, "project", project);
+    const session = {
+      needsMcpRetry: () => true,
+      retryMcpServer: vi.fn(async () => null),
+      applyMcpServerChange: vi.fn(),
+    };
+    const targets = [{ id: "a", cwd: project, session: session as unknown as AgentSession }];
+    const probe = { scope: "project", cwd: project } as const;
+    await syncMcpServerAcross(targets, "s", settingsFile, probe);
+    await fs.writeFile(settingsFile, JSON.stringify({ trustedProjects: [path.resolve(project)] }));
+    await syncMcpServerAcross(targets, "s", settingsFile, { ...probe, cwd: home });
+    await syncMcpServerAcross(targets, "s", settingsFile, { ...probe, scope: "global" });
+    expect(session.retryMcpServer).not.toHaveBeenCalled();
+    await syncMcpServerAcross(targets, "s", settingsFile, probe);
+    expect(session.retryMcpServer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(config));
+    expect(session.applyMcpServerChange).not.toHaveBeenCalled();
+  });
+
   it("applies the change to each session and survives one failing", async () => {
     await addServer({ name: "g", url: "https://g.dev/mcp" }, "global", project);
     const ok = { applyMcpServerChange: vi.fn(async () => null) };

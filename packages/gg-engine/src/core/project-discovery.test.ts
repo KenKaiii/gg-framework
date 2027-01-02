@@ -4,10 +4,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ConfigModule from "../config.js";
+import { estimateConversationTokens } from "./compaction/token-estimator.js";
 import { encodeCwd } from "./encode-cwd.js";
 import { discoverProjects, isAbsoluteCwd, listRecentSessions } from "./project-discovery.js";
 import { SessionManager } from "./session-manager.js";
 import { archiveColdSession, archiveSessionPath } from "./session-storage.js";
+import { SESSION_RECENT_INDEX_FILE } from "./session-summary-index.js";
 
 // Holder the hoisted mock reads at call time (vi.mock is hoisted above imports,
 // so it can't close over a value assigned later without this indirection).
@@ -368,6 +370,98 @@ describe("discoverProjects (ggcoder store)", () => {
     expect(projects.some((p) => p.path.endsWith("arbitrary-store-name"))).toBe(false);
   });
 
+  it("shows only the active branch's context in the session list", async () => {
+    const project = path.join(tmp, "projects", "branches");
+    const manager = new SessionManager(state.sessionsDir);
+    const session = await manager.create(project, "anthropic", "claude-sonnet-5-6");
+    const timestamp = new Date().toISOString();
+    const append = (id: string, parentId: string | null, content: string) =>
+      manager.appendEntry(session.path, {
+        type: "message",
+        id,
+        parentId,
+        timestamp,
+        message: { role: "user", content },
+      });
+    await append("root", null, "Start here");
+    await append("kept", "root", "Keep this");
+    await append("other", "root", "Abandoned branch".repeat(100));
+    await manager.updateLeaf(session.path, "kept");
+    const { header, entries } = await manager.load(session.path);
+    const expected = manager.getMessages(entries, header.leafId);
+    expect(expected.map((entry) => entry.content)).toEqual(["Start here", "Keep this"]);
+    const [row] = await listRecentSessions(project);
+    expect(row?.readout?.contextTokens).toBe(estimateConversationTokens(expected));
+  });
+
+  it("lists the final saved model and effort before a transcript preview is ready", async () => {
+    const project = path.join(tmp, "projects", "readout");
+    const dir = path.join(state.sessionsDir, encodeCwd(project));
+    await writeSession(dir, project);
+    const file = path.join(dir, "session.jsonl");
+    const append = (entry: object) => fs.appendFile(file, `${JSON.stringify(entry)}\n`);
+    await append({ type: "model_change", provider: "anthropic", model: "claude-sonnet-5-6" });
+    await append({ type: "thinking_level_change", level: "high" });
+    const first = (await listRecentSessions(project))[0]?.readout;
+    expect(first).toMatchObject({ modelName: "Claude Sonnet 5.6", thinkingLevel: "high" });
+    expect(first?.contextTokens).toBeGreaterThan(0);
+    expect((await listRecentSessions(project))[0]?.readout).toEqual(first);
+    await append({
+      type: "custom",
+      kind: "app_transcript_marker",
+      data: { kind: "model_switch", data: { provider: "anthropic", to: "claude-opus-5-6" } },
+    });
+    await append({ type: "thinking_level_change", level: "off" });
+    expect((await listRecentSessions(project))[0]?.readout).toMatchObject({
+      model: "claude-opus-5-6",
+      thinkingLevel: null,
+    });
+  });
+
+  // Regression: with TLDR mode on, sessions were titled "Environment update. These facts…".
+  it("titles a session by its prompt, not a hidden note saved before it", async () => {
+    const project = path.join(tmp, "projects", "hidden-note");
+    const note = "Environment update. These facts changed after your instructions were written";
+    const timestamp = "2026-07-10T10:00:00.000Z";
+    const message = (id: string, content: string, provenance: object) => ({
+      type: "message",
+      id,
+      timestamp,
+      message: { role: "user", content, provenance },
+    });
+    const file = await writeSessionRecords(project, "session.jsonl", {
+      id: "hidden-note",
+      timestamp,
+      records: [
+        message("note", note, { source: "runtime", kind: "notification", visibility: "hidden" }),
+        message("ask", "Fix the login bug", {
+          source: "human",
+          kind: "prompt",
+          visibility: "transcript",
+        }),
+      ],
+    });
+    // An index written before the fix still holds the note as the title.
+    const { size, mtimeMs } = await fs.stat(file);
+    const summary = {
+      id: "hidden-note",
+      conversationId: "hidden-note",
+      path: file,
+      preview: note,
+      lastActiveMs: Date.parse(timestamp),
+      createdMs: Date.parse(timestamp),
+      messageCount: 2,
+      activeContextTokens: 0,
+      recorded: null,
+    };
+    await fs.writeFile(
+      path.join(path.dirname(file), SESSION_RECENT_INDEX_FILE),
+      JSON.stringify({ version: 1, entries: { "session.jsonl": { size, mtimeMs, summary } } }),
+    );
+
+    expect((await listRecentSessions(project))[0]?.preview).toBe("Fix the login bug");
+  });
+
   // Regression: every saved session showed ✓, even one whose run was stopped.
   it("reports how each session's last run ended, from its run journal", async () => {
     const projectPath = path.join(tmp, "projects", "runs");
@@ -479,6 +573,28 @@ describe("discoverProjects (ggcoder store)", () => {
     expect(sessions[0]?.lastActiveMs).toBe(Date.parse(later));
   });
 
+  it("carries when each session was started, from its header", async () => {
+    const projectPath = path.join(tmp, "projects", "created-time");
+    await fs.mkdir(projectPath, { recursive: true });
+    const started = new Date(Date.now() - 300_000).toISOString();
+    const talked = new Date(Date.now() - 60_000).toISOString();
+    await writeSessionRecords(projectPath, "created.jsonl", {
+      id: "created",
+      timestamp: started,
+      records: [
+        { type: "message", timestamp: talked, message: { role: "user", content: "Hello" } },
+      ],
+    });
+
+    const [first] = await listRecentSessions(projectPath);
+    // Listed again from the summary index, it keeps the time.
+    const [again] = await listRecentSessions(projectPath);
+
+    expect(first?.createdMs).toBe(Date.parse(started));
+    expect(first?.lastActiveMs).toBe(Date.parse(talked));
+    expect(again?.createdMs).toBe(Date.parse(started));
+  });
+
   it("collapses compaction checkpoints and keeps a legacy saved label", async () => {
     const projectPath = path.join(tmp, "projects", "checkpoint-title");
     await fs.mkdir(projectPath, { recursive: true });
@@ -516,6 +632,8 @@ describe("discoverProjects (ggcoder store)", () => {
     expect(sessions).toHaveLength(1);
     expect(sessions[0]?.path).toBe(newestPath);
     expect(sessions[0]?.preview).toBe("Legacy session title");
+    expect(sessions[0]?.sessionLabel).toBe("Legacy session title");
+    expect(sessions[0]?.conversationId).toBe("conversation-root");
   });
 
   it("lists an accepted plan's empty build file as its conversation, in place of the plan", async () => {
@@ -615,6 +733,38 @@ describe("discoverProjects (ggcoder store)", () => {
     expect(sessions[0]?.preview).toBe("Archived request");
     expect((await discoverProjects()).some((project) => project.path === projectPath)).toBe(true);
   });
+  it("lists the first command or checklist chip, not its instructions or a later command", async () => {
+    const project = path.join(tmp, "projects", "command-previews");
+    const timestamp = new Date().toISOString();
+    const hint = (afterMessageCount: number, command: string) => ({
+      type: "custom",
+      kind: "app_transcript_marker",
+      data: { version: 1, kind: "user_hint", afterMessageCount, data: { command } },
+    });
+    const user = (content: string) => ({
+      type: "message",
+      timestamp,
+      message: { role: "user", content },
+    });
+    await writeSessionRecords(project, "command.jsonl", {
+      id: "command",
+      timestamp,
+      records: [user("Hidden template"), hint(1, "/review"), hint(2, "/later"), user("Later")],
+    });
+    await writeSessionRecords(project, "check.jsonl", {
+      id: "check",
+      timestamp,
+      records: [
+        user(
+          "# Checklist: Tests\n\nCheck this project for one item of its health checklist and report in plain words. Instructions",
+        ),
+      ],
+    });
+    const sessions = await listRecentSessions(project);
+    expect(sessions.map((s) => s.preview).sort()).toEqual(["/review", "Checking Tests"]);
+    expect(sessions.every((s) => !s.sessionLabel)).toBe(true);
+  });
+
   it("uses the first user prompt when a new session has no saved label", async () => {
     const projectPath = path.join(tmp, "projects", "prompt-preview");
     await fs.mkdir(projectPath, { recursive: true });

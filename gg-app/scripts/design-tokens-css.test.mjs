@@ -8,12 +8,21 @@ import { describe, expect, it } from "vitest";
 const FILES = [
   "App.css",
   "Deck.css",
+  "DigitalSand.css",
+  "Onboarding.css",
+  "StudioHome.css",
+  "Yaa.css",
   "ChecklistScreen.css",
   "ChatErrorNotice.css",
   "AboutPage.css",
   "WhatsNew.css",
   "Studio.css",
   "PlayWorkingLine.css",
+  "WorkProgress.css",
+  "SidePanel.css",
+  "PromptOutline.css",
+  "ShareReview.css",
+  "AppearancePicker.css",
 ];
 const sheets = FILES.map((name) => ({
   name,
