@@ -49,7 +49,7 @@ base64 = "0.23"
 uuid = { version = "1", features = ["v4"] }
 # Unpacks the Windows sidecar tars (sidecar_runtime.rs). Already in the lock
 # through tauri-plugin-updater, so this adds no new crates.
-tar = "=0.4.46"
+tar = "=0.4.47"
 
 # Updater + process (relaunch) are desktop-only — the updater plugin doesn't
 # build for mobile targets.
