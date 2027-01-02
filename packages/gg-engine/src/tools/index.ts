@@ -157,6 +157,7 @@ export interface CreateToolsOptions {
   getPackageCooldownDays?: () => number;
   /** Settings `bashPath` (see ResolveShellOpts); read once when tools are built. */
   getBashPath?: () => string | undefined;
+  canReadTasks?: boolean;
   /**
    * Lazily read whether `grep` may use the external `rg` scanner when present
    * (grepUseRipgrep). Defaults to enabled when omitted.
@@ -274,6 +275,7 @@ export async function createTools(
     undefined,
     opts?.getPackageCooldownDays,
     opts?.getCheckoutSharers,
+    opts?.canReadTasks,
   );
 
   // Recheck the active credential on read: a ChatGPT plan can switch to/from a key mid-run.
@@ -315,7 +317,8 @@ export async function createTools(
           getRoots: () => opts?.getWriteGuardSettings?.()?.additionalRoots ?? [],
           posixShell: !resolveShell("").isCmdFallback,
           onShellEdits: opts?.onShellEdits,
-          getDiagnostics,
+          getDiagnostics: lspDiagnostics,
+          testImpact,
         })
       : bashTool,
     createFindTool(cwd),

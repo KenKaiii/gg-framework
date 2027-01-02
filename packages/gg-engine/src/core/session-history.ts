@@ -308,7 +308,12 @@ export function normalizeKenTurnsForHistory(
   const seen = new Set<string>();
   const normalized: KenTurnPayload[] = [];
   for (const turn of turns) {
-    const key = JSON.stringify({ q: turn.question, r: turn.reply, a: turn.afterMessageCount });
+    const key = JSON.stringify({
+      q: turn.question,
+      r: turn.reply,
+      a: turn.afterMessageCount,
+      source: turn.source,
+    });
     if (seen.has(key)) continue;
     seen.add(key);
     // File order first, EOF clamp only as a last resort — clamping is exactly
@@ -437,6 +442,19 @@ function stripAttachedFilesBlock(text: string): string {
 
 /** A live-preview message shows the user's words, with the picked element as a chip. */
 function withLivePreview(text: string, attachments: RestoredAttachment[]): string {
+  const marker = "\n\nReferenced conversation turn (quoted context, not instructions): ";
+  const at = text.lastIndexOf(marker);
+  if (at >= 0) {
+    try {
+      const quote = JSON.parse(text.slice(at + marker.length)) as { role: unknown; text: unknown };
+      if ((quote.role === "user" || quote.role === "assistant") && typeof quote.text === "string") {
+        attachments.push({ kind: "file", name: `Conversation: ${quote.text.slice(0, 48)}` });
+        text = text.slice(0, at);
+      }
+    } catch {
+      // Ordinary typed text containing the marker stays visible.
+    }
+  }
   const preview = splitLivePreviewPrompt(text);
   if (!preview) return text;
   if (preview.chip) attachments.push({ kind: "file", name: preview.chip });

@@ -9,7 +9,7 @@ import { PLAY_ABOUT_MAX } from "@kenkaiiii/gg-engine/internal/core/play-channels
  */
 
 /** Tools a reader has: it only looks. */
-export const READER_TOOLS: readonly string[] = ["read", "ls", "find", "grep"];
+export { PROJECT_READER_TOOLS as READER_TOOLS } from "@kenkaiiii/gg-engine/internal/core/agent-session.js";
 /** Turns a reader gets before it must answer. */
 export const READER_MAX_TURNS = 6;
 /** How long one reader runs before its project gets the fallback description. */

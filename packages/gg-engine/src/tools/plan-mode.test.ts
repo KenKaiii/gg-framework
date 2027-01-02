@@ -105,6 +105,25 @@ describe("plan mode", () => {
     processManager.shutdownAll();
   });
 
+  it("allows cd before a lookup, but not one that would carry over to later calls", async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "gg-plan-cd-"));
+    const { tools, processManager } = await createTools(cwd, { planModeRef: { current: true } });
+    const bash = tools.find((t) => t.name === "bash")!;
+    const run = async (args: Record<string, unknown>) =>
+      String(
+        await bash.execute(args, { signal: new AbortController().signal, toolCallId: "plan-cd" }),
+      );
+    try {
+      expect(await run({ command: "cd . && echo looked" })).toContain("looked");
+      expect(await run({ command: "cd . && echo looked", persist: true })).toContain(
+        "bash is restricted in plan mode",
+      );
+    } finally {
+      processManager.shutdownAll();
+      await fs.rm(cwd, { recursive: true, force: true });
+    }
+  });
+
   it("blocks bash/edit/subagent while plan mode is active", async () => {
     const cwd = await makeTempDir();
     const planModeRef = { current: true };

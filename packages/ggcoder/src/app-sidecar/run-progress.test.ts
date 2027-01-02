@@ -2,6 +2,27 @@ import { describe, expect, it } from "vitest";
 import { createRunProgress } from "./run-progress.js";
 
 describe("run progress", () => {
+  it("separates only time blocked on answers, without double-counting concurrent work", () => {
+    let t = 0;
+    const p = createRunProgress(() => t);
+    p.note("run_start", {});
+    p.note("tool_call_start", { name: "ask_user", toolCallId: "a" });
+    t = 1000;
+    p.note("tool_call_start", { name: "ask_user", toolCallId: "b" });
+    t = 2000;
+    p.note("tool_call_start", { name: "bash", toolCallId: "c" });
+    t = 4000;
+    p.note("tool_call_end", { toolCallId: "a" });
+    p.note("tool_call_end", { toolCallId: "c" });
+    t = 5000;
+    expect(p.questionWaitMs()).toBe(3000);
+    p.note("tool_call_end", { toolCallId: "b" });
+    t = 8000;
+    expect(p.questionWaitMs()).toBe(3000);
+    p.note("run_end", {});
+    p.note("run_start", {});
+    expect(p.questionWaitMs()).toBe(0);
+  });
   it("keeps the run's start, tokens and step from its events", () => {
     let t = 1_000;
     const p = createRunProgress(() => t);

@@ -451,9 +451,12 @@ function normalizeGeminiStopReason(reason: string | undefined): StreamResponse["
   }
 }
 
-async function* streamSse(response: Response): AsyncGenerator<GeminiGenerateResponse> {
+async function* streamSse(
+  response: Response,
+  onActivity?: () => void,
+): AsyncGenerator<GeminiGenerateResponse> {
   if (!response.body) return;
-  for await (const event of readSseStream(response.body)) {
+  for await (const event of readSseStream(response.body, onActivity)) {
     if (event.data === "[DONE]") continue;
     yield JSON.parse(event.data) as GeminiGenerateResponse;
   }
@@ -525,7 +528,7 @@ async function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 async function fetchGemini(plan: GeminiRequestPlan, options: StreamOptions): Promise<Response> {
   try {
-    const response = await providerFetch(plan.url, {
+    const response = await (options.fetch ?? providerFetch)(plan.url, {
       method: "POST",
       headers: plan.headers,
       body: JSON.stringify(plan.body),
@@ -663,7 +666,7 @@ async function* runStream(options: StreamOptions): AsyncGenerator<StreamEvent, S
 
   try {
     if (useStreaming) {
-      for await (const chunk of streamSse(response)) {
+      for await (const chunk of streamSse(response, options.onTransportActivity)) {
         yield* handleResponse(chunk);
       }
     } else {

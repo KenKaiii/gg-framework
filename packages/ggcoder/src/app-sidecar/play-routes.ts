@@ -163,6 +163,7 @@ export async function buildPlayState(deps: PlayRoutesDeps): Promise<PlayState> {
           channelId: s.playChannelId as string,
           project: s.playProject,
           sessionPath: s.sessionPath() ?? null,
+          ...(ask.requestAt ? { requestAt: ask.requestAt } : {}),
           askId: ask.id,
           questions: ask.questions,
         }))

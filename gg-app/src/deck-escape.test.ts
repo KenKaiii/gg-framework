@@ -15,7 +15,7 @@ afterEach(() => {
 
 describe("useDeckEscape", () => {
   // Regression: the handler sat on the deck, but focus is on <body> while a
-  // panel is open (WebKit doesn't focus clicked buttons; the composer is inert).
+  // panel is open (WebKit doesn't focus clicked buttons).
   it("closes the open panel when Escape lands outside the deck", () => {
     const close = vi.fn();
     renderHook(() => useDeckEscape(true, close));

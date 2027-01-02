@@ -1,8 +1,5 @@
-//! Title-bar double-click zoom, animated by the app. AppKit's own `zoom:`
-//! animation keeps the webview from drawing until it ends (measured: one
-//! resize event and a 353ms frame), so the layout snapped in afterwards.
-//! Stepping the frame ourselves lets the page redraw at every size, like a
-//! drag-resize. macOS only: elsewhere the command just toggles maximize.
+//! macOS title-bar zoom: request the next webview size on each display tick,
+//! then fit the window to the page WebKit actually painted.
 // The helpers drive macOS only; elsewhere just their tests use them.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
@@ -18,9 +15,8 @@ pub(crate) struct Frame {
     pub h: f64,
 }
 
-/// Per window: the frame to go back to, and which animation is current.
 #[derive(Default)]
-pub(crate) struct ZoomState(pub(crate) Mutex<HashMap<String, (Option<Frame>, u64)>>);
+pub(crate) struct ZoomState(pub(crate) Mutex<HashMap<String, Frame>>);
 
 /// What the user's "Double-click a window's title bar to" setting asks for.
 #[derive(Debug, PartialEq, Eq)]
@@ -73,13 +69,18 @@ pub(crate) fn zoom_target(
     }
 }
 
-/// Ease-out cubic: quick to start, settling gently, like AppKit's zoom.
-pub(crate) fn ease(t: f64) -> f64 {
-    let t = t.clamp(0.0, 1.0);
-    1.0 - (1.0 - t).powi(3)
+// Match the slow start and finish of AppKit's zoom in either direction.
+fn ease(t: f64) -> f64 {
+    0.5 - 0.5 * (std::f64::consts::PI * t.clamp(0.0, 1.0)).cos()
 }
 
-pub(crate) fn lerp(a: Frame, b: Frame, t: f64) -> Frame {
+fn lerp(a: Frame, b: Frame, t: f64) -> Frame {
+    if t <= 0.0 {
+        return a;
+    }
+    if t >= 1.0 {
+        return b;
+    }
     let at = |p: f64, q: f64| (p + (q - p) * t).round();
     Frame {
         x: at(a.x, b.x),
@@ -89,184 +90,277 @@ pub(crate) fn lerp(a: Frame, b: Frame, t: f64) -> Frame {
     }
 }
 
-#[cfg(target_os = "macos")]
-const ZOOM_MS: f64 = 260.0;
+// Use the longer axis for progress so rounding on a nearly fixed edge can't jump the window.
+fn painted_frame(from: Frame, to: Frame, w: f64, h: f64) -> Option<Frame> {
+    let (dw, dh) = (to.w - from.w, to.h - from.h);
+    let t = if dw.abs() > dh.abs() {
+        (w - from.w) / dw
+    } else {
+        (h - from.h) / dh
+    };
+    if !t.is_finite() {
+        return None;
+    }
+    let frame = lerp(from, to, t);
+    if (w - frame.w).abs() > 1.5 || (h - frame.h).abs() > 1.5 {
+        return None;
+    }
+    Some(Frame { w, h, ..frame })
+}
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use super::Frame;
-    use objc2::encode::{Encode, Encoding};
-    use objc2::runtime::AnyObject;
-    use objc2::{class, msg_send};
-    use std::ffi::{c_char, CStr};
+    use super::{
+        double_click_action, ease, lerp, painted_frame, zoom_target, DoubleClickAction, Frame,
+        ZoomState,
+    };
+    use crate::LockExt;
+    use objc2::{
+        available, define_class, msg_send, rc::Retained, runtime::AnyObject, sel, DefinedClass,
+        MainThreadOnly,
+    };
+    use objc2_app_kit::{
+        NSAutoresizingMaskOptions, NSScreen, NSView, NSWindow, NSWindowStyleMask, NSWorkspace,
+    };
+    use objc2_foundation::{
+        ns_string, NSKeyValueObservingOptions, NSObject, NSObjectNSKeyValueObserverRegistration,
+        NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSTimer, NSUserDefaults,
+    };
+    use objc2_quartz_core::{CADisplayLink, CALayer};
+    use std::{cell::Cell, ffi::c_void, time::Instant};
 
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct CGPoint {
-        x: f64,
-        y: f64,
-    }
-    unsafe impl Encode for CGPoint {
-        const ENCODING: Encoding = Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]);
-    }
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct CGSize {
-        width: f64,
-        height: f64,
-    }
-    unsafe impl Encode for CGSize {
-        const ENCODING: Encoding = Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]);
-    }
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct CGRect {
-        origin: CGPoint,
-        size: CGSize,
-    }
-    unsafe impl Encode for CGRect {
-        const ENCODING: Encoding =
-            Encoding::Struct("CGRect", &[CGPoint::ENCODING, CGSize::ENCODING]);
-    }
-
-    fn to_frame(r: CGRect) -> Frame {
-        Frame {
-            x: r.origin.x,
-            y: r.origin.y,
-            w: r.size.width,
-            h: r.size.height,
+    impl From<NSRect> for Frame {
+        fn from(r: NSRect) -> Self {
+            Self {
+                x: r.origin.x,
+                y: r.origin.y,
+                w: r.size.width,
+                h: r.size.height,
+            }
         }
     }
 
-    const FULL_SCREEN_MASK: usize = 1 << 14;
+    impl From<Frame> for NSRect {
+        fn from(f: Frame) -> Self {
+            Self::new(NSPoint::new(f.x, f.y), NSSize::new(f.w, f.h))
+        }
+    }
 
-    /// The window's frame and its screen's usable area, or None in full screen.
-    /// Main thread only.
-    pub(super) unsafe fn frames(ns_window: *mut AnyObject) -> Option<(Frame, Frame)> {
-        let mask: usize = msg_send![ns_window, styleMask];
-        if mask & FULL_SCREEN_MASK != 0 {
+    // The host resizes on request; WebKit's viewport only resizes when the new page arrives.
+    fn page_layers(view: &NSView) -> Option<(Retained<CALayer>, Retained<CALayer>)> {
+        let first_child = |layer: &CALayer| unsafe { layer.sublayers()?.firstObject() };
+        let host = first_child(&*view.layer()?)?;
+        if host.bounds().size != view.frame().size {
             return None;
         }
-        let frame: CGRect = msg_send![ns_window, frame];
-        let mut screen: *mut AnyObject = msg_send![ns_window, screen];
-        if screen.is_null() {
-            screen = msg_send![class!(NSScreen), mainScreen];
+        let mut layer = first_child(&host)?;
+        for _ in 0..6 {
+            if layer
+                .name()
+                .is_some_and(|n| n.isEqualToString(ns_string!("frame clipping")))
+                && layer.bounds().size == host.bounds().size
+            {
+                return Some((host, layer));
+            }
+            layer = first_child(&layer)?;
         }
-        if screen.is_null() {
-            return None;
-        }
-        let visible: CGRect = msg_send![screen, visibleFrame];
-        Some((to_frame(frame), to_frame(visible)))
+        None
     }
 
-    /// Main thread only.
-    pub(super) unsafe fn set_frame(ns_window: *mut AnyObject, f: Frame) {
-        let rect = CGRect {
-            origin: CGPoint { x: f.x, y: f.y },
-            size: CGSize {
-                width: f.w,
-                height: f.h,
-            },
+    struct Animation {
+        window: Retained<NSWindow>,
+        view: Retained<NSView>,
+        host: Retained<CALayer>,
+        viewport: Retained<CALayer>,
+        mask: NSAutoresizingMaskOptions,
+        clips: bool,
+        from: Frame,
+        to: Frame,
+        last: Cell<NSRect>,
+        start: Instant,
+        duration: f64,
+        finished: Cell<bool>,
+    }
+
+    define_class!(
+        #[unsafe(super = NSObject)]
+        #[thread_kind = MainThreadOnly]
+        #[ivars = Animation]
+        struct GGWindowZoom;
+
+        impl GGWindowZoom {
+            #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+            fn painted(&self, _key: *mut AnyObject, _object: *mut AnyObject, _change: *mut AnyObject, _context: *mut c_void) {
+                let a = self.ivars();
+                if a.finished.get() || a.interrupted() { return; }
+                let size = a.viewport.bounds().size;
+                if let Some(frame) = painted_frame(a.from, a.to, size.width, size.height) {
+                    // Move in the same Core Animation transaction as the new content, not a tick later.
+                    a.window.setFrame_display(frame.into(), false);
+                    a.last.set(a.window.frame());
+                }
+            }
+
+            #[unsafe(method(tick:))]
+            fn tick(&self, link: &CADisplayLink) {
+                let a = self.ivars();
+                if a.finished.get() { return; }
+                let t = a.start.elapsed().as_secs_f64() / a.duration;
+                if a.interrupted() || (t >= 1.0 && a.window.frame() == a.to.into()) {
+                    self.finish(link);
+                    return;
+                }
+                let step = lerp(a.from, a.to, ease(t));
+                let frame = a.view.frame();
+                let size = NSSize::new(step.w, step.h);
+                if frame.size != size {
+                    let top = frame.origin.y + frame.size.height;
+                    a.view.setFrame(NSRect::new(NSPoint::new(0.0, top - size.height), size));
+                }
+            }
+        }
+    );
+
+    impl Animation {
+        fn interrupted(&self) -> bool {
+            !self.window.isVisible()
+                || self.window.inLiveResize()
+                || self
+                    .window
+                    .styleMask()
+                    .contains(NSWindowStyleMask::FullScreen)
+                || self.window.frame() != self.last.get()
+        }
+    }
+
+    impl GGWindowZoom {
+        fn finish(&self, link: &CADisplayLink) {
+            let a = self.ivars();
+            if a.finished.replace(true) {
+                return;
+            }
+            link.invalidate();
+            unsafe {
+                a.viewport
+                    .removeObserver_forKeyPath(self, ns_string!("bounds"));
+            }
+            if !a.interrupted() && a.window.frame() != a.to.into() {
+                a.window.setFrame_display(a.to.into(), true);
+            }
+            if let Some(parent) = a.window.contentView() {
+                a.view.setFrame(parent.bounds());
+            }
+            a.host.setMasksToBounds(a.clips);
+            a.view.setAutoresizingMask(a.mask);
+        }
+
+        fn start(animation: Animation) {
+            let mtm = animation.window.mtm();
+            let driver: Retained<Self> =
+                unsafe { msg_send![super(Self::alloc(mtm).set_ivars(animation)), init] };
+            let a = driver.ivars();
+            // Keep the top edge anchored and the last paint visible while a smaller page is pending.
+            a.view
+                .setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin);
+            a.host.setMasksToBounds(false);
+            let timeout = a.duration + 0.15;
+            unsafe {
+                a.viewport.addObserver_forKeyPath_options_context(
+                    &driver,
+                    ns_string!("bounds"),
+                    NSKeyValueObservingOptions::empty(),
+                    std::ptr::null_mut(),
+                );
+                let link = a
+                    .window
+                    .displayLinkWithTarget_selector(&driver, sel!(tick:));
+                link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes);
+                // Hidden windows stop receiving display ticks; always undo observation and sizing overrides.
+                let cleanup = block2::RcBlock::new(move |_| driver.finish(&link));
+                NSTimer::scheduledTimerWithTimeInterval_repeats_block(timeout, false, &cleanup);
+            }
+        }
+    }
+
+    pub(super) fn zoom(view: Retained<NSView>, state: &ZoomState, label: &str) {
+        let Some(window) = view.window() else {
+            return;
         };
-        let _: () = msg_send![ns_window, setFrame: rect, display: true];
-    }
-
-    /// The "Double-click a window's title bar to" setting. Main thread only.
-    pub(super) unsafe fn double_click_setting() -> Option<String> {
-        let defaults: *mut AnyObject = msg_send![class!(NSUserDefaults), standardUserDefaults];
-        let key: *mut AnyObject =
-            msg_send![class!(NSString), stringWithUTF8String: c"AppleActionOnDoubleClick".as_ptr()];
-        let value: *mut AnyObject = msg_send![defaults, stringForKey: key];
-        if value.is_null() {
-            return None;
+        let mask = view.autoresizingMask();
+        if mask == NSAutoresizingMaskOptions::ViewMinYMargin
+            || window.styleMask().contains(NSWindowStyleMask::FullScreen)
+        {
+            return;
         }
-        let raw: *const c_char = msg_send![value, UTF8String];
-        if raw.is_null() {
-            return None;
+        let setting = NSUserDefaults::standardUserDefaults()
+            .stringForKey(ns_string!("AppleActionOnDoubleClick"))
+            .map(|s| s.to_string());
+        match double_click_action(setting.as_deref()) {
+            DoubleClickAction::Nothing => return,
+            DoubleClickAction::Minimize => return window.miniaturize(None),
+            DoubleClickAction::Zoom => {}
         }
-        CStr::from_ptr(raw).to_str().ok().map(str::to_owned)
+        let Some(screen) = window
+            .screen()
+            .or_else(|| NSScreen::mainScreen(window.mtm()))
+        else {
+            return;
+        };
+        let from = Frame::from(window.frame());
+        let visible = Frame::from(screen.visibleFrame());
+        let to = {
+            let mut restore = state.0.lock_or_recover();
+            let (target, previous) = zoom_target(from, visible, restore.remove(label));
+            if let Some(previous) = previous {
+                restore.insert(label.to_owned(), previous);
+            }
+            target
+        };
+        let duration = window.animationResizeTime(to.into());
+        if duration <= 0.0
+            || NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+            || (from.w == to.w && from.h == to.h)
+        {
+            window.setFrame_display(to.into(), true);
+            return;
+        }
+        // Older systems and unfamiliar WebKit layer trees keep AppKit's own zoom.
+        if available!(macos = 14.0) && view.frame().size == window.frame().size {
+            if let Some((host, viewport)) = page_layers(&view) {
+                return GGWindowZoom::start(Animation {
+                    last: Cell::new(window.frame()),
+                    clips: host.masksToBounds(),
+                    window,
+                    view,
+                    host,
+                    viewport,
+                    mask,
+                    from,
+                    to,
+                    duration,
+                    start: Instant::now(),
+                    finished: Cell::new(false),
+                });
+            }
+        }
+        window.setFrame_display_animate(to.into(), true, true);
     }
 }
 
-/// Run `f` on the main thread with the window's NSWindow and wait for its result.
-#[cfg(target_os = "macos")]
-fn on_main<T: Send + 'static>(
-    window: &tauri::WebviewWindow,
-    f: impl FnOnce(*mut objc2::runtime::AnyObject) -> T + Send + 'static,
-) -> Option<T> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let target = window.clone();
-    window
-        .run_on_main_thread(move || {
-            let ns = target
-                .ns_window()
-                .ok()
-                .map(|p| p.cast::<objc2::runtime::AnyObject>());
-            let _ = tx.send(ns.map(f));
-        })
-        .ok()?;
-    rx.recv_timeout(std::time::Duration::from_secs(1))
-        .ok()
-        .flatten()
-}
-
-/// Zoom the window the way a title-bar double-click does (see the module doc).
 #[tauri::command]
-pub(crate) async fn zoom_window(window: tauri::WebviewWindow) -> Result<(), String> {
+pub(crate) fn zoom_window(window: tauri::WebviewWindow) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         use tauri::Manager;
-        tauri::async_runtime::spawn_blocking(move || {
-            let setting = on_main(&window, |_| unsafe { mac::double_click_setting() }).flatten();
-            match double_click_action(setting.as_deref()) {
-                DoubleClickAction::Nothing => return,
-                DoubleClickAction::Minimize => {
-                    let _ = window.minimize();
-                    return;
+        let target = window.clone();
+        window
+            .with_webview(move |webview| {
+                // Tauri gives this main-thread closure a WKWebView, an NSView subclass.
+                if let Some(view) = unsafe { objc2::rc::Retained::retain(webview.inner().cast()) } {
+                    mac::zoom(view, &target.state::<ZoomState>(), target.label());
                 }
-                DoubleClickAction::Zoom => {}
-            }
-            let Some(Some((current, visible))) = on_main(&window, |ns| unsafe { mac::frames(ns) })
-            else {
-                return;
-            };
-            let label = window.label().to_string();
-            let state = window.app_handle().state::<ZoomState>();
-            let (target, generation) = {
-                let mut map = state.0.lock().unwrap_or_else(|e| e.into_inner());
-                let entry = map.entry(label.clone()).or_insert((None, 0));
-                let (target, restore) = zoom_target(current, visible, entry.0);
-                entry.0 = restore;
-                entry.1 += 1;
-                (target, entry.1)
-            };
-            let start = std::time::Instant::now();
-            loop {
-                // A newer zoom of this window takes over.
-                let current_gen = state
-                    .0
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .get(&label)
-                    .map(|e| e.1);
-                if current_gen != Some(generation) {
-                    return;
-                }
-                let t = (start.elapsed().as_secs_f64() * 1000.0 / ZOOM_MS).min(1.0);
-                let step = lerp(current, target, ease(t));
-                // Waiting for each step keeps the steps from queueing up behind
-                // a busy main thread and then playing out all at once.
-                if on_main(&window, move |ns| unsafe { mac::set_frame(ns, step) }).is_none() {
-                    return;
-                }
-                if t >= 1.0 {
-                    return;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(6));
-            }
-        })
-        .await
-        .map_err(|e| e.to_string())
+            })
+            .map_err(|e| e.to_string())
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -339,10 +433,49 @@ mod tests {
     }
 
     #[test]
+    fn window_follows_the_painted_page_even_when_webkit_skips_a_size() {
+        let small = Frame {
+            x: 260.0,
+            y: 200.0,
+            w: 1280.0,
+            h: 820.0,
+        };
+        let painted = Frame {
+            x: 130.0,
+            y: 100.0,
+            w: 1540.0,
+            h: 975.0,
+        };
+        assert_eq!(painted_frame(small, SCREEN, 1540.0, 975.0), Some(painted));
+        assert_eq!(painted_frame(SCREEN, small, 1540.0, 975.0), Some(painted));
+        assert_eq!(painted_frame(SCREEN, small, 1280.0, 820.0), Some(small));
+        assert_eq!(painted_frame(small, SCREEN, 0.0, 0.0), None);
+        assert_eq!(painted_frame(small, SCREEN, 1540.0, 820.0), None);
+    }
+
+    #[test]
+    fn vertical_zoom_uses_height_even_if_width_rounds_to_the_target_early() {
+        let small = Frame {
+            x: 1.0,
+            y: 200.0,
+            w: 1799.0,
+            h: 820.0,
+        };
+        let mid = painted_frame(small, SCREEN, 1800.0, 975.0).unwrap();
+        assert_eq!((mid.y, mid.w, mid.h), (100.0, 1800.0, 975.0));
+    }
+
+    #[test]
     fn eases_from_start_to_end_without_overshooting() {
         assert_eq!(ease(0.0), 0.0);
         assert_eq!(ease(1.0), 1.0);
-        assert!(ease(0.5) > 0.5);
+        assert!(ease(0.1) < 0.1);
+        assert!(ease(0.9) > 0.9);
+        for i in 0..100 {
+            let t = i as f64 / 100.0;
+            assert!(ease(t) < ease(t + 0.01));
+            assert!((ease(t) + ease(1.0 - t) - 1.0).abs() < 1e-12);
+        }
         let a = Frame {
             x: 0.0,
             y: 0.0,

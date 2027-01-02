@@ -12,6 +12,10 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 }));
 
 import { SessionSidebar, shortWhen } from "./SessionSidebar";
+import { setPinned } from "./session-marks";
+import { markRead, markUnread } from "./session-unread";
+import { sidebarMemory } from "./sidebar-now";
+import { REST_MS } from "./sidebar-steady";
 import type { SidebarProject, SidebarSession } from "./useWindowSessions";
 
 const row = (key: string, over: Partial<SidebarSession> = {}): SidebarSession => ({
@@ -40,6 +44,7 @@ const projects: SidebarProject[] = [
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   localStorage.clear();
+  sidebarMemory.current = null;
 });
 afterEach(() => {
   cleanup();
@@ -62,8 +67,8 @@ describe("SessionSidebar Recents", () => {
     const now = document.getElementById("side-now")!;
     const asking = now.querySelector<HTMLElement>('.srow[title^="Pick a colour"]')!;
     expect(asking.querySelector(".srow-word")?.textContent).toBe("Needs you");
-    // Its project leads the row as a critter, spoken after the title; no name column.
-    expect(asking.querySelector(".srow-lead .dot-critter")).not.toBeNull();
+    expect(asking.querySelector(".srow-lead")).toBeNull();
+    expect(asking.querySelector(".srow-end .srow-project")?.textContent).toBe("beta");
     expect(asking.textContent).toContain(", in beta");
     expect(asking.title).toBe("Pick a colour\nbeta\nOpen in another window");
     expect(within(now).queryByText("Ship the docs")).toBeNull();
@@ -132,6 +137,49 @@ describe("SessionSidebar row end", () => {
     expect(rowOf("Finished").querySelector(".srow-status")).toBeNull();
     // The sr-only word already reads it out.
     expect(rowOf("Asking").querySelector(".srow-status")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("keeps the recent title separate from the project, branch and status", () => {
+    sidebar([
+      row("Build", { status: "run", caption: "Checking windows", recordedBranch: "fix/layout" }),
+    ]);
+    const recent = rowOf("Build");
+    expect(recent.querySelector(".t")?.textContent).toBe("Build");
+    const footer = recent.querySelector(".srow-end")!;
+    expect(footer.querySelector(".srow-project")?.textContent).toBe("alpha");
+    expect(footer.querySelector(".srow-branch")?.textContent).toBe("fix/layout");
+    expect(footer.querySelector(".srow-status")?.textContent).toBe("Working");
+    expect(
+      screen.getByRole("button", {
+        name: /^Build.*in alpha.*Working.*Last recorded branch: fix\/layout$/,
+      }),
+    ).toBe(recent);
+  });
+
+  it("keeps a failed recent labelled after reading it, without replacing its title or mark", () => {
+    const failed = row("Deploy", {
+      status: "bad",
+      activeMs: Date.now(),
+      branch: "main",
+      recordedBranch: "old",
+    });
+    markUnread(failed.path!);
+    try {
+      sidebar([failed]);
+      const recent = rowOf("Deploy");
+      const title = recent.querySelector(".t")!;
+      const mark = recent.querySelector(".srow-mark")!;
+      expect(recent.hasAttribute("data-unread")).toBe(true);
+      expect(mark.textContent).toBe("Failed");
+      act(() => markRead(failed.path!));
+      expect(rowOf("Deploy").hasAttribute("data-unread")).toBe(false);
+      expect(rowOf("Deploy").querySelector(".t")).toBe(title);
+      expect(rowOf("Deploy").querySelector(".srow-mark")).toBe(mark);
+      expect(mark.textContent).toBe("Failed");
+      expect(recent.querySelector(".srow-branch")?.textContent).toBe("main");
+    } finally {
+      act(() => markRead(failed.path!));
+    }
   });
 
   it("names a worktree session's branch, and nothing for the project's own", () => {
@@ -212,6 +260,124 @@ describe("SessionSidebar row end", () => {
     expect(shortWhen("now")).toBe("now");
     expect(shortWhen("\u2014")).toBe("");
     expect(shortWhen("")).toBe("");
+  });
+});
+
+describe("SessionSidebar clicking through Recents", () => {
+  const names = Array.from({ length: 10 }, (_, i) => `s${i}`);
+  const listed = (
+    over: Readonly<Record<string, Partial<SidebarSession>>> = {},
+  ): SidebarProject[] => [
+    {
+      name: "alpha",
+      path: "/p/alpha",
+      busy: false,
+      sessions: names.map((n, i) =>
+        row(n, { activeMs: Date.now() - (3 + i) * 60 * 60 * 1000, ...over[n] }),
+      ),
+    },
+  ];
+  const here = { here: true, windowLabel: "main" };
+  const props = {
+    loading: false,
+    onSession: vi.fn(),
+    onProject: vi.fn(),
+    onAddProject: vi.fn(),
+    query: "",
+    onQuery: vi.fn(),
+  };
+  const recents = (): string[] =>
+    [
+      ...screen.getByRole("group", { name: "Recents" }).querySelectorAll<HTMLElement>(".srow .t"),
+    ].map((el) => el.textContent ?? "");
+  const scroller = (): Element => document.querySelector(".side-scroll")!;
+  beforeEach(() => names.forEach((n) => markUnread(`/s/${n}.jsonl`)));
+  afterEach(() => {
+    act(() => names.forEach((n) => markRead(`/s/${n}.jsonl`)));
+    vi.useRealTimers();
+  });
+
+  it("keeps every row in place as unread sessions are opened one after another", () => {
+    const { rerender } = render(<SessionSidebar {...props} projects={listed()} />);
+    // Unseen ones never fold away, however many there are.
+    expect(recents()).toEqual(names);
+    for (const n of ["s2", "s9", "s0"]) {
+      rerender(<SessionSidebar {...props} projects={listed({ [n]: here })} />);
+      act(() => markRead(`/s/${n}.jsonl`));
+      expect(recents()).toEqual(names);
+    }
+  });
+
+  it("comes back as you left it after Settings or Play took its place", () => {
+    const first = render(<SessionSidebar {...props} projects={listed({ s2: here })} />);
+    act(() => markRead("/s/s2.jsonl"));
+    first.rerender(<SessionSidebar {...props} projects={listed({ s5: here })} />);
+    act(() => markRead("/s/s5.jsonl"));
+    first.unmount();
+    render(<SessionSidebar {...props} projects={listed({ s5: here })} />);
+    expect(recents()).toEqual(names);
+  });
+
+  it("leaves a project emptying into Recents to the list glide, not a second fold", () => {
+    const animate = vi.fn(() => ({ cancel: vi.fn() }) as unknown as Animation);
+    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
+    try {
+      const project = listed()[0]!;
+      const { rerender } = render(
+        <SessionSidebar {...props} projects={[{ ...project, more: true }]} />,
+      );
+      expect(document.querySelector(".proj-tree .srow-more")?.textContent).toBe("Show more");
+      rerender(<SessionSidebar {...props} projects={[project]} />);
+      expect(document.querySelector(".proj-tree")).toBeNull();
+      expect(document.querySelector('[data-ghost="more:/p/alpha"]')).not.toBeNull();
+      rerender(<SessionSidebar {...props} projects={[project]} query="s1" />);
+      animate.mockClear();
+      rerender(<SessionSidebar {...props} projects={[project]} />);
+      expect(animate).not.toHaveBeenCalled();
+      expect(document.querySelector("[data-folding]")).toBeNull();
+      expect(document.querySelector('[data-ghost^="s:"]')).toBeNull();
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "animate");
+    }
+  });
+
+  it("folds only sessions you've seen behind Show more", () => {
+    const now = Date.now();
+    const seen = Object.fromEntries(names.map((n, i) => [n, { activeMs: now - i * 60_000 }]));
+    act(() => names.slice(0, 9).forEach((n) => markRead(`/s/${n}.jsonl`)));
+    render(<SessionSidebar {...props} projects={listed(seen)} />);
+    expect(recents()).toEqual([...names.slice(0, 8), "s9", "Show more"]);
+  });
+
+  it("holds the rows still while the pointer is among them, then settles", () => {
+    vi.useFakeTimers();
+    const asking = listed({ s4: { status: "ask" } });
+    const { rerender } = render(<SessionSidebar {...props} projects={listed()} />);
+    fireEvent.pointerMove(scroller());
+    rerender(<SessionSidebar {...props} projects={asking} />);
+    expect(recents()).toEqual(names);
+    // Its new state shows at once, in place.
+    expect(document.querySelector('[data-glide="s:s4"]')?.getAttribute("data-state")).toBe("ask");
+    fireEvent.pointerLeave(scroller());
+    const settled = ["s4", ...names.filter((n) => n !== "s4")];
+    expect(recents()).toEqual(settled);
+    // A resting pointer lets go too.
+    fireEvent.pointerMove(scroller());
+    rerender(<SessionSidebar {...props} projects={listed({ s7: { status: "ask" } })} />);
+    expect(recents()).toEqual(settled);
+    act(() => void vi.advanceTimersByTime(REST_MS));
+    expect(recents()[0]).toBe("s7");
+  });
+
+  it("still moves a row you pin while the pointer is there", () => {
+    const { rerender } = render(<SessionSidebar {...props} projects={listed({ s1: here })} />);
+    act(() => markRead("/s/s1.jsonl"));
+    fireEvent.pointerMove(scroller());
+    act(() => setPinned("/s/s1.jsonl", true));
+    rerender(<SessionSidebar {...props} projects={listed({ s1: { ...here, pinned: true } })} />);
+    expect(recents()).toEqual(names.filter((n) => n !== "s1"));
+    expect(within(screen.getByRole("group", { name: "Pinned" })).getByText("s1")).toBeTruthy();
+    act(() => setPinned("/s/s1.jsonl", false));
   });
 });
 
@@ -641,4 +807,30 @@ describe("SessionSidebar section order", () => {
     fireEvent.keyDown(chat, { key: "ArrowDown", altKey: true });
     expect(headings()).toEqual(["Chat", "Play"]);
   });
+});
+
+it("keeps activity in the tooltip instead of adding a third line to a recent", () => {
+  const renderRow = (status: SidebarSession["status"]) => (
+    <SessionSidebar
+      projects={[
+        {
+          ...projects[0]!,
+          sessions: [row("Layout", { status, caption: "Testing narrow windows" })],
+        },
+      ]}
+      loading={false}
+      onSession={vi.fn()}
+      onProject={vi.fn()}
+      onAddProject={vi.fn()}
+      query=""
+      onQuery={vi.fn()}
+    />
+  );
+  const view = render(renderRow("run"));
+  expect(screen.queryByText("Testing narrow windows")).toBeNull();
+  expect(document.querySelector<HTMLButtonElement>("#side-now .srow")?.title).toContain(
+    "Testing narrow windows",
+  );
+  view.rerender(renderRow("ok"));
+  expect(document.querySelector('.srow[data-state="ok"] .srow-caption')).toBeNull();
 });

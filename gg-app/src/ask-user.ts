@@ -23,6 +23,7 @@ export interface AskQuestion {
 
 /** The `ask_user` frame: the turn stays blocked until this is answered. */
 export interface AskUserPrompt {
+  requestAt?: number;
   id: string;
   questions: AskQuestion[];
 }
@@ -97,7 +98,13 @@ export function answerAskItem<
  */
 export function completeAskFromSidecar<
   T extends AskItemLike & { id: number; answers?: AskAnswers; answeredBy?: "ken" },
->(items: readonly T[], promptId: string, answers: AskAnswers, nextId: () => number): T[] {
+>(
+  items: readonly T[],
+  promptId: string,
+  answers: AskAnswers,
+  nextId: () => number,
+  by: "ken" | "user" = "ken",
+): T[] {
   const ids = new Set([promptId]);
   const index = items.findIndex((it) => isOpenAsk(it, ids));
   const item = items[index];
@@ -105,7 +112,14 @@ export function completeAskFromSidecar<
   const rest = items.filter((_, i) => i !== index);
   return [
     ...rest,
-    { ...item, id: nextId(), answers, sent: true, answeredLive: true, answeredBy: "ken" },
+    {
+      ...item,
+      id: nextId(),
+      answers,
+      sent: true,
+      answeredLive: true,
+      ...(by === "ken" ? { answeredBy: by } : {}),
+    },
   ];
 }
 

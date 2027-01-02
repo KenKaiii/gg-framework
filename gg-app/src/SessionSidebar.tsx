@@ -1,4 +1,13 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   SECTION_NAME_MAX,
   createSection,
@@ -25,6 +34,7 @@ import { FoldGroup } from "./FoldGroup";
 import { PlayNameModal } from "./PlayDialogs";
 import { StatusGlyph, STATUS_LONG, STATUS_WORD } from "./StatusGlyph";
 import { useUnreadSessions } from "./session-unread";
+import { matchesSession } from "./session-search";
 import { needsYou, tileStatus } from "./session-status";
 import { useSidebarFrost } from "./sidebar-frost";
 import { Icon } from "./Icon";
@@ -37,17 +47,26 @@ import { RowsSkeleton } from "./Skeleton";
 import { usePinDrag, type PinHandleProps, type PinItemProps } from "./usePinDrag";
 import { useSidebarGlide } from "./sidebar-glide";
 import { useJumpKeys } from "./sidebar-jump";
+import { keepOrder, orderOf, useSteady } from "./sidebar-steady";
 import {
   arrangeSidebar,
   inProjectOrder,
+  isLive,
   nextFinishing,
   nextHeld,
+  nextHomes,
+  nextLeft,
   oneList,
   placementOf,
   sectionGroups,
+  sidebarMemory,
   sortRows,
+  steadyOf,
+  withoutMoved,
+  type ArrangedSidebar,
   type Finishing,
   type Held,
+  type Left,
   type ProjectSlice,
 } from "./sidebar-now";
 import {
@@ -57,6 +76,8 @@ import {
   showMoreSessions,
   useSidebarDepths,
 } from "./sidebar-depth";
+
+type SessionIntent = "hover" | "leave" | "focus";
 
 export interface SessionSidebarProps {
   /** Code lists projects; Chat, Goal and Motion list their own rows. */
@@ -74,8 +95,11 @@ export interface SessionSidebarProps {
   readonly home?: readonly HomeGroup[];
   /** Home's Play rows: continue that channel. */
   readonly onChannel?: (channel: PlayChannelState) => void;
-  /** The pointer came to rest on (or focus moved to) a session: it may be opened next. */
-  readonly onSessionIntent?: (session: SidebarSession, project: SidebarProject) => void;
+  readonly onSessionIntent?: (
+    session: SidebarSession,
+    project: SidebarProject,
+    intent: SessionIntent,
+  ) => void;
   /** Start a new session in this project (its +, its menu, a project with none yet). */
   readonly onProject: (project: SidebarProject) => void;
   /** Every saved session of this project, searchable (the project's session list). */
@@ -95,6 +119,7 @@ export interface SessionSidebarProps {
   readonly onHideProject?: (project: SidebarProject) => void;
   readonly query: string;
   readonly onQuery: (query: string) => void;
+  readonly header?: ReactNode;
   readonly footer?: ReactNode;
   /** The New row at the top (the rail's + while the list is beside it), named for the mode. */
   readonly onNew?: (event?: React.MouseEvent) => void;
@@ -119,9 +144,95 @@ const SHOWN_WORD: ReadonlySet<SidebarSession["status"]> = new Set([
   "limited",
 ]);
 
+// Rows receive fresh menu and drag handlers even when all their visible details are unchanged.
+const RowDetails = memo(function RowDetails({
+  title,
+  caption,
+  recent,
+  project,
+  branch,
+  recorded,
+  open,
+  marked,
+  time,
+  status,
+  showWord,
+}: {
+  title: string;
+  caption?: string;
+  recent: boolean;
+  project?: string;
+  branch?: string;
+  recorded: boolean;
+  open: boolean;
+  marked: boolean;
+  time: string;
+  status: SidebarSession["status"];
+  showWord: boolean;
+}) {
+  return (
+    <>
+      <span className="t trunc">
+        <FadeSwap swapKey={title} className="trunc">
+          {title}
+        </FadeSwap>
+        {!recent && caption && (
+          <FadeSwap swapKey={caption} className="srow-caption trunc">
+            {caption}
+          </FadeSwap>
+        )}
+      </span>
+      {project !== undefined && <span className="sr-only">{`, in ${project}`}</span>}
+      <span className="srow-end">
+        {(recent || branch) && (
+          <span className="srow-location" aria-hidden="true">
+            {recent && <span className="srow-project trunc">{project}</span>}
+            {branch && (
+              <span
+                className="srow-branch"
+                title={
+                  recorded
+                    ? `Last recorded branch: ${branch}`
+                    : open
+                      ? `Branch: ${branch}`
+                      : `Works in its own worktree on ${branch}`
+                }
+              >
+                <Icon name="branch" size={10} />
+                <span className="trunc">{branch}</span>
+              </span>
+            )}
+          </span>
+        )}
+        <FadeSwap
+          swapKey={marked || !time ? `mark:${status}` : `when:${time}`}
+          className="srow-slot"
+          align="end"
+        >
+          {marked || !time ? (
+            <span className="srow-mark" title={marked ? STATUS_LONG[status] : undefined}>
+              <StatusGlyph status={status} size={10} />
+              {showWord && (
+                <span className="srow-status" data-status={status} aria-hidden="true">
+                  {STATUS_WORD[status]}
+                </span>
+              )}
+            </span>
+          ) : (
+            <span className="srow-when" aria-hidden="true">
+              {time}
+            </span>
+          )}
+        </FadeSwap>
+      </span>
+    </>
+  );
+});
+
 function SessionRow({
   session,
   lead,
+  recent = false,
   face,
   pin,
   marked: selected = false,
@@ -131,8 +242,9 @@ function SessionRow({
   onKeys,
 }: {
   readonly session: SidebarSession;
-  /** Its project, for a row listed away from it (Pinned, Recents): the critter leads the row. */
+  /** Its project, for a row listed away from it. */
   readonly lead?: SidebarProject;
+  readonly recent?: boolean;
   /** Leads the row in place of the project's critter (a Play channel's captain). */
   readonly face?: PlayCritter;
   /** Listed in Pinned: it can be dragged (or Alt+Up/Down) into a new place. */
@@ -140,11 +252,13 @@ function SessionRow({
   /** Selected with ⌘/Ctrl- or Shift-click, for an action on several at once. */
   readonly marked?: boolean;
   readonly onClick: (event: React.MouseEvent) => void;
-  readonly onIntent?: () => void;
+  readonly onIntent?: (intent: SessionIntent) => void;
   readonly onContextMenu?: (event: React.MouseEvent) => void;
   /** F2 renames, Delete deletes: the right-click menu's actions from the keyboard. */
   readonly onKeys?: (event: React.KeyboardEvent<HTMLElement>) => void;
 }): React.ReactElement {
+  const caption = lead && session.status === "run" ? session.caption : undefined;
+  const branch = session.branch ?? (recent ? session.recordedBranch : undefined);
   const where = session.opening
     ? "Opening"
     : session.here
@@ -157,10 +271,11 @@ function SessionRow({
     (session.status === "ok" || session.status === "bad" || session.status === "limited") &&
     session.path !== null &&
     unreadSet.has(sessionKey(session.path));
-  // One slot: the mark while it matters (live, held up, or finished unseen), else how long ago.
   const time = shortWhen(session.when);
-  const marked =
-    session.status === "run" || session.status === "limited" || needsYou(session.status) || unread;
+  const showWord =
+    SHOWN_WORD.has(session.status) ||
+    (recent && (session.status === "bad" || session.status === "stop"));
+  const marked = showWord || unread;
   const spoken = [
     selected && "Selected",
     unread && "Unread",
@@ -171,7 +286,7 @@ function SessionRow({
   return (
     <button
       type="button"
-      className="srow"
+      className={recent ? "srow srow-recent" : "srow"}
       data-glide={`s:${session.key}`}
       {...pin?.item}
       {...pin?.handle}
@@ -182,11 +297,12 @@ function SessionRow({
       aria-current={session.here ? "true" : undefined}
       aria-busy={session.opening || undefined}
       data-opening={session.opening || undefined}
-      title={[session.title, lead?.name, where].filter(Boolean).join("\n")}
+      title={[session.title, caption, lead?.name, where].filter(Boolean).join("\n")}
       data-tip="split"
       onClick={onClick}
-      onPointerEnter={onIntent}
-      onFocus={onIntent}
+      onPointerEnter={() => onIntent?.("hover")}
+      onPointerLeave={() => onIntent?.("leave")}
+      onFocus={() => onIntent?.("focus")}
       onContextMenu={onContextMenu}
       aria-keyshortcuts={
         [pin?.handle["aria-keyshortcuts"], onKeys && "F2 Delete"].filter(Boolean).join(" ") ||
@@ -197,50 +313,34 @@ function SessionRow({
         if (!event.defaultPrevented) pin?.handle.onKeyDown(event);
       }}
     >
-      {(face || lead) && (
+      {!recent && (face || lead) && (
         <span className="srow-lead" aria-hidden="true">
           <DotCritter critter={face ?? dotLookFor(lead!.path)} size={14} seed={lead?.path} />
         </span>
       )}
-      <FadeSwap swapKey={session.title} className="t trunc">
-        {session.title}
-      </FadeSwap>
-      {lead && <span className="sr-only">{`, in ${lead.name}`}</span>}
-      {/* One line: the title, then one slot on the right for its status or age. */}
-      <span className="srow-end">
-        {session.branch && (
-          <span className="srow-branch" title={`Works in its own worktree on ${session.branch}`}>
-            <Icon name="branch" size={10} />
-            <span className="trunc">{session.branch}</span>
-          </span>
-        )}
-        <FadeSwap
-          swapKey={marked || !time ? `mark:${session.status}` : `when:${time}`}
-          className="srow-slot"
-          align="end"
-        >
-          {marked || !time ? (
-            <span className="srow-mark" title={marked ? STATUS_LONG[session.status] : undefined}>
-              <StatusGlyph status={session.status} size={10} />
-              {SHOWN_WORD.has(session.status) && (
-                <span className="srow-status" data-status={session.status} aria-hidden="true">
-                  {STATUS_WORD[session.status]}
-                </span>
-              )}
-            </span>
-          ) : (
-            <span className="srow-when" aria-hidden="true">
-              {time}
-            </span>
-          )}
-        </FadeSwap>
-      </span>
+      <RowDetails
+        title={session.title}
+        caption={caption}
+        recent={recent}
+        project={lead?.name}
+        branch={branch}
+        recorded={!session.branch}
+        open={!!session.windowLabel}
+        marked={marked}
+        time={time}
+        status={session.status}
+        showWord={showWord}
+      />
       <span className="sr-only">
         {". "}
         <span className="srow-word">{STATUS_WORD[session.status]}</span>
       </span>
       {time && <span className="sr-only">{`, ${session.when}`}</span>}
-      {session.branch && <span className="sr-only">{`. On ${session.branch}`}</span>}
+      {branch && (
+        <span className="sr-only">
+          {session.branch ? `. On ${branch}` : `. Last recorded branch: ${branch}`}
+        </span>
+      )}
       {spoken.length > 0 && <span className="sr-only">{`. ${spoken.join(". ")}.`}</span>}
     </button>
   );
@@ -248,7 +348,7 @@ function SessionRow({
 
 /** How long a session that just finished waits in Recents for its unread mark (or its file's new time). */
 const LINGER_MS = 1500;
-/** How many Recents rows show before "Show more". */
+/** How many Recents rows show before "Show more"; one still unseen, or left here, always shows. */
 const NOW_CAP = 8;
 /** How many rows One list shows at first, and adds per "Show more". */
 const ONE_LIST_STEP = 20;
@@ -441,23 +541,23 @@ export const SessionSidebar = memo(function SessionSidebar({
   onHideProject,
   query,
   onQuery,
+  header,
   footer,
   onNew,
   newLabel = "New session",
   newCurrent = false,
 }: SessionSidebarProps): React.ReactElement {
-  const searchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const footRef = useRef<HTMLDivElement>(null);
   useSidebarFrost(navRef, scrollRef, footRef, Boolean(footer));
   useJumpKeys(navRef);
   // Rows glide to their new places instead of jumping; a search just filters.
-  // A list's first rows landing (in place of its loading skeleton) fade in as
-  // one, like another mode's list: never row by row.
+  // The first rows replace the skeleton in place, not as individual arrivals.
   const listLoading = home || view === "code" ? loading : !modeList || modeList.loading;
   const listKey = `${home ? "home" : view}:${listLoading ? "loading" : "ready"}`;
-  useSidebarGlide(scrollRef, query.trim() === "", listKey);
+  const searching = query.trim() !== "";
+  useSidebarGlide(scrollRef, !searching, listKey);
   const { folded, toggle } = useFolded(FOLDED_KEY);
   const depths = useSidebarDepths();
   const sections = useFolded(FOLDED_SECTIONS_KEY);
@@ -482,8 +582,37 @@ export const SessionSidebar = memo(function SessionSidebar({
   );
   const savedSections = useListOrder(orderList);
   // Code's projects (in Projects and Quiet) in the order you dragged them into.
-  const projectPaths = useMemo(() => projects.map((p) => p.path), [projects]);
   const savedProjects = useListOrder("projects");
+  const quietOpen = sections.folded.has(QUIET_OPEN);
+  const [olderShown, setOlderShown] = useState<ReadonlySet<string>>(() => new Set());
+  // While the pointer is in the list its rows keep their places (sidebar-steady.ts).
+  const listed = useRef<{ arranged: ArrangedSidebar; paths: readonly string[] } | null>(null);
+  const steady = useSteady(
+    scrollRef,
+    [view, homeOn, marks, query, quietOpen, depths, olderShown, savedProjects, savedSections],
+    () => ({
+      rows: orderOf(listedKeys()),
+      paths: orderOf(listed.current?.paths ?? []),
+      places: listed.current && steadyOf(listed.current.arranged),
+    }),
+  );
+  const inPlace = (rows: readonly ModeRow[]): readonly ModeRow[] =>
+    keepOrder(
+      rows,
+      (r) => r.session.key,
+      steady?.rows ?? null,
+      (r) => r.session.here,
+    );
+  const projectPaths = useMemo(
+    () =>
+      keepOrder(
+        projects.map((p) => p.path),
+        (p) => p,
+        steady?.paths ?? null,
+        () => true,
+      ),
+    [projects, steady],
+  );
   const moveListedProject = (path: string, target: string, after: boolean): void =>
     moveInList("projects", projectPaths, path, target, after);
   const pinDrag = usePinDrag((group, key, target, after) =>
@@ -648,11 +777,12 @@ export const SessionSidebar = memo(function SessionSidebar({
     setMarked(new Set());
     setAnchor(null);
   };
-  /** The rows as listed now, top to bottom, for a Shift-click range. */
-  const listedKeys = (): string[] =>
-    [...(navRef.current?.querySelectorAll<HTMLElement>('.srow[data-glide^="s:"]') ?? [])]
+  /** The rows as listed now, top to bottom: a Shift-click's range, and the order to hold. */
+  function listedKeys(): string[] {
+    return [...(navRef.current?.querySelectorAll<HTMLElement>('.srow[data-glide^="s:"]') ?? [])]
       .filter((el) => !el.closest("[data-folding]"))
       .map((el) => el.dataset.glide!.slice(2));
+  }
   const rowClick =
     (session: SidebarSession, project: SidebarProject) =>
     (event: React.MouseEvent): void => {
@@ -950,7 +1080,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       .map((p) =>
         p.name.toLowerCase().includes(q)
           ? p
-          : { ...p, sessions: p.sessions.filter((s) => s.title.toLowerCase().includes(q)) },
+          : { ...p, sessions: p.sessions.filter((s) => matchesSession(s, q)) },
       )
       .filter((p) => p.sessions.length > 0 || p.name.toLowerCase().includes(q));
   }, [projects, query]);
@@ -973,15 +1103,17 @@ export const SessionSidebar = memo(function SessionSidebar({
     const pinned = rest.filter((p) => at(p) >= 0).sort((a, b) => at(a) - at(b));
     return [pinned, rest.filter((p) => at(p) < 0), byPinOrder(rows, pinOrder), inSections];
   }, [shown, pinnedOrder, pinOrder]);
-  const searching = query.trim() !== "";
   const unreadSet = useUnreadSessions();
   const allSessions = projects.flatMap((p) => p.sessions);
   // A session that just finished waits in Recents for its unread mark (sidebar-now.ts).
-  const [finishing, setFinishing] = useState<Finishing>(() => ({
-    status: new Map(),
-    linger: new Set(),
-    touched: new Map(),
-  }));
+  const [finishing, setFinishing] = useState<Finishing>(
+    () =>
+      sidebarMemory.current?.finishing ?? {
+        status: new Map(),
+        linger: new Set(),
+        touched: new Map(),
+      },
+  );
   const finishingNow = nextFinishing(finishing, allSessions, unreadSet);
   if (finishingNow !== finishing) setFinishing(finishingNow);
   const linger = finishingNow.linger;
@@ -995,17 +1127,48 @@ export const SessionSidebar = memo(function SessionSidebar({
     return () => window.clearTimeout(t);
   }, [linger]);
   // The session open here keeps the place it had when it was opened.
-  const [held, setHeld] = useState<Held>(() => new Map());
-  const heldNow = nextHeld(held, allSessions, (s) => placementOf(s, unreadSet, linger, touched));
+  const [held, setHeld] = useState<Held>(() => sidebarMemory.current?.held ?? new Map());
+  // One left in Recents stays there a while, so clicking the next row doesn't move it.
+  const [left, setLeft] = useState<Left>(() => sidebarMemory.current?.left ?? new Map());
+  // One you pin or move goes there at once, held or not.
+  const [homes, setHomes] = useState<ReadonlyMap<string, string>>(
+    () => sidebarMemory.current?.homes ?? new Map(),
+  );
+  const homesNow = nextHomes(homes, allSessions);
+  if (homesNow !== homes) setHomes(homesNow);
+  const heldWas = withoutMoved(held, homes, homesNow);
+  const leftWas = withoutMoved(left, homes, homesNow);
+  const heldNow = nextHeld(heldWas, allSessions, (s) =>
+    placementOf(s, unreadSet, linger, touched, undefined, leftWas),
+  );
+  const leftNow = heldNow === heldWas ? leftWas : nextLeft(leftWas, heldWas, heldNow);
   if (heldNow !== held) setHeld(heldNow);
+  if (leftNow !== left) setLeft(leftNow);
+  useEffect(() => {
+    sidebarMemory.current = { finishing, held, left, homes };
+  }, [finishing, held, left, homes]);
   // Ticks when a session's two hours in Recents run out, so it goes back to its project.
   const [clock, setClock] = useState(0);
   const arranged = useMemo(
-    () => arrangeSidebar({ projects, unread: unreadSet, held: heldNow, linger, touched, sort }),
+    () =>
+      arrangeSidebar({
+        projects,
+        unread: unreadSet,
+        held: heldNow,
+        linger,
+        touched,
+        left: leftNow,
+        quietOpen,
+        steady: steady?.places,
+        sort,
+      }),
     // `clock` re-arranges once a kept row's time is up.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projects, unreadSet, heldNow, linger, touched, sort, clock],
+    [projects, unreadSet, heldNow, linger, touched, leftNow, quietOpen, steady, sort, clock],
   );
+  useLayoutEffect(() => {
+    listed.current = { arranged, paths: projectPaths };
+  }, [arranged, projectPaths]);
   const expiresMs = arranged.expiresMs;
   useEffect(() => {
     if (expiresMs === null) return;
@@ -1025,7 +1188,6 @@ export const SessionSidebar = memo(function SessionSidebar({
   }, [arranged]);
   const [nowAll, setNowAll] = useState(false);
   const [oneShown, setOneShown] = useState(ONE_LIST_STEP);
-  const [olderShown, setOlderShown] = useState<ReadonlySet<string>>(() => new Set());
   const showOlder = (path: string, on: boolean): void =>
     setOlderShown((prev) => {
       const next = new Set(prev);
@@ -1136,51 +1298,59 @@ export const SessionSidebar = memo(function SessionSidebar({
             </button>
           </span>
         </div>
-        <FoldGroup open={open && listed} id={listId} className="proj-tree">
-          {inProjectOrder(p, olderOpen ? [...recent, ...older] : recent, sort).map((s) =>
-            renderRow({ session: s, project: p }),
-          )}
-          {!olderOpen && (
-            <button
-              type="button"
-              className="srow srow-more"
-              data-glide={`older:${p.path}`}
-              onClick={() => showOlder(p.path, true)}
-            >
-              <span className="t">{older.length} older</span>
-            </button>
-          )}
-          {canMore && (
-            <button
-              type="button"
-              className="srow srow-more"
-              data-glide={`more:${p.path}`}
-              onClick={() => showMoreSessions(p.path)}
-            >
-              <span className="t">Show more</span>
-            </button>
-          )}
-          {canFewer && (
-            <button
-              type="button"
-              className="srow srow-more"
-              data-glide={`fewer:${p.path}`}
-              onClick={() => {
-                if (deeper) showFewerSessions(p.path);
-                showOlder(p.path, false);
-              }}
-            >
-              <span className="t">Show fewer</span>
-            </button>
-          )}
-        </FoldGroup>
+        {/* A project gaining or losing its last row is already moved by the list glide. */}
+        {listed && (
+          <FoldGroup open={open} id={listId} className="proj-tree">
+            {inPlace(
+              inProjectOrder(p, olderOpen ? [...recent, ...older] : recent, sort).map(
+                (session) => ({
+                  session,
+                  project: p,
+                }),
+              ),
+            ).map((r) => renderRow(r))}
+            {!olderOpen && (
+              <button
+                type="button"
+                className="srow srow-more"
+                data-glide={`older:${p.path}`}
+                onClick={() => showOlder(p.path, true)}
+              >
+                <span className="t">{older.length} older</span>
+              </button>
+            )}
+            {canMore && (
+              <button
+                type="button"
+                className="srow srow-more"
+                data-glide={`more:${p.path}`}
+                onClick={() => showMoreSessions(p.path)}
+              >
+                <span className="t">Show more</span>
+              </button>
+            )}
+            {canFewer && (
+              <button
+                type="button"
+                className="srow srow-more"
+                data-glide={`fewer:${p.path}`}
+                onClick={() => {
+                  if (deeper) showFewerSessions(p.path);
+                  showOlder(p.path, false);
+                }}
+              >
+                <span className="t">Show fewer</span>
+              </button>
+            )}
+          </FoldGroup>
+        )}
       </div>
     );
   };
   const [modePinned, modeSectioned, modeRows] = useMemo(() => {
     const rows = modeList?.rows ?? [];
     const q = query.trim().toLowerCase();
-    const found = q ? rows.filter((r) => r.session.title.toLowerCase().includes(q)) : rows;
+    const found = q ? rows.filter((r) => matchesSession(r.session, q)) : rows;
     const rest = found.filter((r) => !r.session.pinned && !r.session.section);
     return [
       byPinOrder(
@@ -1194,7 +1364,7 @@ export const SessionSidebar = memo(function SessionSidebar({
   /** `pinList`: the pinned rows' keys in order, when it's listed in Pinned. */
   const renderRow = (
     { session, project }: ModeRow,
-    lead?: SidebarProject,
+    lead?: SidebarProject | "recent",
     pinList?: readonly string[],
   ): React.ReactElement => {
     const pinKey = pinList ? pinKeyOf(session) : null;
@@ -1202,7 +1372,8 @@ export const SessionSidebar = memo(function SessionSidebar({
       <SessionRow
         key={session.key}
         session={session}
-        lead={lead}
+        lead={lead === "recent" ? project : lead}
+        recent={lead === "recent"}
         pin={
           pinKey
             ? { item: pinDrag.item("rows", pinKey), handle: pinDrag.handle("rows", pinKey) }
@@ -1210,7 +1381,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         }
         marked={marked.has(session.key)}
         onClick={rowClick(session, project)}
-        onIntent={onSessionIntent && (() => onSessionIntent(session, project))}
+        onIntent={onSessionIntent && ((intent) => onSessionIntent(session, project, intent))}
         onContextMenu={isBulk(session) ? bulkMenu : sessionMenu(session, project, pinList)}
         onKeys={rowKeys(session)}
       />
@@ -1243,7 +1414,12 @@ export const SessionSidebar = memo(function SessionSidebar({
   };
   const nowSection = (rows: readonly ModeRow[]) => {
     if (rows.length === 0) return null;
-    const visible = nowAll ? rows : rows.filter((r, i) => i < NOW_CAP || r.session.here);
+    // Past the cap only what you've seen folds away, and not as you leave it.
+    const short = inPlace(rows).filter(
+      ({ session: s }, i) =>
+        i < NOW_CAP || s.here || isLive(s, unreadSet) || needsYou(s.status) || leftNow.has(s.key),
+    );
+    const visible = nowAll ? inPlace(rows) : short;
     return (
       <>
         <SectionLabel
@@ -1264,8 +1440,8 @@ export const SessionSidebar = memo(function SessionSidebar({
           role="group"
           aria-label="Recents"
         >
-          {visible.map((r) => renderRow(r, r.project))}
-          {rows.length > NOW_CAP && (
+          {visible.map((r) => renderRow(r, "recent"))}
+          {rows.length > short.length && (
             <button
               type="button"
               className="srow srow-more"
@@ -1327,7 +1503,7 @@ export const SessionSidebar = memo(function SessionSidebar({
             {rows.length === 0 ? (
               <p className="side-note">Move sessions here from their menu.</p>
             ) : (
-              rows.map((r) => renderRow(r, view === "code" ? r.project : undefined))
+              inPlace(rows).map((r) => renderRow(r, view === "code" ? r.project : undefined))
             )}
           </FoldGroup>
         </>,
@@ -1379,7 +1555,6 @@ export const SessionSidebar = memo(function SessionSidebar({
   const quietProjects = inYourOrder(arranged.quiet);
   const activeOrder = activeProjects.map((s) => s.project.path);
   const quietOrder = quietProjects.map((s) => s.project.path);
-  const quietOpen = sections.folded.has(QUIET_OPEN);
   const quietShown = view === "code" && !oneListOn && !searching && quietProjects.length > 0;
   const sectionOrder = arrangeList(knownSections, savedSections);
   const shownSections = new Set<string>(
@@ -1444,15 +1619,9 @@ export const SessionSidebar = memo(function SessionSidebar({
         searchLabel="Search sessions"
         query={query}
         onQuery={onQuery}
-        searchRef={searchRef}
-        onSearchKeyDown={(e) => {
-          if (e.key !== "Escape") return;
-          e.stopPropagation();
-          if (query) onQuery("");
-          else searchRef.current?.blur();
-        }}
       />
       <div className="side-scroll" ref={scrollRef}>
+        {header}
         {home ? (
           loading && home.length === 0 ? (
             <RowsSkeleton className="side-skeleton" rows={4} label="Loading sessions…" />
@@ -1481,22 +1650,26 @@ export const SessionSidebar = memo(function SessionSidebar({
                       role="group"
                       aria-label={label}
                     >
-                      {rows.map(({ session, project, channel }) => (
-                        <SessionRow
-                          key={session.key}
-                          session={session}
-                          lead={mode === "code" ? project : undefined}
-                          face={channel?.lead.critter}
-                          onClick={() =>
-                            channel ? onChannel?.(channel) : onSession(session, project)
-                          }
-                          onIntent={
-                            channel || !onSessionIntent
-                              ? undefined
-                              : () => onSessionIntent(session, project)
-                          }
-                        />
-                      ))}
+                      {keepOrder(rows, (r) => r.session.key, steady?.rows ?? null).map(
+                        ({ session, project, channel }) => (
+                          <SessionRow
+                            key={session.key}
+                            session={session}
+                            lead={mode === "code" ? project : undefined}
+                            face={channel?.lead.critter}
+                            onClick={() =>
+                              channel && !session.windowLabel
+                                ? onChannel?.(channel)
+                                : onSession(session, project)
+                            }
+                            onIntent={
+                              channel || !onSessionIntent
+                                ? undefined
+                                : (intent) => onSessionIntent(session, project, intent)
+                            }
+                          />
+                        ),
+                      )}
                     </FoldGroup>
                   </>,
                 ] as const;
@@ -1541,7 +1714,7 @@ export const SessionSidebar = memo(function SessionSidebar({
                       role="group"
                       aria-label={MODE_LIST[view][0]}
                     >
-                      {modeRows.map((r) => renderRow(r))}
+                      {inPlace(modeRows).map((r) => renderRow(r))}
                     </div>
                   )}
                 </FoldGroup>
@@ -1586,7 +1759,7 @@ export const SessionSidebar = memo(function SessionSidebar({
                       </p>
                     ) : (
                       <>
-                        {oneRows
+                        {inPlace(oneRows)
                           .filter((r, i) => i < oneShown || r.session.here)
                           .map((r) => renderRow(r, r.project))}
                         {oneRows.length > oneShown && (

@@ -1,85 +1,68 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HomeView } from "./HomeView";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { HomeSuggestions, HomeView } from "./HomeView";
 
-beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-  vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
-});
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
+  localStorage.clear();
 });
 
 describe("HomeView", () => {
-  it("hides the suggestions when there's nothing to suggest", () => {
-    render(<HomeView critters={["fox", "owl"]} cards={[]} />);
+  it("keeps the first action and an accessible heading, without the old hero or empty cards", () => {
+    const { container } = render(
+      <HomeView heading="New session">
+        <button type="button">Open a project</button>
+        <HomeSuggestions cards={[]} />
+      </HomeView>,
+    );
     expect(screen.queryByRole("list", { name: "Suggestions" })).toBeNull();
-    expect(document.querySelectorAll(".hero .perch")).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "New session" }).className).toBe("sr-only");
+    expect(screen.getByRole("button", { name: "Open a project" })).toBeTruthy();
+    expect(container.querySelector(".hero, .yaa")).toBeNull();
+    expect(container.querySelector(".session-dunes")).toBeNull();
   });
 
-  it("keeps suggestions mounted but inert until both the draft and the cards fit", () => {
-    const observers = new Map<Element, () => void>();
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(private resize: () => void) {}
-        observe(el: Element) {
-          observers.set(el, this.resize);
-        }
-        disconnect() {
-          for (const [el, fn] of observers) if (fn === this.resize) observers.delete(el);
-        }
-      },
+  it("keeps a greeting through refreshes and varies it on new visits", () => {
+    const page = (label: string) => (
+      <HomeView greeting="code" heading="New session">
+        <button>{label}</button>
+      </HomeView>
     );
-    const page = (full: boolean) => (
-      <HomeView
-        critters={[]}
-        composerFull={full}
-        cards={[{ id: "issues", icon: "issue", text: "Triage issues", onPick: vi.fn() }]}
-      />
-    );
-    const { container, rerender, unmount } = render(page(false));
-    const home = container.querySelector<HTMLElement>(".home2")!;
-    const hero = home.querySelector(".hero")!;
+    const seen = new Set<string>();
+    for (let i = 0; i < 11; i++) {
+      const { container, rerender, unmount } = render(page("Open"));
+      const greeting = () => container.querySelector(".start-greeting")?.textContent;
+      const first = greeting();
+      expect(first).toBeTruthy();
+      seen.add(first!);
+      rerender(page("Choose folder"));
+      expect(greeting()).toBe(first);
+      unmount();
+    }
+    expect(seen.size).toBe(11);
+  });
+
+  it("keeps suggestions mounted but inert until the draft fits again", () => {
+    const cards = [
+      { id: "issues", icon: "issue", text: "Triage issues", onPick: vi.fn() },
+    ] as const;
+    const { rerender } = render(<HomeSuggestions cards={cards} />);
     const button = screen.getByRole("button", { name: "Triage issues" });
-    const row = button.closest<HTMLElement>(".bottom")!;
-    Object.defineProperty(home, "clientHeight", { value: 700 });
-    Object.defineProperty(hero, "offsetHeight", { value: 400 });
-    Object.defineProperty(hero.querySelector(".hero-text"), "offsetHeight", { value: 90 });
-    Object.defineProperty(row, "offsetHeight", { value: 100 });
-    home.style.paddingBottom = "90px";
-    observers.get(home)!();
-    expect(row.style.getPropertyValue("--sugg-gap")).toBe("110px");
-    rerender(page(true));
+    const row = button.closest(".bottom")!;
+    expect(row.hasAttribute("inert")).toBe(false);
+    rerender(<HomeSuggestions cards={cards} composerFull />);
     expect(row.hasAttribute("inert")).toBe(true);
-    home.style.paddingBottom = "340px";
-    observers.get(home)!();
-    expect(home.hasAttribute("data-tight")).toBe(true);
-    expect(home.hasAttribute("data-crowded")).toBe(false);
-    expect(row.style.getPropertyValue("--sugg-gap")).toBe("110px");
-    home.style.paddingBottom = "420px";
-    observers.get(home)!();
-    expect(home.hasAttribute("data-crowded")).toBe(true);
-    home.style.paddingBottom = "250px";
-    rerender(page(false));
-    expect(home.hasAttribute("data-tight")).toBe(false);
-    expect(row.hasAttribute("inert")).toBe(true);
-    home.style.paddingBottom = "90px";
-    observers.get(home)!();
+    expect(button.isConnected).toBe(true);
+    rerender(<HomeSuggestions cards={cards} />);
     expect(row.hasAttribute("inert")).toBe(false);
     expect(screen.getByRole("button", { name: "Triage issues" })).toBe(button);
-    unmount();
-    expect(observers.has(home)).toBe(false);
   });
 
   it("picks a suggestion", () => {
     const onPick = vi.fn();
     render(
-      <HomeView
-        critters={[]}
+      <HomeSuggestions
         cards={[
           { id: "commit", icon: "diff", text: "Review and commit the 4 changed files.", onPick },
         ]}

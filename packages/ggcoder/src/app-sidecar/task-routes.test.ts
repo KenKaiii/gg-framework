@@ -123,6 +123,7 @@ function harness(tasks: TaskRecord[]) {
     queueMessage: vi.fn((text: string, attachments: never[], options: { fromPhone?: boolean }) =>
       queue.push({ text, attachments, fromPhone: options.fromPhone }),
     ),
+    peekNextQueuedMessage: () => queue[0],
     takeNextQueuedMessage: () => queue.shift() ?? null,
     getQueuedCount: () => queue.length,
     listQueuedMessages: () => queue.map((m, i) => ({ id: `q${i}`, text: m.text })),

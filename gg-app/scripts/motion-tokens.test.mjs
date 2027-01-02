@@ -18,6 +18,9 @@ const FILES = [
   "PlayWorkingLine.css",
   "WorkProgress.css",
   "SidePanel.css",
+  "PromptOutline.css",
+  "ShareReview.css",
+  "AppearancePicker.css",
 ];
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const sheets = FILES.map((name) => ({
@@ -108,6 +111,7 @@ const normalizeCurve = (value) => value.replace(/\s+/g, "");
 const MIRRORS = [
   ["AttachmentBar.tsx", "EXIT_MS", "--dur-strip-out", "equal"],
   ["ReferencedFiles.tsx", "EXIT_MS", "--dur-strip-out", "equal"],
+  ["GitReviewPane.tsx", "NOTE_EXIT_MS", "--dur-strip-out", "equal"],
   ["Toaster.tsx", "EXIT_MS", "--dur-toast-out", "equal"],
   ["TooltipLayer.tsx", "EXIT_MS", "--dur-exit", "equal"],
   ["EnhanceDissolve.tsx", "DISSOLVE_MS", "--dur-enhance-dissolve", "equal"],
@@ -116,6 +120,10 @@ const MIRRORS = [
   ["animated-height.ts", "EASING", "--ease-out", "equal"],
   ["chat-layout-motion.ts", "DURATION_MS", "--dur-row", "equal"],
   ["chat-layout-motion.ts", "EASING", "--ease-out", "equal"],
+  ["shell-motion.ts", "SIDEBAR_MS", "--dur-sidebar", "equal"],
+  ["shell-motion.ts", "PANEL_IN_MS", "--dur-slide", "equal"],
+  ["shell-motion.ts", "PANEL_OUT_MS", "--dur-slide-out", "equal"],
+  ["shell-motion.ts", "EASING", "--ease-slide", "equal"],
   ["sidebar-glide.ts", "DURATION_MS", "--dur-row", "equal"],
   ["sidebar-glide.ts", "DISSOLVE_MS", "--dur-dissolve", "equal"],
   ["sidebar-glide.ts", "EASING", "--ease-out", "equal"],

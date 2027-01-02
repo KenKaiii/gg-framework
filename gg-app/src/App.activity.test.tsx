@@ -378,6 +378,30 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
     expect(input.value).toBe(`draft\n\n${text}`);
   });
 
+  it("separates active time from question time after reopening", async () => {
+    harness([
+      { role: "user", text: "check" },
+      {
+        role: "assistant",
+        text: "",
+        tools: {
+          calls: [{ id: "a", name: "read", args: { file_path: "a" }, isError: false }],
+          turnMs: 2400000,
+          questionWaitMs: 1800000,
+        },
+      },
+      { role: "assistant", text: "Done." },
+    ] as HistoryEntry[]);
+    render(<App />);
+    expect(
+      await screen.findByText(
+        "Worked for 10m · waited 30m for answers · read 1 file",
+        {},
+        { timeout: APP_BOOT_MS },
+      ),
+    ).toBeTruthy();
+  });
+
   it("reopens a session's tool calls as a folded block that opens to its rows", async () => {
     harness([
       { role: "user", text: "fix the build", at: 1_000 },

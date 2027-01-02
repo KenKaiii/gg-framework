@@ -170,3 +170,30 @@ describe("Composer with an open question", () => {
     expect(screen.queryByRole("group", { name: "GG Coder needs your answer" })).toBeNull();
   });
 });
+
+it.each(["/", "@"])(
+  "dismisses %s on an outside press without clearing the draft on refocus",
+  (input) => {
+    const setMention = vi.fn();
+    const setInput = vi.fn();
+    render(
+      <Composer
+        {...props({
+          input,
+          setMention,
+          setInput,
+          slashOpen: input === "/",
+          mentionOpen: input === "@",
+        })}
+      />,
+    );
+    fireEvent.pointerDown(field());
+    expect(setMention).not.toHaveBeenCalled();
+    fireEvent.pointerDown(document.body);
+    fireEvent.blur(field());
+    fireEvent.focus(field());
+    expect(setMention).toHaveBeenCalledExactlyOnceWith(null);
+    expect(setInput).not.toHaveBeenCalled();
+    expect(field().value).toBe(input);
+  },
+);

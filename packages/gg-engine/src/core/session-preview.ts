@@ -1,4 +1,5 @@
 import type { Message, MessageProvenance } from "@kenkaiiii/gg-ai";
+import type { AppMarkerPayload } from "./session-manager.js";
 import { isNotificationText } from "./steering.js";
 
 const COMPACTION_SUMMARY_PREFIX = "[Previous conversation summary]";
@@ -43,6 +44,16 @@ export function getUserSessionPrompt(
     return null;
   }
 
+  // The list is drawn before the app can recover the transcript's button labels.
+  const checklist = text
+    .match(
+      /^# Checklist: ([^\r\n]{1,200})\r?\n\r?\nCheck this project for one item of its health checklist and report in plain words\./,
+    )?.[1]
+    ?.trim();
+  if (checklist) return `Checking ${checklist}`;
+  if (text.startsWith("Initialize git for this project and publish it to GitHub."))
+    return "Initializing Git…";
+
   // A queued steering note is still user-authored; remove only its machine frame.
   if (text.startsWith(STEERING_PREFIX_START)) {
     const closing = text.indexOf("]\n\n");
@@ -51,11 +62,21 @@ export function getUserSessionPrompt(
   return text || null;
 }
 
-export function findUserSessionPrompt(messages: readonly Message[]): string {
+export function findUserSessionPrompt(
+  messages: readonly Message[],
+  markers: readonly AppMarkerPayload[] = [],
+): string {
+  let count = 0;
   for (const message of messages) {
+    if (message.role === "system") continue;
+    count++;
     if (message.role !== "user") continue;
     const text = getUserSessionPrompt(message.content, message.provenance);
-    if (text) return text;
+    if (!text) continue;
+    const command = markers.find(
+      (marker) => marker.kind === "user_hint" && marker.afterMessageCount === count,
+    )?.data.command;
+    return typeof command === "string" && command.trim() ? command.trim() : text;
   }
   return "";
 }

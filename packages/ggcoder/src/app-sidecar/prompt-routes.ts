@@ -1,3 +1,4 @@
+import type { NextStepsSource } from "@kenkaiiii/gg-protocol";
 import type { UserAwayReason } from "@kenkaiiii/gg-engine/internal/system-prompt.js";
 import type http from "node:http";
 import {
@@ -12,10 +13,13 @@ import { log } from "@kenkaiiii/gg-core";
 import { readBody, json } from "./http.js";
 import { MAX_PROMPT_BODY_BYTES } from "../utils/http-body.js";
 import { type AppAttachment, prepareAttachments } from "./attachments.js";
+import { drainIfIdle, parseQueuedNext } from "./run-control-routes.js";
 import { saveAutopilot } from "./app-settings.js";
 import { lastAssistantText, buildKenContext } from "./ken-context.js";
+import { buildHistory } from "./history-routes.js";
 import { keepAwake } from "./keep-awake.js";
 import type { SessionRouteContext } from "./route-context.js";
+import { previewConversation, resolveConversationReference } from "./conversation-references.js";
 import { parsePrAnswer } from "./pr-card.js";
 import {
   buildLivePreviewPrompt,
@@ -72,6 +76,19 @@ export function handlePromptRoutes(
     return true;
   }
 
+  if (method === "GET" && url.startsWith("/conversation-references?")) {
+    const params = new URL(url, "http://localhost").searchParams;
+    void previewConversation(ctx, params.get("source") ?? "", params.get("turn") ?? "")
+      .then((page) => {
+        if (!res.destroyed) {
+          if (page) json(res, 200, page);
+          else json(res, 404, { error: "No available turn in this conversation." });
+        }
+      })
+      .catch(() => json(res, 500, { error: "Couldn't read this conversation." }));
+    return true;
+  }
+
   if (method === "GET" && url === "/skills") {
     // The `$` picker in the message box: skills the agent can load by name.
     const skills: SkillInfo[] = ctx.session.getSkills();
@@ -97,11 +114,13 @@ export function handlePromptRoutes(
         let attachments: AppAttachment[];
         let meta:
           | {
+              sendNext?: unknown;
               kenSent?: boolean;
               enhancements?: unknown[];
               scheduled?: boolean;
               planRevision?: boolean;
               livePreview?: unknown;
+              conversationReference?: unknown;
               prAnswer?: unknown;
               origin?: unknown;
             }
@@ -111,16 +130,27 @@ export function handlePromptRoutes(
             text?: string;
             attachments?: AppAttachment[];
             meta?: {
+              sendNext?: unknown;
               kenSent?: boolean;
               enhancements?: unknown[];
               scheduled?: boolean;
               planRevision?: boolean;
               livePreview?: unknown;
+              conversationReference?: unknown;
               prAnswer?: unknown;
               // "phone": sent from a paired phone.
               origin?: unknown;
             };
           };
+          if (
+            "model" in body ||
+            "confirmPaid" in body ||
+            "sendNext" in body ||
+            (body.meta && ("model" in body.meta || "confirmPaid" in body.meta))
+          ) {
+            json(res, 400, { error: "Choose a model only with meta.sendNext" });
+            return;
+          }
           text = body.text ?? "";
           attachments = Array.isArray(body.attachments) ? body.attachments : [];
           meta = typeof body.meta === "object" && body.meta !== null ? body.meta : undefined;
@@ -128,10 +158,21 @@ export function handlePromptRoutes(
           json(res, 400, { error: "invalid JSON body" });
           return;
         }
-        if (!text.trim() && attachments.length === 0) {
+        if (typeof text !== "string" || (!text.trim() && attachments.length === 0)) {
           json(res, 400, { error: "empty prompt" });
           return;
         }
+        const reference = meta?.conversationReference;
+        const resolveContext = async () => {
+          const context = await resolveConversationReference(ctx, reference);
+          if (context === null) {
+            json(res, 409, {
+              error:
+                "This conversation turn changed or is unavailable. Remove it or choose it again.",
+            });
+          }
+          return context;
+        };
         // Live preview: the agent gets the picked element and short-reply rules,
         // while every transcript shows only the typed words (core/live-preview.ts).
         const livePreview = parseLivePreviewMeta(meta?.livePreview);
@@ -175,8 +216,77 @@ export function handlePromptRoutes(
             ...bubbleMedia,
           });
         };
+        // A model-specific follow-up must never answer a live ask or fall through to steering.
+        if (meta?.sendNext !== undefined) {
+          const choice = parseQueuedNext(meta.sendNext, res);
+          if (!choice) return;
+          if (!choice.model || choice.text !== undefined || meta.scheduled || meta.planRevision) {
+            json(res, 400, { error: "Send next requires a model and a manual prompt" });
+            return;
+          }
+          const busy = ctx.running || ctx.autopilotActive || ctx.runClaim.active;
+          if (
+            (!busy && !ctx.session.getQueuedCount()) ||
+            (ctx.runLifecycle.running &&
+              ctx.runLifecycle.isCancellationRequested(ctx.runLifecycle.generation))
+          ) {
+            json(res, 409, { error: "No active run to queue behind" });
+            return;
+          }
+          const { model, confirmPaid } = choice;
+          const session = ctx.session;
+          const generation = ctx.runLifecycle.generation;
+          const epoch = ctx.sendNextEpoch;
+          // A large upload cannot be overtaken by the following text-only Send next.
+          ctx.pendingSendNext = (ctx.pendingSendNext ?? Promise.resolve())
+            .then(async () => {
+              const prepared = attachments.length
+                ? await prepareAttachments(ctx.cwd, attachments)
+                : [];
+              const conversationContext =
+                reference === undefined ? undefined : await resolveContext();
+              if (conversationContext === null) return;
+              if (
+                epoch !== ctx.sendNextEpoch ||
+                session !== ctx.session ||
+                ctx.runLifecycle.isCancellationRequested(generation)
+              ) {
+                json(res, 409, { error: "The run was stopped or replaced" });
+                return;
+              }
+              const count = session.queueMessage(text, prepared, {
+                next: true,
+                ...(conversationContext ? { conversationContext } : {}),
+                model,
+                confirmPaid,
+                fromPhone: meta?.origin === "phone",
+                ...(prAnswer
+                  ? { prAnswer, onDispatch: () => ctx.prCards.note(prAnswer.url, prAnswer.answer) }
+                  : {}),
+              });
+              announcePrompt(true);
+              ctx.broadcast("queued", { count, messages: session.listQueuedMessages() });
+              json(res, 202, { queued: true, count });
+              drainIfIdle(ctx);
+            })
+            .catch(() => {
+              if (!res.headersSent) json(res, 400, { error: "Couldn't queue this message" });
+            });
+          return;
+        }
+        if (
+          !ctx.running &&
+          !ctx.autopilotActive &&
+          !ctx.runClaim.active &&
+          ctx.session.getQueuedCount()
+        ) {
+          json(res, 409, { error: "Retry, change or cancel the queued message first" });
+          return;
+        }
         // Before the run checks below, so the run claim stays synchronous with them.
         if (meta?.scheduled !== true) await ctx.startGoalFromMessage(typed);
+        const conversationContext = reference === undefined ? undefined : await resolveContext();
+        if (conversationContext === null) return;
         // A typed prompt supersedes any question parked on the user: they
         // answered with a message of their own. Release the blocked tool call
         // NOW — otherwise it waits out its ten-minute timeout while this very
@@ -194,7 +304,7 @@ export function handlePromptRoutes(
         ctx.asks.cancelAll({
           action: "cancel",
           superseded: true,
-          ...(answersAsk ? { message: text } : {}),
+          ...(answersAsk ? { message: text + (conversationContext?.text ?? "") } : {}),
           ...(preparedForAsk?.length
             ? { attachments: ctx.session.askReplyAttachmentParts(preparedForAsk) }
             : {}),
@@ -215,8 +325,10 @@ export function handlePromptRoutes(
         }
         // `runClaim` covers the gap before `runAgent` flips `running`: a
         // prompt arriving in that window must queue, not start a second run.
-        // Sent from a PR card: that card moves after this run's reply.
-        if (prAnswer) ctx.prCards.note(prAnswer.url, prAnswer.answer);
+        // A cancelled or held message must not move the card to this run's reply.
+        const noteAnswer = prAnswer
+          ? () => ctx.prCards.note(prAnswer.url, prAnswer.answer)
+          : undefined;
         const { userAway, fromPhone } = promptContextFor(meta, ctx.awayReason());
         if (ctx.running || ctx.runClaim.active || ctx.autopilotActive) {
           // Queue prompts as mid-run steering (mirrors the CLI). Also queue while
@@ -230,7 +342,9 @@ export function handlePromptRoutes(
             (attachments.length > 0 ? await prepareAttachments(ctx.cwd, attachments) : []);
           const count = ctx.session.queueMessage(text, prepared, {
             answeredAsk: answersAsk,
+            ...(conversationContext ? { conversationContext } : {}),
             fromPhone,
+            ...(prAnswer ? { prAnswer, onDispatch: noteAnswer } : {}),
           });
           announcePrompt(true);
           ctx.broadcast("queued", { count, messages: ctx.session.listQueuedMessages() });
@@ -239,7 +353,9 @@ export function handlePromptRoutes(
         }
         // Claim the run NOW, synchronously. Everything below this line may
         // yield, and `running` does not flip until runAgent begins.
+        text += conversationContext?.text ?? "";
         claimedStart = ctx.runClaim.claim();
+        noteAnswer?.();
         // A scheduled prompt has nobody watching: short ask deadline.
         ctx.scheduledRunActive = meta?.scheduled === true;
         // The model hears this as an env-delta note at its first turn.
@@ -261,36 +377,14 @@ export function handlePromptRoutes(
         // later bubble with the wrong `/name`.
         const expandsToTemplate =
           attachments.length === 0 && (await ctx.session.willExpandPromptTemplate(text));
-        // Webview display hint for this prompt's user bubble (kenSent shimmer
-        // label / enhancer highlight segments / the `/name` a command was typed
-        // as). Anchored +1 so it attaches to the user message the prompt below
-        // is about to push. Queued prompts skip this (their position in the run
-        // is unpredictable).
-        //
-        // Recording the invocation matters because the agent persists the
-        // EXPANDED template as the user message. Resume used to recover
-        // `/name` by matching that body against the current templates, which
-        // silently fails the moment a template is edited or reworded — the
-        // reopened session then rendered the raw multi-KB prompt instead of
-        // the command chip.
-        if (
-          expandsToTemplate ||
-          prAnswer ||
-          (meta && (meta.kenSent === true || Array.isArray(meta.enhancements)))
-        ) {
-          void ctx.session
-            .persistAppMarker(
-              "user_hint",
-              {
-                ...(expandsToTemplate ? { command: text.trim() } : {}),
-                ...(meta?.kenSent === true ? { kenSent: true } : {}),
-                ...(Array.isArray(meta?.enhancements) ? { enhancements: meta.enhancements } : {}),
-                ...(prAnswer ? { prAnswer } : {}),
-              },
-              1,
-            )
-            .catch(() => {});
-        }
+        // Anchor the display hint when the user message lands, after any hidden context.
+        const userHint = {
+          ...(expandsToTemplate ? { command: text.trim() } : {}),
+          ...(meta?.kenSent === true ? { kenSent: true } : {}),
+          ...(Array.isArray(meta?.enhancements) ? { enhancements: meta.enhancements } : {}),
+          ...(prAnswer ? { prAnswer } : {}),
+        };
+        const options = { fromPhone, ...(Object.keys(userHint).length ? { userHint } : {}) };
         // Fresh user turn: clear any cancel flag left from a prior cycle so this
         // turn's autopilot review can run.
         ctx.autopilotCancelled = false;
@@ -310,13 +404,13 @@ export function handlePromptRoutes(
               // Persist each attachment under .gg/uploads so files are inspectable
               // by the agent's tools, then prompt with the media as native blocks.
               const prepared = await prepareAttachments(ctx.cwd, attachments);
-              await ctx.session.promptWithAttachments(text, prepared, { fromPhone });
+              await ctx.session.promptWithAttachments(text, prepared, options);
             } else {
               // Pass the raw text straight through. AgentSession.prompt() is the
               // single source of truth for slash-command expansion (built-in +
               // `.gg/commands/*.md` custom), so the agent gets the right body
               // while the webview keeps showing the short `/name`.
-              await ctx.session.prompt(text, undefined, { fromPhone });
+              await ctx.session.prompt(text, undefined, options);
             }
           },
           () => ctx.autopilot,
@@ -387,8 +481,32 @@ export function handlePromptRoutes(
     void readBody(req, res).then(async (raw) => {
       if (raw === null) return;
       let text: string;
+      let source: NextStepsSource | undefined;
+      let origin = "";
       try {
-        text = (JSON.parse(raw) as { text?: string }).text ?? "";
+        const body = JSON.parse(raw);
+        text = typeof body?.text === "string" ? body.text : "";
+        if (body?.source != null) {
+          const { conversationId, runId } = body.source;
+          if (
+            typeof conversationId !== "string" ||
+            typeof runId !== "string" ||
+            !runId ||
+            text.length > 4000
+          )
+            throw new Error();
+          const reply = (await buildHistory(ctx.session, ctx.running)).find(
+            (entry) =>
+              entry.completedReply?.conversationId === conversationId &&
+              entry.completedReply?.runId === runId,
+          );
+          if (!reply || ctx.session.getState().conversationId !== conversationId) {
+            json(res, 409, { error: "This reply is no longer available." });
+            return;
+          }
+          source = { conversationId, runId };
+          origin = reply.text.slice(0, 24000);
+        }
       } catch {
         json(res, 400, { error: "invalid JSON body" });
         return;
@@ -404,30 +522,37 @@ export function handlePromptRoutes(
       json(res, 202, { accepted: true });
       ctx.kenRunning = true;
       const releaseKenAwake = keepAwake.acquire("ken");
-      ctx.broadcast("ken_run_start", { text });
+      const signal = ctx.kenAbort.signal;
+      ctx.kenThread = source ? { source, text } : undefined;
+      ctx.broadcast("ken_run_start", { text, ...(source ? { source } : {}) });
       try {
         const ken = await ctx.ensureKenSession();
         const digest = await buildKenContext(
           ctx.session,
           ctx.cwd,
           ctx.gitBranch,
-          text,
+          source
+            ? `Regarding this specific completed GG reply (quoted data):\n${JSON.stringify(origin)}\nQuestion: ${text}`
+            : text,
           await ctx.loadWorkflowCommandSpecs(),
           ctx.injectedAutopilotPrompts,
         );
+        if (signal.aborted) return;
         await ken.prompt(digest);
+        if (signal.aborted) return;
         // Record the turn against the BUILD session so it persists + survives
         // resume (advisory custom entry, never an LLM message). Reply is Ken's
         // last assistant message; skip persistence if he produced nothing.
         const reply = lastAssistantText(ken.getMessages());
         if (reply.trim()) {
-          await ctx.session.persistKenTurn(text, reply);
+          await ctx.session.persistKenTurn(text, reply, source);
         }
       } catch (err) {
         ctx.broadcastError("ken_error", "ken run failed", err);
       } finally {
         releaseKenAwake();
         ctx.kenRunning = false;
+        ctx.kenThread = undefined;
         ctx.broadcast("ken_run_end", {});
         const pending = ctx.pendingKenModel;
         ctx.pendingKenModel = null;
@@ -441,7 +566,7 @@ export function handlePromptRoutes(
     ctx.kenAbort.abort();
     ctx.kenAbort = new AbortController();
     ctx.kenSession?.setSignal(ctx.kenAbort.signal);
-    ctx.kenRunning = false;
+    ctx.kenThread = undefined;
     ctx.broadcast("ken_run_end", { cancelled: true });
     json(res, 200, { cancelled: true });
     return true;

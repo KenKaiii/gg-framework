@@ -120,6 +120,18 @@ describe("looping CSS animations", () => {
   });
 });
 
+// Guard: the logo is on screen in every window, so its loop alone kept an idle
+// window repainting at 60 fps while it moved a background.
+describe("logo shimmer", () => {
+  it("moves by transform only", () => {
+    const css = SHEETS["./Studio.css"] ?? "";
+    expect(/\.app-brand-mark::before \{([^}]*)\}/.exec(css)?.[1]).toContain("brand-sweep");
+    const frames = /@keyframes brand-sweep \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+    expect(frames).toContain("transform");
+    expect(frames).not.toContain("background");
+  });
+});
+
 // Guard: the preview/map slot keeps its panel mounted while closed (opacity 0,
 // zero width). Its loops must rest there and play again once it opens.
 describe("closed side panel", () => {
@@ -160,12 +172,20 @@ describe("What's new window", () => {
     expect(css).not.toMatch(/m5x7|Alagard/);
   });
 
+  it("aligns release numbers with the first headline baseline in the same type", () => {
+    expect(rule(".wn-row.cs-row")).toContain("align-items: baseline");
+    expect(rule(".wn-tag,\n.wn-headline")).toContain("font-size: var(--fs-md)");
+    expect(rule(".wn-tag")).not.toMatch(/align-self|font-family|font-size|font-weight|line-height/);
+  });
+
   it("draws every surface and ink from theme tokens", () => {
-    expect(rule(".whatsnew-window")).toContain(
-      "linear-gradient(var(--panel), var(--panel)), var(--panel-solid)",
+    const studio = SHEETS["./Studio.css"] ?? "";
+    expect(rule(".whatsnew-window")).toContain("background: var(--glass-solid)");
+    expect(studio).toMatch(/\.app::after \{[^}]*var\(--scene-shading\)[^}]*var\(--wallpaper\)/);
+    expect(studio).not.toMatch(/\.whatsnew-window[^{}]*::after/);
+    expect(studio).toMatch(
+      /\.cs-col \.cs-rows \{[^}]*background: var\(--thread-card\)[^}]*var\(--hairline\)/,
     );
-    expect(rule(".wn-board")).toContain("background: var(--field)");
-    expect(rule(".wn-board")).toContain("border: 1px solid var(--hairline)");
     expect(rule(".whatsnew-highlight")).toContain("color: var(--bright)");
   });
 });

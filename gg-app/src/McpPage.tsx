@@ -322,17 +322,11 @@ export function McpPage(): React.ReactElement {
 
   const status = (s: McpServerRow): React.ReactElement =>
     s.ok ? (
-      <Val glyph={"\u2713"} tone="ok">
-        Ready
-      </Val>
+      <Val tone="ok">Ready</Val>
     ) : s.requiresAuth ? (
-      <Val glyph="?" tone="ask">
-        Needs you
-      </Val>
+      <Val tone="ask">Needs you</Val>
     ) : (
-      <Val glyph={"\u00d7"} tone="bad">
-        Failed
-      </Val>
+      <Val tone="bad">Failed</Val>
     );
 
   return (
@@ -463,9 +457,7 @@ export function McpPage(): React.ReactElement {
               }
             >
               {s.added ? (
-                <Val glyph={"\u2713"} tone="ok">
-                  Added
-                </Val>
+                <Val tone="ok">Added</Val>
               ) : (
                 <Pill
                   disabled={importing !== null}

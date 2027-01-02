@@ -66,6 +66,19 @@ describe("Dropdown", () => {
     expect(list.parentElement?.style.getPropertyValue("--pop-room")).toBe("150px");
   });
 
+  it("fits a list above its positioning parent when the trigger is lower down", () => {
+    const { container } = render(
+      <Dropdown label="Station" options={OPTIONS} value="lofi" preferAbove onChange={vi.fn()} />,
+    );
+    const trigger = screen.getByRole("button", { name: "Station" });
+    vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(new DOMRect(200, 390, 28, 28));
+    vi.spyOn(container, "getBoundingClientRect").mockReturnValue(new DOMRect(16, 200, 358, 220));
+    const menu = open().parentElement!;
+    Object.defineProperty(menu, "offsetParent", { value: container });
+    fireEvent(window, new Event("resize"));
+    expect(menu.style.getPropertyValue("--pop-room")).toBe("184px");
+  });
+
   it("opens on the current value, then jumps with Home/End", () => {
     // Deliberately a value that is NOT the first option: opening at index 0
     // would be indistinguishable from opening at the selection otherwise.

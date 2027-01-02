@@ -295,6 +295,16 @@ export function claudeCodeSearchHits(outputs: readonly unknown[]): WebSearchHit[
   return hits;
 }
 
+/** The summary Claude Code's `WebSearch` already wrote from those hits (`results[]` strings). */
+export function claudeCodeSearchSummary(outputs: readonly unknown[]): string {
+  return outputs
+    .flatMap((output) => {
+      const results = (output as { results?: unknown } | null | undefined)?.results;
+      return Array.isArray(results) ? results.filter((r) => typeof r === "string") : [];
+    })
+    .join("\n\n");
+}
+
 /** The same side search on a Claude subscription, through Claude Code's WebSearch tool. */
 export async function runSideWebSearchViaClaudeCode(
   request: SideSearchRequest,
@@ -317,29 +327,21 @@ export async function runSideWebSearchViaClaudeCode(
         role: "user",
         content:
           `Use the WebSearch tool once for: ${request.query}${domains}${recency}\n\n` +
-          "Then state, in at most 150 words, the facts from the results that answer the query, " +
-          "naming the result title each fact comes from. No preamble.",
+          "No preamble.",
       },
     ],
     builtinTools: ["WebSearch"],
-    maxTurns: 2,
+    // One turn: the tool's own output holds the links and a summary of them. A
+    // second turn only rewrote that summary, for 3-6s of every search.
+    maxTurns: 1,
     signal: request.signal,
   });
-  const content = response.message.content;
-  const summary =
-    typeof content === "string"
-      ? content
-      : content
-          .filter((part) => part.type === "text")
-          .map((part) => part.text)
-          .join("");
+  const hits = claudeCodeSearchHits(response.toolOutputs);
+  const summary = claudeCodeSearchSummary(response.toolOutputs);
+  // Throwing hands the query to the caller's engine search.
+  if (hits.length === 0 && !summary.trim()) throw new Error("Claude Code returned no results");
   return {
-    text: formatSideSearch(
-      request.query,
-      claudeCodeSearchHits(response.toolOutputs),
-      summary,
-      request.maxResults,
-    ),
+    text: formatSideSearch(request.query, hits, summary, request.maxResults),
     usage: response.usage,
     model: SIDE_SEARCH_MODEL,
   };

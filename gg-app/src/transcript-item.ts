@@ -1,5 +1,7 @@
+import type { TurnReview } from "./agent";
 import type {
   AskUserPrompt,
+  NextStepsSource,
   AttachmentChip,
   PlayBubble,
   PrAnswer,
@@ -46,6 +48,7 @@ export type ToolsItem = {
   endedAt?: number;
   /** The turn's last block: its folded header reads "Worked for …". */
   turnMs?: number;
+  questionWaitMs?: number;
 };
 
 // Exported (type-only) so the Ken mentor hook can produce/typecheck ken + error
@@ -75,6 +78,9 @@ export type Item =
       // True while this message is still waiting in the mid-run steering queue.
       // Rendered dimmed; cleared once the agent has consumed it.
       queued?: boolean;
+      queueId?: string;
+      // The wire text includes file and skill references not shown in the bubble.
+      queueText?: string;
       // Set for one animation beat as `queued` clears, so the bubble can morph
       // into a normal one (dim → solid, "queued" pill collapsing away) instead of
       // snapping. Cleared by a timer in useAgentEvents once the motion is done.
@@ -82,6 +88,7 @@ export type Item =
       // True when this prompt was addressed to Ken (`@Ken …`). Renders the bubble
       // in Ken's color so the transcript shows it went to the mentor, not GG Coder.
       ken?: boolean;
+      kenSource?: NextStepsSource;
       // True when this bubble came from clicking a "Send to GG Coder" button on
       // one of Ken's recommended prompts. Renders as a shimmering "Sent to GG
       // Coder" label in Ken's color (like a slash command shows `/name`), instead
@@ -92,10 +99,10 @@ export type Item =
       // A Play message from the Lead, or a teammate's reply to the Lead.
       play?: PlayBubble;
     }
-  | { kind: "assistant"; id: number; text: string; at?: number }
+  | { kind: "assistant"; id: number; text: string; at?: number; completedReply?: NextStepsSource }
   // Ken Kai (mentor agent) reply — magenta-tinted bubble + "Ken Kai" badge,
   // streamed from the ken_* SSE events. Never mistaken for GG Coder.
-  | { kind: "ken"; id: number; text: string }
+  | { kind: "ken"; id: number; text: string; kenSource?: NextStepsSource }
   | { kind: "info"; id: number; text: string }
   // The model changed mid-chat: a quiet divider naming both.
   | { kind: "model_switch"; id: number; from: string; to: string }
@@ -112,7 +119,14 @@ export type Item =
   // rendered as a working critter row with critter-themed wording.
   | { kind: "hook"; id: number; hook: HookKind; verificationReason?: VerificationReason }
   // Images produced by a tool (screenshot / read of an image file).
-  | { kind: "images"; id: number; images: TranscriptImage[]; caption?: string }
+  | {
+      kind: "images";
+      id: number;
+      images: TranscriptImage[];
+      caption?: string;
+      /** The live call that made them. */
+      toolCallId?: string;
+    }
   // Recordings a browser or device call saved (annotated reels), by file path.
   | { kind: "videos"; id: number; videos: VisualMedia[] }
   // A Proof: plan, steps, verdict and evidence; one card per Proof, updated in place.
@@ -160,7 +174,8 @@ export type Item =
   // A PR the agent opened or found: shown after the run's reply, with Ship it /
   // Request changes. Its answer is read from the user's later replies. `after`
   // marks the card that moved to the end once the run its answer started ended.
-  | { kind: "pr_card"; id: number; pr: PrRef; after?: "ship" | "changes" }
+  | { kind: "turn_review"; id: number; turn: TurnReview }
+  | { kind: "pr_card"; id: number; pr: PrRef; after?: "ship" | "changes"; afterReply?: true }
   // A task kicked off from the Tasks modal (shown at the top of its session).
   | { kind: "task"; id: number; title: string }
   // Sub-agents delegated in a turn — a live, in-chat feed of each one's tools.
@@ -210,6 +225,8 @@ export type ShellItem = {
   /** confirm: waiting for Run/Cancel. declined: the user said no. failed: never started. */
   status: "confirm" | "declined" | "running" | "done" | "failed";
   output: string;
+  /** Restored while running: how far `output` reaches (see LiveShellRun). */
+  outputEnd?: number;
   startedAt?: number;
   exitCode?: number | null;
   durationMs?: number;

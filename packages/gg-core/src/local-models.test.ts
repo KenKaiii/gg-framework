@@ -440,7 +440,23 @@ describe("toModelInfo", () => {
       // Ollama accepts reasoning_effort up to "max" (verified on 0.32).
       maxThinkingLevel: "max",
     });
-    // Output cap is bounded so a small local window keeps prompt headroom.
+    // Reasoning counts against the output cap, so 4096 could leave no reply (#206).
+    expect(info.maxOutputTokens).toBe(16_384);
+  });
+
+  it("keeps a model that doesn't reason to a 4096 output cap", () => {
+    const info = toModelInfo(
+      {
+        rawId: "plain",
+        endpointId: "ollama",
+        contextWindow: 262144,
+        contextWindowKnown: true,
+        supportsTools: true,
+        supportsImages: false,
+        supportsThinking: false,
+      },
+      DEFAULT_LOCAL_ENDPOINTS[0]!,
+    );
     expect(info.maxOutputTokens).toBe(4096);
   });
 
@@ -643,6 +659,9 @@ describe("Ollama context sizes", () => {
       kind: "ollama",
     };
 
+    const stopped = { load: true, signal: AbortSignal.abort() };
+    expect(await ollamaServedContext(endpoint, "qwen3:0.6b", stopped)).toBeUndefined();
+    expect(requests).toEqual([]);
     expect(await ollamaServedContext(endpoint, "qwen3:0.6b")).toBeUndefined();
     expect(requests).toEqual(["GET /api/ps"]);
     expect(await ollamaServedContext(endpoint, "qwen3:0.6b", { load: true })).toBe(16384);

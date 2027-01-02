@@ -82,3 +82,20 @@ describe("useTailFirst", () => {
     expect(result.current).toHaveLength(81);
   });
 });
+
+it("mounts the reader's whole page on the first render of a return", () => {
+  const { result, rerender } = renderHook(
+    ({ epoch }) =>
+      useTailFirst(
+        rows(100),
+        epoch,
+        () => {},
+        () => true,
+        true,
+      ),
+    { initialProps: { epoch: 1 } },
+  );
+  rerender({ epoch: 2 });
+  expect(result.current).toEqual(rows(100));
+  expect(frames).toHaveLength(0);
+});

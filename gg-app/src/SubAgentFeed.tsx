@@ -20,6 +20,8 @@ export interface SubAgentLine {
     cacheWrite?: number;
   };
   durationMs?: number;
+  /** Epoch ms of the background agent state this row shows. */
+  updatedAt?: number;
 }
 
 interface Props {
@@ -161,7 +163,7 @@ export const CRITTER_LINES = {
   },
 } as const satisfies Record<string, CritterLines>;
 
-const isWorking = (agent: SubAgentLine): boolean =>
+export const isWorking = (agent: SubAgentLine): boolean =>
   agent.status === "running" || agent.status === "starting";
 
 /**

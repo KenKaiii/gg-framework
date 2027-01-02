@@ -280,6 +280,7 @@ export function useAgentLoop(
     onTruncated?: (
       reason: "max_tokens" | "refusal" | "provider_error" | "empty_response",
       continued: boolean,
+      outputLimit?: boolean,
     ) => void;
     /** Polled when the agent would otherwise stop. Return a user message to
      *  inject and continue the loop (e.g. "continue with the next plan step"). */
@@ -1020,7 +1021,7 @@ export function useAgentLoop(
               case "truncated":
                 // Non-clean stop (max_tokens/refusal/provider error) — surface
                 // a warning so truncated output never reads as a clean finish.
-                onTruncated?.(event.reason, event.continued);
+                onTruncated?.(event.reason, event.continued, event.outputLimit);
                 break;
 
               case "retry": {

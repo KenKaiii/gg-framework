@@ -29,6 +29,11 @@ const CLAUDE_MD_RESTART_NOTICE = IS_GG_APP
 const spawnParallel = (count: string | number): string =>
   `in parallel using the subagent tool (call the subagent tool ${count} times in a single response)`;
 
+const COMMIT_REVIEW_FIXES = `Fix every confirmed review finding (confidence >= 80) without asking for approval.
+   After any fixes, rerun the project's checks and tests and verify each fix.
+   If a check fails or a finding remains unresolved and cannot be fixed safely, stop before committing and report the blocker.
+   Once clear, continue straight to staging, commit and push without asking again.`;
+
 export const PROMPT_COMMANDS: PromptCommand[] = [
   {
     name: "expand",
@@ -288,19 +293,15 @@ One line: first run or update, how many entries you wrote, changed and removed, 
     // so step 1 defers to it.
     name: "commit",
     aliases: [],
-    description: "Run checks, review, commit with AI message, and push",
+    description: "Run checks, review and fix issues, then commit and push",
     prompt: `# Commit: check, review, commit and push
 
-1. If \`.gg/commands/commit.md\` exists, read it and follow it instead of these steps: it is this project's own commit procedure. If it runs no tests while the project has some, run them too. If its review step does not make the reviewer read the whole diff (for example it says "be fast"), run step 4 and its check in step 5 in place of that step.
+1. If \`.gg/commands/commit.md\` exists, read it and follow it instead of these steps: it is this project's own commit procedure. Exception: step 5's automatic fixes and verification always apply. Replace any older instruction to ask whether to fix findings or to proceed with known issues; do not rewrite the project file. If it runs no tests while the project has some, run them too. If its review step does not make the reviewer read the whole diff (for example it says "be fast"), run step 4 and its check in step 5 in place of that step.
 2. Run the project's checks: everything under Verification in your instructions, plus the tests. If none are listed, use the project's own scripts (package.json \`check\`/\`typecheck\`, \`lint\`, \`format:check\`, \`test\`; pyproject, go.mod or Cargo.toml equivalents). Run each standalone, unpiped. Fix every failure (auto-fix formatting/lint where the project has a fix script), then re-run what failed.
 3. Review changes: run \`git status\`, \`git diff --staged\` and \`git diff\`.
 4. Review gate: write the full diff to a temp file (staged, unstaged, and each new file via \`git diff --no-index /dev/null <file>\`), then spawn ONE subagent. Brief it with the file path and the list of changed files only, never a summary of the changes. Instructions: read the WHOLE diff file, paging through it if long, and open the changed source where a hunk needs context. Review it for real bugs, regressions, leftover debug code and unintended changes. Score each issue 0-100 confidence (pre-existing issues and stylistic nitpicks are false positives, score low). Report ONLY issues with confidence >= 80, with file:line and a one-line fix. End with a \`Read:\` line naming every changed file you reviewed. If no issues, reply "CLEAR" plus that line.
 5. A CLEAR counts only if its \`Read:\` line names every changed file and its receipt shows it read the diff. Otherwise no review happened: read the diff yourself and judge it by the same bar before going on.
-   If CLEAR: continue to step 6 without asking anything.
-   If issues >= 80 were reported: show them and ask with \`ask_user\` (one \`choice\` question, \`id: "land"\`) offering exactly:
-   - "Fix it first, then commit & push" (recommended, hint: keeps the branch green)
-   - "Commit & push anyway" (hint: issue stays open in the log)
-   On fix-first: fix, re-run step 2, then continue (no re-review).
+   ${COMMIT_REVIEW_FIXES}
 6. Stage the relevant files with \`git add <specific files>\`; never \`git add -A\`. Never stage secrets or files the user did not change on purpose.
 7. Commit message: one line, starting with Add/Update/Fix/Remove/Refactor, specific and concise.
 8. \`git commit -m "<message>"\`, never with \`--no-verify\`; if a hook fails, fix the cause and commit again. Then \`git push\` if the branch has an upstream; if it has none, say so instead of pushing.
@@ -330,12 +331,12 @@ Create the directory \`.gg/commands/\` if it doesn't exist, then write \`.gg/com
 \`\`\`markdown
 ---
 name: commit
-description: Run checks, agent code review, commit with AI message, and push
+description: Run checks, review and fix issues, then commit and push
 ---
 
 1. Run quality checks:
    [PROJECT-SPECIFIC LINT/TYPECHECK/TEST COMMANDS]
-   Fix ALL errors before continuing. Use auto-fix commands where available.
+   Fix ALL errors without asking, then rerun the checks. Stop before committing if a check cannot pass.
 
 2. Review changes: run git status and git diff --staged and git diff
 
@@ -350,13 +351,7 @@ description: Run checks, agent code review, commit with AI message, and push
 
 4. A CLEAR counts only if "Read:" names every changed file and the receipt shows it read
    the diff; otherwise review the diff yourself first.
-   If CLEAR: proceed straight to step 5 and push WITHOUT asking the user anything.
-   If issues >= 80 were reported: STOP, show the issues, and ask with the \`ask_user\`
-   tool — one \`choice\` question (\`id: "land"\`, question "Want me to fix this first, or commit and push anyway?") with:
-   - "Fix it first, then commit & push" (recommended, hint: keeps the branch green)
-   - "Commit & push anyway" (hint: issue stays open in the log)
-   The card is the ONLY ask: show the issues, then stop — do not restate the two options as text or end with an asking line. Only if \`ask_user\` is unavailable, ask the same two options in prose.
-   On fix-first: fix, re-run step 1, then continue (no re-review). Otherwise continue as-is.
+   ${COMMIT_REVIEW_FIXES}
 
 5. Stage relevant files with git add (specific files, not -A)
 
@@ -379,7 +374,7 @@ ${checklistSetupStep(["commit-gate"])}
 
 ## Step 4: Confirm
 
-Report that /commit is now available with quality checks, an agent code review gate, and AI-generated commit messages, and mention which local scripts/docs verified the commands.`,
+Report that /commit now checks, reviews and fixes issues automatically before committing and pushing, and mention which local scripts/docs verified the commands.`,
   },
 ];
 

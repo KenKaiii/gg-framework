@@ -2,14 +2,13 @@ import { useEffect, useState } from "react";
 import { Icon } from "./Icon";
 import { getPrStatus, openUrl, type PrRef, type PrStatus } from "./agent";
 import { knownPrStatus, prLabel, rememberPrStatus } from "./pr-card";
-import { StatusGlyph, type SessionStatus } from "./StatusGlyph";
+import { StatusGlyph } from "./StatusGlyph";
+import { MessageTime } from "./TimeMarker";
 
 export type PrReply = "ship" | "changes";
 
-/** How often an open card re-reads GitHub while the app sits idle. */
 export const PR_REFRESH_MS = 2 * 60 * 1000;
 
-/** Pure: the one-line state a resolved card folds to, or null while it's still open. */
 export function prFoldedState(status: PrStatus | null, answer: PrReply | undefined): string | null {
   if (status?.state === "MERGED") return "Shipped";
   if (status?.state === "CLOSED") return "Closed";
@@ -18,39 +17,41 @@ export function prFoldedState(status: PrStatus | null, answer: PrReply | undefin
   return null;
 }
 
-/** The status column's mark for a folded card: the sidebar's glyphs. */
-function foldedGlyph(folded: string, running: boolean): SessionStatus {
-  if (folded === "Shipped") return "ok";
-  if (folded === "Closed") return "bad";
-  return folded === "Approved" && running ? "run" : "idle";
-}
-
-/**
- * A PR the agent opened, after its run's reply. Shaped like the result of a
- * command (a chat card): what it is, its title, then its state and the actions.
- * Its title and state come from GitHub on mount, after every run, on window
- * focus and every couple of minutes while idle, until it's merged or closed.
- */
 export function PrCard({
   pr,
   answer,
   after,
   running,
+  at,
+  branchActions,
   onShip,
   onRequestChanges,
 }: {
   pr: PrRef;
   answer?: PrReply;
-  /** Set on the card that moved to the end once its answer's run ended. */
   after?: PrReply;
   running: boolean;
+  at?: number;
+  // Present only for a confirmed local merge; null once its suggestion is dismissed.
+  branchActions?: React.ReactElement | null;
   onShip: (pr: PrRef) => void;
   onRequestChanges: (pr: PrRef) => void;
 }): React.ReactElement {
   const [status, setStatus] = useState<PrStatus | null>(() => knownPrStatus(pr.url));
-  // Until GitHub answers once, the buttons wait: the PR may already be merged.
-  const [checked, setChecked] = useState(() => status !== null);
-  const settled = status?.state === "MERGED" || status?.state === "CLOSED";
+  const confirmed = branchActions !== undefined;
+  useEffect(() => {
+    if (!confirmed) return;
+    const cached = knownPrStatus(pr.url);
+    setStatus(
+      cached?.state === "MERGED"
+        ? cached
+        : rememberPrStatus(pr.url, { title: "", ...cached, state: "MERGED" }),
+    );
+  }, [confirmed, pr.url]);
+  const settled =
+    (status?.state === "MERGED" && Boolean(status.title)) || status?.state === "CLOSED";
+  // A cached open PR predates the merge attempt. Keep its title, not its actions.
+  const [checked, setChecked] = useState(() => status !== null && after !== "ship");
   useEffect(() => {
     if (running || settled) return;
     let alive = true;
@@ -58,9 +59,8 @@ export function PrCard({
       void getPrStatus(pr.url).then((next) => {
         if (!alive) return;
         if (next) {
-          rememberPrStatus(pr.url, next);
-          setStatus(next);
-        }
+          setStatus(rememberPrStatus(pr.url, next));
+        } else if (after === "ship" && knownPrStatus(pr.url)?.state !== "MERGED") setStatus(null);
         setChecked(true);
       });
     };
@@ -74,90 +74,73 @@ export function PrCard({
       window.clearInterval(tick);
       window.removeEventListener("focus", read);
     };
-  }, [pr.url, running, settled]);
+  }, [pr.url, running, settled, after]);
 
   const label = prLabel(pr);
-  const reference = (
-    <>
-      <span className="trunc">
-        {pr.owner}/{pr.repo}
-      </span>
-      #{pr.number}
-    </>
-  );
-  const folded = prFoldedState(status, answer);
-  if (folded) {
-    const word = folded === "Approved" && running ? "Merging" : folded;
-    return (
-      <div className="chat-card-line">
-        <StatusGlyph status={foldedGlyph(folded, running)} />
-        <span className="chat-card-line-word">{word}</span>
-        <button
-          type="button"
-          className="ilink chat-card-ref"
-          aria-label={label}
-          title={pr.url}
-          onClick={() => void openUrl(pr.url)}
-        >
-          {reference}
-        </button>
-        {status?.title && <span className="chat-card-line-title">{status.title}</span>}
-      </div>
-    );
+  const branches = status?.head && status.base ? `${status.head} → ${status.base}` : "";
+  const title = status?.title || "Pull request";
+  const folded = confirmed ? "Shipped" : prFoldedState(status, answer);
+  let word = folded;
+  if (folded === "Approved" && running) word = "Merging";
+  if (!folded) {
+    if (!checked) word = "Checking GitHub…";
+    else if (!status) word = after === "ship" ? "Check GitHub" : "Waiting on you";
+    else word = after === "ship" ? "Not merged yet" : "Open";
   }
-  const notMerged = after === "ship" && status?.state === "OPEN";
+  const quiet = word === "Open" || word === "Shipped";
   return (
-    <div className="chat-card pr-card" role="group" aria-label={`Pull request ${label}`}>
-      <div className="chat-card-head">
-        <Icon name="branch" />
-        <span className="chat-card-ref" title={label}>
-          {reference}
+    <div className="pr-card" role="group" aria-label={`Pull request ${label}`}>
+      <div className="pr-line">
+        <div className="pr-summary">
+          <span className="pr-mark" key={word} title={word ?? undefined}>
+            {folded === "Shipped" ? (
+              <StatusGlyph status="ok" />
+            ) : folded === "Closed" ? (
+              <StatusGlyph status="stop" />
+            ) : (
+              <Icon name="branch" />
+            )}
+          </span>
+          <button
+            type="button"
+            className="ilink pr-ref"
+            aria-label="Open on GitHub"
+            title={label}
+            onClick={() => void openUrl(pr.url)}
+          >
+            <span className="trunc">
+              {pr.owner}/{pr.repo}
+            </span>
+            #{pr.number}
+          </button>
+          <span className="trunc pr-title" title={branches ? `${title}\n${branches}` : title}>
+            {title}
+          </span>
+          {at !== undefined && <MessageTime at={at} />}
+        </div>
+        <span role="status" className={quiet ? "sr-only" : "pr-state trunc"}>
+          {word}
         </span>
-        {status?.head && status.base && (
-          <span className="chat-card-sub" title={`${status.head} → ${status.base}`}>
-            {status.head} → {status.base}
+        {branches && (
+          <span className={quiet ? "pr-branches trunc" : "sr-only"} title={branches}>
+            {branchActions ? status?.head : branches}
           </span>
         )}
-        <button
-          type="button"
-          className="ilink chat-card-link"
-          title={pr.url}
-          onClick={() => void openUrl(pr.url)}
-        >
-          Open on GitHub
-        </button>
-      </div>
-      <p className="chat-card-title">{status?.title || "Pull request"}</p>
-      <div className="chat-card-foot">
-        <span className="chat-card-state">
-          {notMerged ? (
-            <>
-              <b>Not merged yet</b> · still open on GitHub
-            </>
-          ) : status?.state === "OPEN" ? (
-            <>
-              <b>Open</b> · waiting on you
-            </>
-          ) : checked || running ? (
-            "Waiting on you"
-          ) : (
-            "Checking GitHub…"
-          )}
-        </span>
-        {(checked || running) && (
-          <div className="key-group" role="group" aria-label="Pull request actions">
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost"
-              onClick={() => onRequestChanges(pr)}
-            >
-              Request changes
-            </button>
-            <button type="button" className="btn btn-sm btn-primary" onClick={() => onShip(pr)}>
-              Ship it
-            </button>
-          </div>
-        )}
+        {branchActions ??
+          (!folded && checked && (
+            <div className="key-group" role="group" aria-label="Pull request actions">
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => onRequestChanges(pr)}
+              >
+                Request changes
+              </button>
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => onShip(pr)}>
+                Ship it
+              </button>
+            </div>
+          ))}
       </div>
     </div>
   );

@@ -4,7 +4,9 @@ import {
   usesOpenAIResponses,
   EventStream,
   GGAIError,
+  ProviderConnection,
   ProviderError,
+  IncompleteStreamError,
   ResponseStalledError,
   type Message,
   type ToolCall,
@@ -46,7 +48,15 @@ import {
 
 const DEFAULT_MAX_TURNS = 300;
 /** Per-tool cancellation ceiling; a tool may raise it via `timeoutMs`. */
-const DEFAULT_TOOL_TIMEOUT_MS = 300_000;
+export const DEFAULT_TOOL_TIMEOUT_MS = 300_000;
+
+export function toolTimeoutMs(tool: AgentTool, parsed?: unknown): number {
+  const base = tool.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS;
+  const extension = tool.timeoutExtension;
+  if (!extension) return base;
+  const extra = parsed === undefined ? extension.maxMs : extension.forArgs(parsed);
+  return base + Math.max(0, Math.min(extra, extension.maxMs));
+}
 
 /**
  * Instant interrupt: once a steering message preempts a tool batch, an
@@ -350,7 +360,7 @@ export function isThinkingBlockError(err: unknown): boolean {
 export function classifyOverload(
   err: unknown,
 ): "rate_limit" | "overloaded" | "provider_error" | null {
-  if (!(err instanceof Error)) return null;
+  if (!(err instanceof Error) || err instanceof IncompleteStreamError) return null;
   if (isBillingError(err)) return null;
   // Usage-window exhaustion is not retriable — keep it out of the backoff bucket.
   if (isUsageLimitError(err)) return null;
@@ -438,6 +448,56 @@ function isBareTimeout(e: { name?: unknown; message?: unknown }): boolean {
   return TIMEOUT_MESSAGES.some((re) => re.test(e.message as string));
 }
 
+const TRANSPORT_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ECONNABORTED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ENOTFOUND",
+  "ERR_HTTP2_GOAWAY_SESSION",
+  "ERR_HTTP2_INVALID_SESSION",
+  "ERR_HTTP2_INVALID_STREAM",
+  "ERR_HTTP2_SESSION_ERROR",
+  "ERR_HTTP2_STREAM_ERROR",
+  "ERR_STREAM_PREMATURE_CLOSE",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_RESPONSE_STATUS_CODE",
+  "UND_ERR_REQ_CONTENT_LENGTH_MISMATCH",
+  "UND_ERR_RES_CONTENT_LENGTH_MISMATCH",
+]);
+
+// Only log known error codes: nested fetch errors can include credentials and URLs.
+const NETWORK_DIAGNOSTIC_CODES = new Set([
+  ...TRANSPORT_CODES,
+  "EAI_AGAIN",
+  "EMFILE",
+  "ENFILE",
+  "EADDRNOTAVAIL",
+  "ENOBUFS",
+  "UND_ERR_CLOSED",
+  "UND_ERR_DESTROYED",
+  "CERT_HAS_EXPIRED",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+]);
+
+function networkErrorCode(err: unknown): string | undefined {
+  for (let depth = 0; depth < 8 && err && typeof err === "object"; depth++) {
+    const { code, cause } = err as { code?: unknown; cause?: unknown };
+    if (typeof code === "string" && NETWORK_DIAGNOSTIC_CODES.has(code)) return code;
+    err = cause ?? (err instanceof AggregateError ? err.errors[0] : undefined);
+  }
+  return undefined;
+}
+
 /**
  * Detect socket-level transport failures — the remote peer (or an
  * intermediary) closed the TCP connection mid-stream before the response
@@ -448,23 +508,7 @@ function isBareTimeout(e: { name?: unknown; message?: unknown }): boolean {
  * request, optionally as non-streaming.
  */
 export function isTransportFailure(err: unknown): boolean {
-  const codes = new Set([
-    "ECONNRESET",
-    "ECONNREFUSED",
-    "ECONNABORTED",
-    "ETIMEDOUT",
-    "EPIPE",
-    "EHOSTUNREACH",
-    "ENETUNREACH",
-    "ENOTFOUND",
-    "UND_ERR_SOCKET",
-    "UND_ERR_CONNECT_TIMEOUT",
-    "UND_ERR_HEADERS_TIMEOUT",
-    "UND_ERR_BODY_TIMEOUT",
-    "UND_ERR_RESPONSE_STATUS_CODE",
-    "UND_ERR_REQ_CONTENT_LENGTH_MISMATCH",
-    "UND_ERR_RES_CONTENT_LENGTH_MISMATCH",
-  ]);
+  if (err instanceof IncompleteStreamError) return true;
   const messages = [
     /^terminated$/i,
     /\bother side closed\b/i,
@@ -485,7 +529,7 @@ export function isTransportFailure(err: unknown): boolean {
       name?: unknown;
       status?: unknown;
     };
-    if (typeof e.code === "string" && codes.has(e.code)) return true;
+    if (typeof e.code === "string" && TRANSPORT_CODES.has(e.code)) return true;
     if (typeof e.message === "string") {
       for (const re of messages) if (re.test(e.message)) return true;
     }
@@ -616,6 +660,25 @@ export function assessCacheHealth(
   };
 }
 
+export function isTerminalTransportError(error: Error): boolean {
+  return error instanceof GGAIError && error.source === "network";
+}
+
+// History already contains the preserved segments. Join them only for the caller.
+function resumedReply(message: AssistantMessage, prefix: string): AssistantMessage {
+  if (!prefix) return message;
+  const { content } = message;
+  if (typeof content === "string") return { ...message, content: prefix + content };
+  const [first, ...rest] = content;
+  return {
+    ...message,
+    content:
+      first?.type === "text"
+        ? [{ ...first, text: prefix + first.text }, ...rest]
+        : [{ type: "text", text: prefix }, ...content],
+  };
+}
+
 export async function* agentLoop(
   messages: Message[],
   options: AgentOptions,
@@ -652,6 +715,9 @@ export async function* agentLoop(
   let overloadRetries = 0;
   let emptyResponseRetries = 0;
   let stallRetries = 0;
+  let preservedText = "";
+  const connection = options.providerConnection ?? new ProviderConnection();
+  let connectionFailures = 0;
   let splitToolCallHintAdded = false;
   // Sticky across the stall retries of one logical turn: any attempt died while
   // a tool call's input was still open. Feeds the exhausted-retries error.
@@ -722,6 +788,13 @@ export async function* agentLoop(
     "text above is what was already delivered to the user. Continue exactly " +
     "from where it stopped — do not repeat or restart it.]";
   let maxTokensContinuations = 0;
+  // Reasoning alone can use the whole output limit. Replaying the same request
+  // then tends to fail the same way, so its retries ask for less reasoning.
+  const SHORTER_REASONING_PROMPT =
+    "[Your previous response used its whole output limit on reasoning, so no " +
+    "answer or tool call was delivered. Keep the reasoning short and go " +
+    "straight to the next tool call or the answer.]";
+  let reasoningHitLimit = false;
   // Non-streaming fallback usage, aggregated per session (see "stream_call").
   let providerCalls = 0;
   let nonStreamingCalls = 0;
@@ -923,6 +996,9 @@ export async function* agentLoop(
 
       // Stream event counters — declared here so timeout callbacks can access them
       let streamEventCount = 0;
+      let receivedBytes = false;
+      const previousFailures = connectionFailures;
+      connectionFailures = 0;
       let lastEventTime = Date.now();
       let streamCallStart = Date.now();
       // Track event types for diagnostics — shows what arrived before a stall
@@ -1119,7 +1195,11 @@ export async function* agentLoop(
               // (identity when nothing has been learned).
               maxTokens: clampOutputTokens(ceilingKey, options.maxTokens),
               temperature: options.temperature,
-              thinking: options.thinking,
+              // Local servers all accept "low"; elsewhere a changed effort drops the cache.
+              thinking:
+                reasoningHitLimit && options.provider === "local" && options.thinking
+                  ? "low"
+                  : options.thinking,
               thinkingLevels: options.thinkingLevels,
               apiKey: liveApiKey,
               baseUrl: options.baseUrl,
@@ -1138,10 +1218,11 @@ export async function* agentLoop(
               clearToolUses: options.clearToolUses,
               defaultHeaders: options.defaultHeaders,
               providerOptions: options.providerOptions,
-              fetch: options.fetch,
+              fetch: options.fetch ?? connection.fetch,
               // Raw bytes (incl. SSE pings) prove the connection is alive during
               // silent thinking; only re-arm an armed timer, never mid-yield.
               onTransportActivity: () => {
+                receivedBytes = true;
                 if (idleTimer && !streamController.signal.aborted) resetIdleTimer();
               },
               // Flip to non-streaming fallback after repeated stream stalls.
@@ -1396,7 +1477,10 @@ export async function* agentLoop(
         if (firstProviderEventAt === undefined) firstProviderEventAt = Date.now();
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
+        const networkCode = networkErrorCode(err);
         diag("stream_error", {
+          ...(networkCode ? { networkCode } : {}),
+          receivedBytes,
           error: errMsg.slice(0, 200),
           events: streamEventCount,
           totalMs: Date.now() - streamCallStart,
@@ -1615,7 +1699,11 @@ export async function* agentLoop(
           };
           break;
         }
-        // Broken SSE often recovers when replayed as plain HTTP.
+        const responses = usesOpenAIResponses({
+          provider: options.provider,
+          baseUrl: options.baseUrl,
+          accountId: liveAccountId,
+        });
         const malformed = isMalformedStream(err);
         const socketDrop = isTransportFailure(err);
         const transportFailure =
@@ -1625,7 +1713,28 @@ export async function* agentLoop(
         // The provider answered and then went quiet — as opposed to never
         // answering at all. Non-streamed attempts carry no events, so this
         // stays sticky from the streamed attempts that preceded them.
-        if (transportFailure && streamEventCount > 0) stalledAfterConnecting = true;
+        if (transportFailure && (receivedBytes || streamEventCount > 0))
+          stalledAfterConnecting = true;
+        // Responses always streams. Discard failed pools even on the last attempt so manual retry is fresh.
+        if (!options.fetch && transportFailure) {
+          if (
+            socketDrop &&
+            !malformed &&
+            !idleTimedOut &&
+            !receivedBytes &&
+            streamEventCount === 0
+          ) {
+            connectionFailures = previousFailures + 1;
+          }
+          if (responses || (connectionFailures === 2 && stallRetries < MAX_STALL_RETRIES)) {
+            connection.renew();
+            diag("session_connection_renewed", {
+              provider: options.provider,
+              model: options.model,
+              stallRetries: Math.min(stallRetries + 1, MAX_STALL_RETRIES),
+            });
+          }
+        }
         if (transportFailure && stallRetries < MAX_STALL_RETRIES) {
           stallRetries++;
           const cause = malformed
@@ -1633,7 +1742,11 @@ export async function* agentLoop(
             : socketDrop
               ? "socket_drop"
               : "stream_stall";
-          if (!useNonStreamingFallback && stallRetries >= STALL_RETRIES_BEFORE_NON_STREAMING) {
+          if (
+            !responses &&
+            !useNonStreamingFallback &&
+            stallRetries >= STALL_RETRIES_BEFORE_NON_STREAMING
+          ) {
             useNonStreamingFallback = true;
             diag("non_streaming_fallback_enabled", {
               stallRetries,
@@ -1665,6 +1778,7 @@ export async function* agentLoop(
                 visibility: "hidden" as const,
               },
             });
+            preservedText += attemptText;
             preservedChars = attemptText.length;
           }
           const splitHint =
@@ -1816,7 +1930,20 @@ export async function* agentLoop(
             provider: options.provider,
             model: options.model,
             contentTypes: contentArr?.map((p) => p.type).join(",") ?? "empty",
+            stopReason: response.stopReason,
           });
+          if (response.stopReason === "max_tokens" && !reasoningHitLimit) {
+            reasoningHitLimit = true;
+            messages.push({
+              role: "user" as const,
+              content: SHORTER_REASONING_PROMPT,
+              provenance: {
+                source: "runtime" as const,
+                kind: "continuation" as const,
+                visibility: "hidden" as const,
+              },
+            });
+          }
           yield {
             type: "retry" as const,
             reason: "empty_response" as const,
@@ -1832,9 +1959,12 @@ export async function* agentLoop(
         // Exhausted retries — fall through and let the agent finish, but flag
         // it so the terminal branch warns instead of ending silently.
       }
+      const replyPrefix = preservedText;
+      preservedText = "";
       const emptyExhausted = !hasActionableContent;
       emptyResponseRetries = 0;
       splitToolCallHintAdded = false;
+      reasoningHitLimit = false;
       runawayToolcallRetries = 0;
 
       // Only clear the non-streaming fallback after an actionable response —
@@ -1972,7 +2102,12 @@ export async function* agentLoop(
             model: options.model,
             stopReason: response.stopReason,
           });
-          yield { type: "truncated" as const, reason: "empty_response" as const, continued: false };
+          yield {
+            type: "truncated" as const,
+            reason: "empty_response" as const,
+            continued: false,
+            ...(response.stopReason === "max_tokens" ? { outputLimit: true } : {}),
+          };
         } else if (response.stopReason === "max_tokens") {
           if (maxTokensContinuations < MAX_OUTPUT_CONTINUATIONS) {
             maxTokensContinuations++;
@@ -2034,7 +2169,7 @@ export async function* agentLoop(
           totalUsage: { ...totalUsage },
         };
         return {
-          message: response.message,
+          message: resumedReply(response.message, replyPrefix),
           totalTurns: turn,
           totalUsage: { ...totalUsage },
         };
@@ -2213,6 +2348,7 @@ export async function* agentLoop(
       }
     }
   } finally {
+    if (!options.providerConnection) connection.dispose();
     // Sanitize orphaned server_tool_use blocks on abort.
     // When a stream is aborted mid-server-tool (e.g. web_search), the
     // assistant message containing the server_tool_use may already be in
@@ -2413,7 +2549,7 @@ async function executeSingleToolCall(
       // that, this default preempts the tool's own timeout and replaces its
       // specific error with a generic cancellation.
       const callerSignal = options.signal;
-      const toolTimeout = AbortSignal.timeout(tool.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS);
+      const toolTimeout = AbortSignal.timeout(toolTimeoutMs(tool, parsed));
       // Instant interrupt: a steering message aborts interruptible tools too.
       const preemptSignal = isInterruptibleTool(tool, toolCall.name)
         ? options.preemptSignal

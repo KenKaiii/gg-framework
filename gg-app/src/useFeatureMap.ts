@@ -9,13 +9,13 @@ import {
 } from "./agent";
 import { kindVerb, parseFeatureMapSnapshot } from "./feature-map";
 import { filePathsIn, isWriteTool } from "./preview-pages";
-import { followOtherWindows } from "./useAppPreview";
+import { usePanelLayout } from "./usePanelState";
 
 export interface FeatureMap {
   open: boolean;
   setOpen: (open: boolean) => void;
   toggle: () => void;
-  /** The width the user chose for the panel, per project; null for the default. */
+  /** The width the user chose for the panel, per session; null for the default. */
   width: number | null;
   setWidth: (width: number) => void;
   snapshot: FeatureMapSnapshot | null;
@@ -41,23 +41,6 @@ export interface FeatureMap {
 const LOG_LINES = 5;
 const FRESH_MS = 1600;
 const CHANGED_MS = 1400;
-const openKey = (cwd: string): string => `gg-feature-map-open:${cwd}`;
-const widthKey = (cwd: string): string => `gg-feature-map-width:${cwd}`;
-
-function readKey(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-function remember(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Unavailable storage: the choice lasts for this window only.
-  }
-}
 
 const norm = (p: string): string => p.replace(/\\/g, "/").replace(/\/+$/, "");
 /** A path the agent wrote, relative to the project. */
@@ -97,19 +80,27 @@ function changedIds(a: FeatureMapSnapshot | null, b: FeatureMapSnapshot): string
 export function useFeatureMap({
   enabled,
   cwd,
+  session = null,
   running,
   onSend,
 }: {
   enabled: boolean;
   cwd: string | null;
+  session?: string | null;
   /** The window's agent is working. */
   running: boolean;
   /** Sends a request through the window's own session; false when it couldn't. */
   onSend: (prompt: string, label: string) => boolean;
 }): FeatureMap {
   const project = cwd ?? "";
-  const [open, setOpenState] = useState(false);
-  const [width, setWidthState] = useState<number | null>(null);
+  const {
+    open,
+    setOpen,
+    width,
+    setWidth,
+    changed: switched,
+    isCurrent,
+  } = usePanelLayout("feature-map", project, session, enabled);
   const [snapshot, setSnapshot] = useState<FeatureMapSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [building, setBuilding] = useState(false);
@@ -126,48 +117,33 @@ export function useFeatureMap({
     buildingRef.current = building;
   }, [snapshot, building]);
 
-  // A new project: its own open state, width and map.
-  useEffect(() => {
-    if (!enabled || !project) return;
-    setOpenState(readKey(openKey(project)) === "1");
-    const w = Number(readKey(widthKey(project)));
-    setWidthState(Number.isFinite(w) && w > 0 ? w : null);
+  if (switched) {
     setSnapshot(null);
+    setFresh(false);
+    setChanged(new Set());
     setError(null);
     setBuilding(false);
     setBuildLog([]);
     setWriting({});
     setActing([]);
     setLive(false);
-  }, [enabled, project]);
+  }
 
-  const setOpen = useCallback(
-    (next: boolean) => {
-      setOpenState(next);
-      if (project) remember(openKey(project), next ? "1" : "0");
-    },
-    [project],
-  );
   const toggle = useCallback(() => setOpen(!open), [open, setOpen]);
-  useEffect(() => followOtherWindows(enabled, project, openKey, setOpenState), [enabled, project]);
-  const setWidth = useCallback(
-    (next: number) => {
-      const w = Math.round(next);
-      setWidthState(w);
-      if (project) remember(widthKey(project), String(w));
-    },
-    [project],
-  );
 
   const reload = useCallback(() => {
+    if (!isCurrent()) return;
     getFeatureMap()
       .then((s) => {
+        if (!isCurrent()) return;
         setSnapshot(s);
         setError(null);
         setLive(false);
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
-  }, []);
+      .catch((e: unknown) => {
+        if (isCurrent()) setError(e instanceof Error ? e.message : String(e));
+      });
+  }, [isCurrent]);
 
   // Reading the map also starts the sidecar keeping it current.
   useEffect(() => {
@@ -179,6 +155,7 @@ export function useFeatureMap({
     if (!enabled || !project) return;
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const off = subscribe((e) => {
+      if (!isCurrent()) return;
       if (e.type === "feature_map") {
         const next = parseFeatureMapSnapshot(e.data);
         if (!next) return;
@@ -230,7 +207,7 @@ export function useFeatureMap({
       off();
       for (const t of timers) clearTimeout(t);
     };
-  }, [enabled, project]);
+  }, [enabled, project, isCurrent]);
 
   // A run that ends finishes the build and any action in flight.
   const wasRunning = useRef(running);

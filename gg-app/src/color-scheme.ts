@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -14,7 +13,6 @@ export type ColorSchemePref = "light" | "dark" | "auto";
 export type ColorScheme = "light" | "dark";
 
 const KEY = "gg-color-scheme";
-const CHANGE = "gg-color-scheme-change";
 // Before this setting existed the app was dark only, so dark stays the default
 // rather than surprising anyone whose Mac is set to light.
 const DEFAULT_PREF: ColorSchemePref = "dark";
@@ -23,11 +21,12 @@ function isPref(value: unknown): value is ColorSchemePref {
   return value === "light" || value === "dark" || value === "auto";
 }
 
-export function readColorSchemePref(
-  storage: Pick<Storage, "getItem"> = localStorage,
-): ColorSchemePref {
+let unsaved: ColorSchemePref | undefined;
+
+export function readColorSchemePref(storage?: Pick<Storage, "getItem">): ColorSchemePref {
+  if (!storage && unsaved) return unsaved;
   try {
-    const stored = storage.getItem(KEY);
+    const stored = (storage ?? localStorage).getItem(KEY);
     return isPref(stored) ? stored : DEFAULT_PREF;
   } catch {
     return DEFAULT_PREF;
@@ -70,19 +69,45 @@ function syncWindowTheme(pref: ColorSchemePref): void {
 
 function apply(pref: ColorSchemePref): void {
   syncWindowTheme(pref);
+  paintScheme(preview ?? pref);
+}
+
+function paintScheme(pref: ColorSchemePref): void {
   const scheme = resolveColorScheme(pref, systemQuery()?.matches ?? true);
-  document.documentElement.dataset.theme = scheme;
+  const { dataset } = document.documentElement;
+  const switching = dataset.theme && dataset.theme !== scheme;
+  dataset.theme = scheme;
   document.documentElement.style.colorScheme = scheme;
+  if (!switching) return;
+
+  // The previous wallpaper tint and text must never outlive their matching scheme.
+  for (const layer of document.querySelectorAll(".app > .scene-out")) layer.remove();
+  for (const animation of document.getAnimations?.() ?? []) {
+    if (
+      animation instanceof CSSTransition &&
+      /color$|^(box-shadow|fill|stroke)$/.test(animation.transitionProperty)
+    ) {
+      animation.finish();
+    }
+  }
+}
+
+let preview: ColorSchemePref | undefined;
+
+export function previewColorScheme(pref?: ColorSchemePref): void {
+  preview = pref;
+  paintScheme(pref ?? readColorSchemePref());
 }
 
 export function setColorSchemePref(pref: ColorSchemePref): void {
   try {
     localStorage.setItem(KEY, pref);
+    unsaved = undefined;
   } catch {
-    // Storage can be unavailable (private mode); the change still applies here.
+    // Closing a preview reads the choice again even when storage is unavailable.
+    unsaved = pref;
   }
   apply(pref);
-  window.dispatchEvent(new Event(CHANGE));
 }
 
 /**
@@ -93,20 +118,9 @@ export function installColorScheme(): void {
   apply(readColorSchemePref());
   systemQuery()?.addEventListener("change", () => apply(readColorSchemePref()));
   window.addEventListener("storage", (event) => {
-    if (event.key === KEY) {
+    if (event.key === KEY || event.key === null) {
+      unsaved = undefined;
       apply(readColorSchemePref());
-      window.dispatchEvent(new Event(CHANGE));
     }
   });
-}
-
-/** The stored preference, kept current across windows. */
-export function useColorSchemePref(): ColorSchemePref {
-  const [pref, setPref] = useState(readColorSchemePref);
-  useEffect(() => {
-    const sync = (): void => setPref(readColorSchemePref());
-    window.addEventListener(CHANGE, sync);
-    return () => window.removeEventListener(CHANGE, sync);
-  }, []);
-  return pref;
 }

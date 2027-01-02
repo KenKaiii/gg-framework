@@ -83,6 +83,7 @@ it.each([true, false])(
   "nudges only a live progress tool at a continuing boundary (enabled: %s)",
   async (enabled) => {
     const session = await makeSession(enabled);
+    session.setTldr(true);
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
     agentLoopMock.mockImplementation(async function* (
       _messages: unknown[],
@@ -99,7 +100,7 @@ it.each([true, false])(
       expect(reminder).toHaveLength(enabled ? 1 : 0);
       if (enabled) {
         expect(reminder[0]).toMatchObject({
-          content: expect.stringContaining("update_progress"),
+          content: expect.stringMatching(/update_progress.*TLDR mode is on/),
           provenance: { visibility: "hidden" },
         });
         expect(await poll()).toEqual([]);
@@ -431,3 +432,106 @@ describe("AgentSession queue — next-turn mode", () => {
     }
   }, 15_000);
 });
+
+describe("PR answers in the queue", () => {
+  const prAnswer = { url: "https://github.com/acme/app/pull/9", answer: "ship" as const };
+  const text = "Ship it: merge acme/app#9.";
+
+  it("anchors the hint to delivered steering, not an identical typed message or hidden context", async () => {
+    const session = await makeSession();
+    const onDispatch = vi.fn();
+    agentLoopMock.mockImplementation(async function* (
+      messages: unknown[],
+      opts: GgAgentModule.AgentOptions,
+    ) {
+      session.queueMessage(text);
+      session.queueMessage(text, [], { prAnswer, onDispatch });
+      expect(session.listQueuedMessages()[1]?.prAnswer).toEqual(prAnswer);
+      session.addUserShellContext("one", "output");
+      const batch = (await opts.getSteeringMessages?.()) ?? [];
+      expect(session.listQueuedMessages()[1]?.prAnswer).toEqual(prAnswer);
+      for (const message of batch) {
+        yield { type: "steering_message", content: message.content };
+        messages.push(message);
+      }
+      yield { type: "checkpoint" };
+      messages.push({ role: "assistant", content: "done" });
+      yield { type: "agent_done", totalTurns: 1, totalUsage: { inputTokens: 0, outputTokens: 0 } };
+    });
+    try {
+      await session.prompt("start");
+      expect(onDispatch).toHaveBeenCalledOnce();
+      const transcript = session.getMessages().filter((m) => m.role !== "system");
+      expect(transcript.at(-2)?.content).toContain(text);
+      expect(transcript.at(-3)?.content).toContain(text);
+      expect(session.getAppMarkers().filter((m) => m.kind === "user_hint")).toEqual([
+        expect.objectContaining({ afterMessageCount: transcript.length - 1, data: { prAnswer } }),
+      ]);
+    } finally {
+      await session.dispose();
+    }
+  });
+
+  it("doesn't act on cancelled answers and keeps held answers for their own turn", async () => {
+    const session = await makeSession();
+    const onDispatch = vi.fn();
+    agentLoopMock.mockImplementation(async function* () {
+      yield { type: "agent_done", totalTurns: 1, totalUsage: { inputTokens: 0, outputTokens: 0 } };
+    });
+    try {
+      session.queueMessage(text, [], { prAnswer, onDispatch });
+      session.cancelQueuedMessage(session.listQueuedMessages()[0]!.id);
+      session.queueMessage(text, [], { prAnswer, onDispatch, next: true });
+      expect(onDispatch).not.toHaveBeenCalled();
+      const next = session.takeNextQueuedMessage()!;
+      expect(next.prAnswer).toEqual(prAnswer);
+      expect(onDispatch).toHaveBeenCalledOnce();
+      session.addUserShellContext("one", "output");
+      await session.prompt(next.text, undefined, { userHint: { prAnswer: next.prAnswer } });
+      const transcript = session.getMessages().filter((m) => m.role !== "system");
+      expect(transcript.at(-1)?.content).toBe(text);
+      expect(session.getAppMarkers().filter((m) => m.kind === "user_hint")).toEqual([
+        expect.objectContaining({ afterMessageCount: transcript.length, data: { prAnswer } }),
+      ]);
+    } finally {
+      await session.dispose();
+    }
+  });
+});
+
+it("never preempts for a model-bound Send next and rejects stale dequeue after an edit", async () => {
+  const session = await makeSession();
+  const model = "claude-fable-5-2-fast";
+  const wake = vi.fn();
+  agentLoopMock.mockImplementation(async function* (
+    messages: unknown[],
+    opts: {
+      getSteeringMessages: () => unknown[] | null;
+      onSteeringAvailable: (listener: () => void) => () => void;
+    },
+  ) {
+    const off = opts.onSteeringAvailable(wake);
+    expect(() => session.queueMessage("bad", [], { model })).toThrow();
+    expect(() => session.queueMessage("bad", [], { model, next: true })).toThrow();
+    session.queueMessage("later", [], { next: true, model, confirmPaid: true });
+    const head = session.peekNextQueuedMessage()!;
+    expect(session.setQueuedMessageMode(head.id, "steer")).toBe(false);
+    expect(session.setQueuedMessageMode(head.id, "next", { front: true })).toBe(false);
+    expect(session.takeNextQueuedMessage()).toBeNull();
+    expect(session.setQueuedMessageMode(head.id, "next", { edit: { text: "edited" } })).toBe(true);
+    expect(session.takeNextQueuedMessage(head)).toBeNull();
+    expect(session.pauseQueuedMessage(head, "stale")).toBe(false);
+    expect(opts.getSteeringMessages() ?? []).toEqual([]);
+    off();
+    messages.push({ role: "assistant", content: "done" });
+    yield { type: "agent_done", totalTurns: 1, totalUsage: { inputTokens: 0, outputTokens: 0 } };
+  });
+  try {
+    await session.prompt("start");
+    expect(wake).not.toHaveBeenCalled();
+    expect(session.listQueuedMessages()).toEqual([{ id: "q1", text: "edited", model, next: true }]);
+    expect(session.drainQueue()).toBe("edited");
+  } finally {
+    await session.dispose();
+  }
+}, 15_000);

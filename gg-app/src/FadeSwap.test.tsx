@@ -23,6 +23,26 @@ describe("FadeSwap", () => {
     expect(container.textContent).toBe("Working");
   });
 
+  // Regression: a session's working ring was drawn again when its fade ended.
+  it("keeps each copy's element through the swap", () => {
+    vi.useFakeTimers();
+    const { container, rerender } = render(
+      <FadeSwap swapKey="when">
+        <i />
+      </FadeSwap>,
+    );
+    const when = container.querySelector("i");
+    rerender(
+      <FadeSwap swapKey="run">
+        <b />
+      </FadeSwap>,
+    );
+    const ring = container.querySelector("b");
+    expect(container.querySelector(".xfade-out > i")).toBe(when);
+    act(() => vi.advanceTimersByTime(180));
+    expect(container.querySelector("b")).toBe(ring);
+  });
+
   it("changes nothing for the same key, and swaps at once under reduced motion", () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce") }));
     const { container, rerender } = render(<FadeSwap swapKey="a">One</FadeSwap>);

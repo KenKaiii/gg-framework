@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { setProviderVisible } from "./provider-visibility";
 import { ModelSelect, loadModelsWithRetry, loadModelsInto } from "./ModelSelect";
 import { supportsNativeSelectPopup } from "./platform";
 import type { ModelOption } from "./agent";
@@ -358,4 +359,29 @@ describe("ModelSelect — in-webview menu", () => {
       screen.getByRole("menuitemradio", { name: "gemma4:e2b" }).getAttribute("aria-checked"),
     ).toBe("true");
   });
+});
+
+it.each([true, false])("keeps the active label but hides its options (native=%s)", (native) => {
+  supportsNativeMock.mockReturnValue(native);
+  setProviderVisible("anthropic", false);
+  try {
+    render(
+      <ModelSelect
+        models={MODELS}
+        currentModel={MODELS[0].id}
+        onSelect={vi.fn()}
+        title="Switch model"
+      />,
+    );
+    expect(
+      screen.getByText(/Sonnet 5/, { selector: native ? "span.model-select-text" : "button" }),
+    ).toBeTruthy();
+    if (!native) fireEvent.click(screen.getByRole("button"));
+    const role = native ? "option" : "menuitemradio";
+    expect(screen.queryByRole(role, { name: /Sonnet/ })).toBeNull();
+    expect(screen.getByRole(role, { name: /Grok/ })).toBeTruthy();
+  } finally {
+    cleanup();
+    setProviderVisible("anthropic", true);
+  }
 });

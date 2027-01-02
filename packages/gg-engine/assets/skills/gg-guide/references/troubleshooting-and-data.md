@@ -88,7 +88,7 @@ Common error headlines and what to do:
 - "<provider> usage limit reached": wait for the reset shown in **Details**, or switch to another provider or model with the picker next to the notice. If the provider also has an API key saved, GG uses the key until the subscription resets.
 - "<provider> is limiting requests": wait a moment, then try again.
 - "<provider> sign-in needs attention": reconnect the account in the AI Providers settings.
-- "Couldn't reach the provider": check your internet connection, then try again.
+- "Couldn't reach the provider": GG retries a dropped OpenAI Responses stream with a fresh connection each time. For other providers it refreshes the connection after two consecutive failures before a reply starts. Other chats keep running. If the error persists, check your connection and try again.
 - "The response kept stalling": try again, ask for smaller pieces of work, or pick another model.
 - "Something went wrong": open **Details**. If it says the tool input was too large or repeatedly empty after two retries, the failed call didn't run. Continue in the same chat and ask for one file or edit at a time, or switch models.
 - "This conversation is too large": compact the conversation or send a smaller request.

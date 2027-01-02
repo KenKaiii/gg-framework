@@ -167,8 +167,9 @@ export function useSmoothText(text: string, holdPartial = false): SmoothText {
     a.shown = text;
     setRevealed(text);
     setAnimating(false);
-    setSettledLength(text.length);
-  }, [text]);
+    // A finished history row has no word effects to retire on reattachment.
+    if (holdPartial || animating) setSettledLength(text.length);
+  }, [text, holdPartial, animating]);
 
   useEffect(() => {
     const a = anim.current;

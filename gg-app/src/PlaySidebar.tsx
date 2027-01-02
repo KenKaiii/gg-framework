@@ -11,6 +11,7 @@ import { Pill } from "./settings-ui";
 import { useContextMenu, type MenuEntry } from "./ContextMenu";
 import { DotCritter, moodFor } from "./DotCritter";
 import { Icon } from "./Icon";
+import { matchesSession } from "./session-search";
 import { SideTop } from "./SideTop";
 import { NEW_LABEL } from "./IconRail";
 import { StatusGlyph } from "./StatusGlyph";
@@ -66,7 +67,7 @@ export function coderUnread(
   return requests.filter((r) => r.channelId === channel.id && rowOf(channel, r) === coder).length;
 }
 
-/** A row's second line, and the mark in front of it: turning while it runs, `?` while it asks. */
+/** A row's second line, and the mark in front of it: turning while it runs, a reply bubble while it asks. */
 interface Preview {
   readonly text: string;
   readonly mark?: "run" | "ask";
@@ -114,6 +115,7 @@ export interface PlaySidebarProps {
   /** Why the channels couldn't load, with a retry; null while they load or once they have. */
   readonly loadError?: string | null;
   readonly onRetry?: () => void;
+  readonly header?: React.ReactNode;
   /** The list's foot, e.g. the app update key, as in Code's sidebar. */
   readonly footer?: React.ReactNode;
   /** The New channel row at the top (the rail's + while this list is beside it). */
@@ -131,6 +133,7 @@ export function PlaySidebar({
   onOpenProjects,
   loadError = null,
   onRetry,
+  header,
   footer,
   onNewChannel,
 }: PlaySidebarProps): React.ReactElement {
@@ -155,11 +158,30 @@ export function PlaySidebar({
     ),
   );
   const groups = channels.flatMap((c) => {
-    const hit = !q || `${c.name} ${c.lead.name} team lead`.toLowerCase().includes(q);
+    const name = `${c.name} ${c.lead.name} team lead`;
+    const hit = !q || name.toLowerCase().includes(q);
     const leadCount = leadUnread(c, requests);
-    const showLead = hit;
+    const showLead =
+      hit ||
+      matchesSession(
+        {
+          title: name,
+          status:
+            leadCount || c.status === "asking" ? "ask" : c.status === "working" ? "run" : "idle",
+        },
+        q,
+      );
     const coders = c.coders.filter(
-      (k) => hit || `${folderName(k.project)} coder`.toLowerCase().includes(q),
+      (k) =>
+        hit ||
+        matchesSession(
+          {
+            title: `${folderName(k.project)} coder ${k.title} ${k.status}`,
+            status: k.status === "working" ? "run" : k.status === "asking" ? "ask" : "idle",
+          },
+          q,
+        ) ||
+        (k.status === "queued" && q === "waiting"),
     );
     return showLead || coders.length > 0 ? [{ c, leadCount, showLead, coders }] : [];
   });
@@ -232,14 +254,9 @@ export function PlaySidebar({
         searchLabel="Search channels and coders"
         query={query}
         onQuery={setQuery}
-        onSearchKeyDown={(e) => {
-          if (e.key !== "Escape") return;
-          e.stopPropagation();
-          if (query) setQuery("");
-          else e.currentTarget.blur();
-        }}
       />
       <div className="side-scroll play-list">
+        {header}
         {state === null && loadError ? (
           <div className="side-note play-load-error" role="alert">
             <p>Couldn't load the channels: {loadError}</p>

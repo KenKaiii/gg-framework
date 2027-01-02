@@ -1,8 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { PlayCritter, PlayTint } from "./agent";
 import type { SilhouetteAlign } from "./critter-silhouette";
 import { FILL_SCALE } from "./DotCritter";
-import { TINT_FALLBACK, drawDots, motionFor } from "./dot-critter";
+import { TINT_FALLBACK, drawCritter, motionFor, type CritterMood } from "./dot-critter";
 import { heatRgb, mixRgb, tokenRgb, useThemeName } from "./studio-ink";
 import { studioMotionAllowed, subscribeTick } from "./studio-ticker";
 
@@ -13,6 +13,7 @@ export interface CritterMarkProps {
   readonly size: number;
   /** Walks (and hoppers hop) only while its project has a working session. */
   readonly walking: boolean;
+  readonly resting?: Exclude<CritterMood, "working" | "needs">;
   readonly align?: SilhouetteAlign;
   /** Set for a meaningful image; otherwise the mark is decoration. */
   readonly label?: string;
@@ -43,7 +44,7 @@ const KIN: readonly (readonly PlayTint[])[] = [
 const kinOf = (t: PlayTint): readonly PlayTint[] => KIN.find((k) => k.includes(t)) ?? [t];
 
 /**
- * A critter's dot-matrix look and colour, fixed by its key (a critter id, or a
+ * A critter's Softie look and colour, fixed by its key (a critter id, or a
  * project's folder). `avoid`: a colour whose family it must not wear, so it never passes for that teammate.
  */
 export function dotLookFor(id: string, avoid?: PlayTint): PlayCritter {
@@ -101,11 +102,12 @@ function unlike(own: PlayTint, avoid: PlayTint): PlayTint {
   return TINTS[i] as PlayTint;
 }
 
-/** A critter as a Dot matrix creature in its own colour, drawn on canvas. */
+/** A critter as a Softie in its own colour, drawn on canvas. */
 export function CritterMark({
   critter,
   size: box,
   walking,
+  resting = "idle",
   align = "center",
   label,
   alpha,
@@ -118,14 +120,13 @@ export function CritterMark({
   const ref = useRef<HTMLCanvasElement>(null);
   const theme = useThemeName();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const cv = ref.current;
     const g = cv?.getContext("2d");
     if (!cv || !g) return;
     const dpr = Math.max(1, Math.round(window.devicePixelRatio || 1));
     cv.width = size * dpr;
     cv.height = size * dpr;
-    // Play's dot-matrix creature in its own colour: Code's critters are the same breed.
     const look = dotLookFor(critter);
     const own = tokenRgb(`--play-${look.tint}`, TINT_FALLBACK[look.tint]);
     const rgb = heat > 0 ? mixRgb(own, heatRgb(), heat) : inkToken ? tokenRgb(inkToken, own) : own;
@@ -140,13 +141,13 @@ export function CritterMark({
       // Standing on a line: the feet (y 30) move to the box's bottom edge.
       if (align === "bottom") g.translate(0, 2);
       // At rest it stands still but keeps its glint; only walking moves the body.
-      drawDots(g, look, size, walking ? "working" : "idle", t, rgb, still, habit, walking);
+      drawCritter(g, look, size, walking ? "working" : resting, t, rgb, still, habit, walking);
     };
-    paint(0);
+    paint(still ? 0 : performance.now() / 1000);
     // At rest it stands still but keeps its glint; only walking moves the body.
     if (still) return;
     return subscribeTick(paint);
-  }, [critter, size, walking, align, alpha, heat, inkToken, theme]);
+  }, [critter, size, walking, resting, align, alpha, heat, inkToken, theme]);
 
   return (
     <canvas

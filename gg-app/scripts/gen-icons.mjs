@@ -104,6 +104,9 @@ const ICONS = {
   unlink: "minus-circle",
   // The rail's What's new key.
   gift: "gift",
+  photo: "photo",
+  appearance: "circle-lefthalf-fill",
+  restore: "arrow-counterclockwise",
 };
 
 function loadIcons(path) {

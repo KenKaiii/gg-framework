@@ -77,13 +77,33 @@ describe("ShellBlock", () => {
     expect(pre?.textContent?.startsWith("line 1\n")).toBe(true);
   });
 
-  it("shows error output apart and copies plain text", () => {
+  it("shortens successful output after the run without shortening the copy", async () => {
+    const output = "one\ntwo\nthree\nfour\nfive";
+    const writeText = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText } });
+    const item = { ...base, runId: "short", output };
+    const { rerender } = render(<ShellBlock item={{ ...item, status: "running" }} />);
+    const pre = document.querySelector(".shell-run-out");
+    expect(pre?.textContent).toBe(output);
+    rerender(<ShellBlock item={{ ...item, exitCode: 0 }} />);
+    expect(pre?.textContent).toBe("three\nfour\nfive");
+    fireEvent.click(screen.getByRole("button", { name: "Copy output" }));
+    expect(writeText).toHaveBeenCalledWith(output);
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show all 5 lines" }));
+    expect(pre?.textContent).toBe(output);
+    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+    expect(pre?.textContent).toBe("three\nfour\nfive");
+  });
+
+  it("shows error output apart and copies plain text", async () => {
     const writeText = vi.fn(async () => {});
     Object.assign(navigator, { clipboard: { writeText } });
     render(<ShellBlock item={{ ...base, output: `ok\n${ERR("boom\n")}`, exitCode: 1 }} />);
     expect(document.querySelector(".shell-run-err")?.textContent).toBe("boom");
     fireEvent.click(screen.getByRole("button", { name: "Copy output" }));
     expect(writeText).toHaveBeenCalledWith("ok\nboom");
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
   });
 
   it("offers Stop while running", () => {

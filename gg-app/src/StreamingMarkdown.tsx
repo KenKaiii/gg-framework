@@ -28,12 +28,16 @@ export function StreamingMarkdown({
     if (revealed.length > settledLength) return;
     // Keep word elements stable, but consume their CSS effects after a hidden
     // screen returns. Later words mount normally and retain their own feedback.
-    for (const word of contentRef.current?.querySelectorAll(".md-word") ?? []) {
-      for (const animation of word.getAnimations?.({ subtree: true }) ?? []) animation.cancel();
-    }
+    const words = contentRef.current?.querySelectorAll(".md-word") ?? [];
+    const effects = [...words].flatMap((word) => word.getAnimations?.({ subtree: true }) ?? []);
+    for (const effect of effects) effect.cancel();
   }, [revealed, settledLength]);
+  // The transcript pins a restored batch once; only subsequent text changes need their own pin.
+  const lastRevealed = useRef(revealed);
   useLayoutEffect(() => {
-    onGrow?.();
+    if (!onGrow || lastRevealed.current === revealed) return;
+    lastRevealed.current = revealed;
+    onGrow();
   }, [revealed, onGrow]);
   // While it is still arriving (or still being revealed), close the unfinished
   // markdown at its tail so `**He` shows as bold "He", not asterisks that snap

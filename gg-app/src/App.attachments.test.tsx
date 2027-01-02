@@ -90,13 +90,36 @@ async function setup(
         if (stateCalls <= stateFailures) return Promise.reject(new Error("session not found"));
         return state;
       case "agent_models":
-        return { models: [{ id: state.model, provider: state.provider }] };
+        return {
+          models: [
+            { id: state.model, provider: state.provider, name: "Sonnet" },
+            {
+              id: "fast",
+              name: "Fast",
+              provider: state.provider,
+              billing: { paid: true, label: "paid", detail: "Bills usage credits." },
+            },
+          ],
+        };
       case "agent_commands":
         return { commands: [] };
       case "agent_tasks":
         return { tasks: [] };
       case "agent_history":
         return { history: [] };
+      case "agent_files":
+        return { files: [] };
+      case "agent_conversation_references": {
+        const source = "a".repeat(64);
+        const turn = "b".repeat(64);
+        return (payload as { source: string | null }).source
+          ? {
+              selection: { source, turn, role: "assistant", text: "Use SQLite" },
+              previous: null,
+              next: null,
+            }
+          : { conversations: [{ source, title: "Database choice" }] };
+      }
       case "agent_prompt":
         sends(payload);
         if (promptFails) return Promise.reject(new Error("connection refused"));
@@ -188,6 +211,10 @@ describe("composer attachments", () => {
       drained: "check image",
       draft: {
         ids: ["q1"],
+        conversationTurns: [
+          { source: "a", turn: "b", role: "user", text: "Initial plan" },
+          { source: "a", turn: "c", role: "assistant", text: "Final plan" },
+        ],
         attachments: [{ kind, name, mediaType, chunks: [data.slice(0, 4), data.slice(4)] }],
       },
     });
@@ -204,6 +231,8 @@ describe("composer attachments", () => {
     expect(cancel).toHaveBeenCalledOnce();
     act(() => emit({ type: "queued", data: { count: 0, messages: [], returnedIds: ["q1"] } }));
     await waitFor(() => expect(input.value).toBe("still typing\n\ncheck image"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Conversation: Initial plan" }));
+    expect(screen.getByRole("button", { name: "Remove Conversation: Final plan" })).toBeTruthy();
     expect(document.querySelector(".attach-thumb")?.getAttribute("src")).toBe(image.previewUrl);
     expect(screen.queryByLabelText("Open attached image")).toBeNull();
   });
@@ -444,4 +473,118 @@ describe("composer attachments", () => {
       ),
     );
   });
+});
+
+describe("Send next with a model", () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  it("keeps Send next out of the composer and restores text and media if Enter fails", async () => {
+    const change = vi.spyOn(agent, "switchModel");
+    const { input, sends } = await setup(true, { promptFails: true });
+    fireEvent.change(input, { target: { value: "inspect" } });
+    expect(screen.queryByRole("button", { name: "Send next" })).toBeNull();
+    paste(input);
+    await screen.findByLabelText("Remove screenshot.png");
+    expect(screen.queryByRole("button", { name: "Send next" })).toBeNull();
+    expect(screen.getByTitle("Stop the run")).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await screen.findByText("Your message wasn't sent")).toBeTruthy();
+    expect(sends).toHaveBeenCalledExactlyOnceWith({
+      text: "inspect",
+      attachments: [attachments.toWire(image)],
+      meta: null,
+    });
+    expect(input.value).toBe("inspect");
+    expect(screen.getByLabelText("Remove screenshot.png")).toBeTruthy();
+    expect(screen.queryByLabelText("Open attached image")).toBeNull();
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it("keeps a paused image across run_end and edits, retries and reselects by id", async () => {
+    const { input, sends, emit } = await setup(true);
+    const update = vi.spyOn(agent, "updateQueuedNext").mockResolvedValue(true);
+    const cancel = vi.spyOn(agent, "cancelQueued").mockResolvedValue(true);
+    const mode = vi.spyOn(agent, "setQueuedMode").mockResolvedValue(true);
+    paste(input);
+    await screen.findByLabelText("Remove screenshot.png");
+    expect(screen.queryByRole("button", { name: "Send next" })).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(screen.queryByLabelText("Remove screenshot.png")).toBeNull());
+    expect(sends).toHaveBeenCalledExactlyOnceWith({
+      text: "",
+      attachments: [attachments.toWire(image)],
+      meta: null,
+    });
+    const entry = { id: "q", text: "" };
+    act(() => emit({ type: "queued", data: { count: 1, messages: [entry] } }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send next" }));
+    expect(mode).toHaveBeenCalledExactlyOnceWith("q", "next");
+    act(() => emit({ type: "queued", data: { count: 1, messages: [{ ...entry, next: true }] } }));
+    fireEvent.click(await screen.findByText("Choose model"));
+    fireEvent.click(await screen.findByRole("option", { name: /Sonnet/ }));
+    const model = "claude-sonnet-4-6";
+    expect(update).toHaveBeenCalledExactlyOnceWith("q", { model });
+    const queued = { ...entry, next: true, model };
+    act(() => {
+      emit({ type: "queued", data: { count: 1, messages: [queued] } });
+      emit({ type: "run_end", data: {} });
+      emit({
+        type: "queued",
+        data: { count: 1, messages: [{ ...queued, modelError: "Model unavailable" }] },
+      });
+    });
+    expect(await screen.findByText("Model unavailable")).toBeTruthy();
+    expect(screen.queryByText("Steer")).toBeNull();
+    expect(screen.queryByText("Send now")).toBeNull();
+    fireEvent.click(screen.getByText("Retry"));
+    expect(update).toHaveBeenLastCalledWith("q", {});
+    fireEvent.click(screen.getByText("Edit"));
+    fireEvent.change(screen.getByLabelText("Queued message"), { target: { value: "caption" } });
+    fireEvent.click(screen.getByText("Save and retry"));
+    expect(update).toHaveBeenLastCalledWith("q", { text: "caption" });
+    act(() =>
+      emit({ type: "queued", data: { count: 1, messages: [{ ...queued, text: "caption" }] } }),
+    );
+    expect(await screen.findByText("caption", { selector: ".user-msg.queued" })).toBeTruthy();
+    expect(screen.getByLabelText("Open attached image")).toBeTruthy();
+    fireEvent.click(screen.getByText("Change model"));
+    fireEvent.click(await screen.findByText("Use session model"));
+    expect(update).toHaveBeenLastCalledWith("q", { model: null });
+    fireEvent.click(screen.getByText("Change model"));
+    update.mockClear();
+    fireEvent.click(await screen.findByRole("option", { name: /Fast/ }));
+    expect(update).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByText("Use it and pay"));
+    expect(sends).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenLastCalledWith("q", { model: "fast", confirmPaid: true });
+    expect(cancel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("Cancel queued message"));
+    expect(cancel).toHaveBeenCalledWith("q");
+  });
+});
+
+it("previews a turn, sends only its identity and restores a removable chip on rejection", async () => {
+  const { input, sends } = await setup(false, { promptFails: true });
+  fireEvent.change(input, { target: { value: "Use this @" } });
+  fireEvent.click(await screen.findByRole("option", { name: /Conversation…/ }));
+  fireEvent.click(await screen.findByText("Database choice"));
+  expect(await screen.findByText("Use SQLite")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Attach turn" }));
+  expect(input.value.trim()).toBe("Use this");
+  fireEvent.click(screen.getByTitle("Send"));
+  await waitFor(() =>
+    expect(sends).toHaveBeenCalledWith({
+      text: "Use this",
+      attachments: [],
+      meta: { conversationReference: { source: "a".repeat(64), turn: "b".repeat(64) } },
+    }),
+  );
+  await waitFor(() => expect(input.value.trim()).toBe("Use this"));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove Conversation: Use SQLite" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: /Remove Conversation:/ })).toBeNull(),
+  );
 });

@@ -8,9 +8,51 @@ vi.mock("./agent", () => ({
   subscribe: () => () => {},
 }));
 
+import { getFeatureMap, type FeatureMapSnapshot } from "./agent";
 import { useFeatureMap } from "./useFeatureMap";
 
 describe("useFeatureMap", () => {
+  it("clears the outgoing map and ignores a late reload from another session", async () => {
+    localStorage.clear();
+    const first: FeatureMapSnapshot = {
+      state: "ready",
+      checkedAt: "today",
+      reason: null,
+      commit: "a",
+      scanned: 1,
+      truncated: false,
+      features: [],
+      rules: [],
+      buildPrompt: "Build",
+    };
+    let finish!: (value: FeatureMapSnapshot) => void;
+    vi.mocked(getFeatureMap)
+      .mockResolvedValueOnce(first)
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+    const { result, rerender } = renderHook(
+      (session: string) =>
+        useFeatureMap({
+          enabled: true,
+          cwd: "/work/shop",
+          running: false,
+          session,
+          onSend: () => true,
+        }),
+      { initialProps: "a" },
+    );
+    await act(async () => result.current.setOpen(true));
+    expect(result.current.snapshot).toEqual(first);
+    act(() => result.current.reload());
+    rerender("b");
+    expect(result.current.snapshot).toBeNull();
+    await act(async () => finish(first));
+    expect(result.current.snapshot).toBeNull();
+  });
+
   // Regression: two windows on one project showed different panels until one switched project.
   it("follows another window opening or closing the same project's map", () => {
     localStorage.clear();

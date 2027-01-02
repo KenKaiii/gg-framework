@@ -195,3 +195,31 @@ export async function getGitOverview(
     changes,
   };
 }
+
+export async function getIssueReport(repo: string, number: number) {
+  const [owner, name] = repo.split("/");
+  // The issue field (unlike REST /issues) cannot return a pull request.
+  const query = `query($owner:String!, $name:String!, $number:Int!) {
+    repository(owner:$owner, name:$name) { issue(number:$number) { number url title body } }
+  }`;
+  const raw = await gh([
+    "api",
+    "graphql",
+    "--hostname",
+    "github.com",
+    "-f",
+    `query=${query}`,
+    "-f",
+    `owner=${owner}`,
+    "-f",
+    `name=${name}`,
+    "-F",
+    `number=${number}`,
+  ]);
+  const issue = z
+    .object({ number: z.literal(number), url: z.string(), title: z.string(), body: z.string() })
+    .parse(JSON.parse(raw).data.repository.issue);
+  if (issue.url.toLowerCase() !== `https://github.com/${repo}/issues/${number}`)
+    throw new Error("Issue identity changed");
+  return { title: issue.title.slice(0, 512), body: issue.body.slice(0, 24000) };
+}

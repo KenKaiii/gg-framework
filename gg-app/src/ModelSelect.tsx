@@ -3,6 +3,7 @@ import { theme } from "./theme";
 import { FloatingSurface } from "./FloatingSurface";
 import { useScrollEdges } from "./popover";
 import { droppedBrand, modelDisplayName, modelShortName } from "./model-name";
+import { RESTORE_PROVIDERS, useVisibleModels } from "./provider-visibility";
 import { groupByProvider } from "./provider-labels";
 import { supportsNativeSelectPopup } from "./platform";
 import type { ModelOption } from "./agent";
@@ -116,7 +117,12 @@ export function ModelSelect({
   const following = Boolean(onSelectFollow && followActive);
   const value = following ? FOLLOW_VALUE : currentModel;
   const known = models.some((model) => model.id === currentModel);
-  const unavailable = Boolean(disabled || models.length === 0);
+  const visible = useVisibleModels(models);
+  const selectable = visible.filter(
+    (model) => model.billing?.paid !== true || model.id === currentModel,
+  );
+  const allHidden = visible.length < models.length && selectable.length === 0;
+  const unavailable = Boolean(disabled || models.length === 0 || (allHidden && !onSelectFollow));
   // A locked picker has to SAY it is locked. Both controls render the model as
   // plain footer text, so without this the disabled state is invisible: the
   // label looks identical, the click does nothing, and the tooltip still
@@ -125,11 +131,13 @@ export function ModelSelect({
   // is in flight), so name the reason instead of going quietly inert.
   const unavailableReason = disabled
     ? "Can't switch models while the agent is running — cancel the run or wait for it to finish"
-    : models.length === 0
-      ? loadFailed
-        ? "Couldn't load models from the agent. Reopen the project to try again."
-        : "No models available yet — still connecting to the agent"
-      : null;
+    : allHidden
+      ? RESTORE_PROVIDERS
+      : models.length === 0
+        ? loadFailed
+          ? "Couldn't load models from the agent. Reopen the project to try again."
+          : "No models available yet — still connecting to the agent"
+        : null;
   // One group per provider company, in registry order, with Local pinned last
   // (it's the user's own machine, not an account, and its length depends on what
   // they've pulled). A flat list of 40+ models across a dozen vendors is
@@ -137,9 +145,7 @@ export function ModelSelect({
   // This compact picker has no "spend real money" confirmation step, so it never
   // offers a paid model (Claude fast mode) unless it's already the current one.
   // Switching onto one goes through the deck's model panel, which asks first.
-  const groups = groupByProvider(
-    models.filter((model) => model.billing?.paid !== true || model.id === currentModel),
-  );
+  const groups = groupByProvider(selectable);
   const activeLocal = models.find((model) => model.id === currentModel && model.local);
   // Which machine/server is answering matters when a local model is active.
   const triggerTitle =
@@ -256,10 +262,12 @@ export function ModelSelect({
           title={triggerTitle}
           data-tip="split"
           aria-label={title}
+          aria-description={allHidden ? RESTORE_PROVIDERS : undefined}
           onChange={(event) => {
             const next = event.target.value;
             if (next === FOLLOW_VALUE) onSelectFollow?.();
-            else if (next) onSelect(next);
+            else if (selectable.some((m) => m.id === next && m.supportsTools !== false))
+              onSelect(next);
           }}
         >
           {value === "" && (
@@ -272,6 +280,11 @@ export function ModelSelect({
               {following
                 ? `Follow ${followLabel} (${modelDisplayName(models, currentModel)})`
                 : `Follow ${followLabel}`}
+            </option>
+          )}
+          {known && !following && !selectable.some((m) => m.id === currentModel) && (
+            <option hidden disabled value={currentModel}>
+              {modelDisplayName(models, currentModel)}
             </option>
           )}
           {!known && currentModel !== "" && <option value={currentModel}>{currentModel}</option>}
@@ -306,6 +319,7 @@ export function ModelSelect({
         disabled={unavailable}
         title={triggerTitle}
         data-tip="split"
+        aria-description={allHidden ? RESTORE_PROVIDERS : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -334,6 +348,7 @@ export function ModelSelect({
               {title}
             </div>
             <div ref={scrollRef} className="pop-scroll model-menu-scroll" onScroll={onScroll}>
+              {allHidden && <p role="status">{RESTORE_PROVIDERS}</p>}
               {onSelectFollow && (
                 <button
                   className="model-menu-item model-menu-follow"

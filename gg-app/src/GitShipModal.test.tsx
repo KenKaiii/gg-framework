@@ -1,15 +1,21 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { Profiler } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
+  getGitMergeImpact,
+  getGitReview,
   getGitShipState,
   shipGitChanges,
   writeGitCommitMessage,
+  type GitReview,
   type GitShipStatus,
 } from "./agent";
 import { GitShipModal, ShipButton, ShipMenu, shipFixPrompt, shippedToast } from "./GitShipModal";
 
 vi.mock("./agent", () => ({
+  getGitMergeImpact: vi.fn(),
+  getGitReview: vi.fn(),
   getGitShipState: vi.fn(),
   shipGitChanges: vi.fn(),
   writeGitCommitMessage: vi.fn(),
@@ -17,9 +23,37 @@ vi.mock("./agent", () => ({
 }));
 vi.mock("./sounds", () => ({ playSound: vi.fn() }));
 
+const reviewMock = vi.mocked(getGitReview);
 const stateMock = vi.mocked(getGitShipState);
 const shipMock = vi.mocked(shipGitChanges);
 const messageMock = vi.mocked(writeGitCommitMessage);
+
+const login = {
+  path: "src/login.ts",
+  patch: "diff --git a/src/login.ts b/src/login.ts\n@@ -1 +1 @@\n-old\n+  login();  \n",
+};
+const other = { path: "other file", previous: "old name", patch: "unrelated staged work" };
+const selected = { paths: [login.path], fingerprint: "one-file-fingerprint" };
+const one: GitReview = { files: [login], selection: selected };
+const both: GitReview = {
+  files: [login, other],
+  selection: { paths: [login.path, other.path], fingerprint: "both-fingerprint" },
+};
+const unstaged = { ...both, selection: { ...both.selection, worktree: "b".repeat(40) } };
+
+beforeEach(() => {
+  reviewMock.mockReset().mockResolvedValue(one);
+});
+
+async function readyToCommit() {
+  await screen.findByText("1 staged file");
+  expect(screen.queryByRole("checkbox", { name: login.path })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Selected patch" })).toBeNull();
+}
+
+function commitRow() {
+  return screen.getByRole("button", { name: /^Commit & push to main/ }) as HTMLButtonElement;
+}
 
 function status(over: Partial<GitShipStatus["action"]> = {}): GitShipStatus {
   return {
@@ -92,82 +126,144 @@ describe("ShipMenu", () => {
     renderMenu({ status: { ...status(), proof: { publish: false, latest } } });
     const box = screen.getByRole("checkbox", { name: /Add the Proof to the pull request/ });
     expect(screen.getByText(/"Login works", passed/)).toBeTruthy();
+    await readyToCommit();
     fireEvent.click(box);
     expect(setShipProofPublish).toHaveBeenCalledWith(true);
     expect((box as HTMLInputElement).checked).toBe(true);
   });
 
-  it("shows no Proof row without a recent Proof", () => {
+  it("shows no Proof row without a recent Proof", async () => {
     renderMenu();
+    await readyToCommit();
     expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /Add the Proof/ })).toBeNull();
   });
 
-  it("opens ready, writing nothing, and commits with what the user typed", () => {
+  it("commits all working changes without a manual stage or duplicate preview", async () => {
+    reviewMock.mockResolvedValueOnce(unstaged);
     const props = renderMenu();
-    expect(screen.getByRole("dialog", { name: "3 changed files" })).toBeDefined();
-    expect(messageMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Commit" })).toBeTruthy();
+    expect(screen.getByText("Checking changes…")).toBeTruthy();
+    expect(commitRow().disabled).toBe(true);
     const box = screen.getByRole("textbox", { name: "Commit message" });
-    expect((box as HTMLTextAreaElement).value).toBe("");
     fireEvent.change(box, { target: { value: "Fix login redirect" } });
-    fireEvent.click(screen.getByRole("button", { name: /^Commit & push to main/ }));
-    expect(props.onRun).toHaveBeenCalledWith("Fix login redirect", false);
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    expect(props.onRun).not.toHaveBeenCalled();
+    await screen.findByText("2 changed files");
+    expect(reviewMock.mock.calls).toEqual([["commit"]]);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText(login.path)).toBeNull();
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(screen.queryByText(login.patch)).toBeNull();
+    expect(commitRow().textContent).toContain("All changes");
+    expect(messageMock).not.toHaveBeenCalled();
+    fireEvent.click(commitRow());
+    expect(props.onRun).toHaveBeenCalledExactlyOnceWith(
+      "Fix login redirect",
+      false,
+      unstaged.selection,
+    );
   });
 
-  it("lets a blank message through for GG to write", () => {
+  it("submits the full working tree with a blank message even when the diff exceeds the review limit", async () => {
+    const selection = { ...unstaged.selection, whole: true as const };
+    reviewMock.mockResolvedValueOnce({
+      files: unstaged.files.map((f) => ({ ...f, patch: "" })),
+      selection,
+      commitPatch: null,
+    });
+    const props = renderMenu({ onReviewAndCommit: vi.fn() });
+    expect(screen.queryByRole("button", { name: /Review changes/ })).toBeNull();
+    await screen.findByText("2 changed files");
+    expect(screen.queryByRole("button", { name: /Review changes/ })).toBeNull();
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: /^Review & commit/ }).disabled,
+    ).toBe(false);
+    fireEvent.click(commitRow());
+    expect(props.onRun).toHaveBeenCalledExactlyOnceWith("", false, selection);
+  });
+
+  it("lets a blank message through for GG to write only with a reviewed selection", async () => {
     const props = renderMenu();
     expect(screen.getByPlaceholderText("Message, or leave blank and GG writes it")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: /^Commit & push to main/ }));
-    expect(props.onRun).toHaveBeenCalledWith("", false);
+    await readyToCommit();
+    fireEvent.click(commitRow());
+    expect(props.onRun).toHaveBeenCalledWith("", false, selected);
   });
 
-  it("runs on Cmd+Enter from the message, and leaves a plain Enter as a new line", () => {
+  it("runs on Cmd+Enter only after preview, and leaves a plain Enter as a new line", async () => {
     const props = renderMenu();
     const box = screen.getByRole("textbox", { name: "Commit message" });
     fireEvent.change(box, { target: { value: "Fix login" } });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    expect(props.onRun).not.toHaveBeenCalled();
+    await readyToCommit();
     fireEvent.keyDown(box, { key: "Enter" });
     expect(props.onRun).not.toHaveBeenCalled();
     fireEvent.keyDown(box, { key: "Enter", metaKey: true });
-    expect(props.onRun).toHaveBeenCalledWith("Fix login", false);
+    expect(props.onRun).toHaveBeenCalledWith("Fix login", false, selected);
   });
 
-  it("opens a PR from a new branch instead", () => {
+  it("opens a PR from a new branch only for the reviewed files", async () => {
     const props = renderMenu();
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "Fix login" } });
-    fireEvent.click(screen.getByRole("button", { name: /^Open a PR instead/ }));
-    expect(props.onRun).toHaveBeenCalledWith("Fix login", true);
+    const pr = screen.getByRole("button", { name: /^Open a PR instead/ }) as HTMLButtonElement;
+    expect(pr.disabled).toBe(true);
+    await readyToCommit();
+    fireEvent.click(pr);
+    expect(props.onRun).toHaveBeenCalledWith("Fix login", true, selected);
   });
 
-  it("puts the agent's review first, where Enter lands", () => {
-    const onReview = vi.fn();
-    const props = renderMenu({ onReview });
+  it("puts the full workflow first and runs it on Enter, not direct Git", async () => {
+    const onReviewAndCommit = vi.fn();
+    const props = renderMenu({
+      onReviewAndCommit,
+      style: { visibility: "visible" },
+    });
+    await readyToCommit();
+    const first = screen.getByRole("button", { name: /^Review & commit/ });
+    expect(first.textContent).toContain("/commit");
+    expect(first.textContent).toContain("all changes");
+    const list = first.parentElement!;
+    expect(document.activeElement).toBe(list);
+    fireEvent.keyDown(list, { key: "Enter" });
+    expect(onReviewAndCommit).toHaveBeenCalledOnce();
+    expect(props.onRun).not.toHaveBeenCalled();
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(first);
+  });
+
+  it("focuses the message rather than sending from the list without a workflow", async () => {
+    const props = renderMenu();
     const rows = screen.getAllByRole("button").filter((b) => b.classList.contains("ship-row"));
     expect(rows.map((r) => r.firstChild?.textContent)).toEqual([
-      "Review & commit",
       "Commit & push to main",
       "Open a PR instead",
     ]);
-    expect(rows[0]?.textContent).toContain("GG checks and reviews it, then pushes");
-    // Opened by a click: no row is lit, the list holds focus and Enter runs the first row.
     const list = rows[0]?.parentElement as HTMLElement;
-    expect(list.hasAttribute("data-pop-focus")).toBe(true);
+    const box = screen.getByRole("textbox");
+    expect(box.hasAttribute("data-pop-focus")).toBe(true);
     expect(rows.some((r) => r.hasAttribute("data-pop-focus"))).toBe(false);
-    expect(screen.getByRole("textbox").hasAttribute("data-pop-focus")).toBe(false);
     fireEvent.keyDown(list, { key: "Enter" });
-    expect(onReview).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(list, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(rows[0]);
+    expect(document.activeElement).toBe(box);
+    fireEvent.click(rows[0]);
+    expect(props.onRun).not.toHaveBeenCalled();
+    await readyToCommit();
+    expect(document.activeElement).toBe(box);
     expect(props.onRun).not.toHaveBeenCalled();
   });
 
-  it("lands on the review row itself when opened from the keyboard", () => {
-    renderMenu({ onReview: vi.fn(), keyboard: true });
-    const review = screen.getByRole("button", { name: /^Review & commit/ });
-    expect(review.hasAttribute("data-pop-focus")).toBe(true);
-    expect(review.parentElement?.hasAttribute("data-pop-focus")).toBe(false);
+  it("starts on the message instead of a disabled action when opened from the keyboard", async () => {
+    renderMenu({ keyboard: true });
+    expect(commitRow().disabled).toBe(true);
+    expect(commitRow().hasAttribute("data-pop-focus")).toBe(false);
+    expect(screen.getByRole("textbox").hasAttribute("data-pop-focus")).toBe(true);
+    await readyToCommit();
   });
 
-  it("gives every row the keys' dust fill and a beat in the entrance", () => {
-    renderMenu({ onReview: vi.fn() });
+  it("gives every row the keys' dust fill and a beat in the entrance", async () => {
+    renderMenu({ onReviewAndCommit: vi.fn() });
+    await readyToCommit();
     const rows = screen.getAllByRole("button").filter((b) => b.classList.contains("ship-row"));
     expect(rows.every((r) => r.hasAttribute("data-dust") && r.classList.contains("pop-row"))).toBe(
       true,
@@ -176,14 +272,17 @@ describe("ShipMenu", () => {
     expect(screen.getByRole("dialog").classList.contains("studio")).toBe(true);
   });
 
-  it("starts in the message when there is no review to offer", () => {
+  it("still starts on the message when there is no review to offer", async () => {
     renderMenu();
-    expect(screen.queryByRole("button", { name: /^Review & commit/ })).toBeNull();
+    await readyToCommit();
+    expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
     expect(screen.getByRole("textbox").hasAttribute("data-pop-focus")).toBe(true);
+    expect(commitRow().parentElement?.hasAttribute("data-pop-focus")).toBe(false);
   });
 
-  it("walks the rows with the arrow keys, wrapping round", () => {
-    renderMenu({ onReview: vi.fn() });
+  it("walks the rows with the arrow keys, wrapping round", async () => {
+    renderMenu({ onReviewAndCommit: vi.fn() });
+    await readyToCommit();
     const review = screen.getByRole("button", { name: /^Review & commit/ });
     const now = screen.getByRole("button", { name: /^Commit & push to main/ });
     const pr = screen.getByRole("button", { name: /^Open a PR instead/ });
@@ -198,8 +297,12 @@ describe("ShipMenu", () => {
     expect(document.activeElement).toBe(pr);
   });
 
-  it("asks for a message when AI couldn't write one", () => {
-    const props = renderMenu({ unwritten: true, onReview: vi.fn() });
+  it("asks for a message when AI couldn't write one", async () => {
+    const props = renderMenu({
+      unwritten: true,
+      onReviewAndCommit: vi.fn(),
+    });
+    await readyToCommit();
     expect(screen.getByRole("alert").textContent).toBe(
       "Couldn't write one with AI. Type one to commit.",
     );
@@ -210,48 +313,131 @@ describe("ShipMenu", () => {
     fireEvent.change(box, { target: { value: "Fix login" } });
     expect((go as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(go);
-    expect(props.onRun).toHaveBeenCalledWith("Fix login", false);
+    expect(props.onRun).toHaveBeenCalledWith("Fix login", false, selected);
+  });
+
+  it("retries an empty checkout and read errors without losing the typed message", async () => {
+    reviewMock
+      .mockResolvedValueOnce({ files: [], selection: { paths: [], fingerprint: "" } })
+      .mockRejectedValueOnce(new Error("Could not read the index"));
+    const props = renderMenu();
+    expect(await screen.findByText(/Nothing to commit/)).toBeTruthy();
+    expect(commitRow().disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Keep this" } });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText(/Could not read the index/);
+    expect(commitRow().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await readyToCommit();
+    expect(reviewMock.mock.calls).toEqual([["commit"], ["commit"], ["commit"]]);
+    expect(props.onRun).not.toHaveBeenCalled();
+    fireEvent.click(commitRow());
+    expect(props.onRun).toHaveBeenCalledExactlyOnceWith("Keep this", false, selected);
+  });
+
+  it("ignores a late snapshot from a previous checkout", async () => {
+    let finish!: (review: GitReview) => void;
+    reviewMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const props = renderMenu();
+    expect(commitRow().disabled).toBe(true);
+    cleanup();
+    reviewMock.mockResolvedValueOnce(unstaged);
+    const next = renderMenu({ revision: "new" });
+    await screen.findByText("2 changed files");
+    await act(async () => finish(one));
+    fireEvent.click(commitRow());
+    expect(props.onRun).not.toHaveBeenCalled();
+    expect(next.onRun).toHaveBeenCalledExactlyOnceWith("", false, unstaged.selection);
+  });
+
+  it.each([
+    ["extra file", { ...one, files: both.files }],
+    ["unrelated fingerprint paths", { ...one, selection: both.selection }],
+    ["missing patch", { ...one, files: [{ ...login, patch: "" }] }],
+    ["missing fingerprint", { ...one, selection: { ...selected, fingerprint: " " } }],
+    ["omitted changes", { ...one, omitted: "Patch too large" }],
+  ] as const)("rejects a partial or stale preview: %s", async (_why, invalid) => {
+    const onReviewAndCommit = vi.fn();
+    reviewMock.mockResolvedValueOnce({ ...invalid, files: [...invalid.files] });
+    const props = renderMenu({ onReviewAndCommit });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Incomplete patch|no longer matches/);
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(commitRow().disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /^Open a PR/ }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(screen.queryByRole("button", { name: /^Review changes/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Review & commit/ }));
+    expect(onReviewAndCommit).not.toHaveBeenCalled();
+    expect(props.onRun).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await readyToCommit();
   });
 
   it("pushes without asking for a message or offering a review", () => {
     const pushing = status({ kind: "push", label: "Push to main", canBranch: false });
     pushing.state.ahead = 2;
-    const props = renderMenu({ status: pushing, onReview: vi.fn() });
+    const props = renderMenu({
+      status: pushing,
+      onReviewAndCommit: vi.fn(),
+    });
     expect(screen.getByRole("dialog", { name: "2 unpushed commits" })).toBeDefined();
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Review & commit/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
+    expect(reviewMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /^Push to main/ }));
     expect(props.onRun).toHaveBeenCalledWith("", false);
   });
 
-  it("opens the changes from its heading", () => {
+  it("opens the changes from its heading", async () => {
     const props = renderMenu();
+    await readyToCommit();
     fireEvent.click(screen.getByRole("button", { name: "View changes" }));
     expect(props.onShowChanges).toHaveBeenCalled();
   });
 
-  it("has no View changes where the changes already show (the Git tab)", () => {
+  it("has no View changes where the changes already show (the Git tab)", async () => {
     renderMenu({ onShowChanges: undefined });
+    await readyToCommit();
     expect(screen.queryByRole("button", { name: "View changes" })).toBeNull();
   });
 });
 
 describe("GitShipModal", () => {
-  it("shows git's error and hands it to the agent", () => {
+  it("shows the exact Git error but offers no agent fallback for a commit", () => {
     const props = {
       status: status(),
       failure: { error: "The commit failed.", detail: "lint failed: a.ts" },
       onClose: vi.fn(),
+      onRetry: vi.fn(),
       onAskAgent: vi.fn(() => true),
     };
     render(<GitShipModal {...props} />);
     expect(screen.getByText("The commit failed.")).toBeDefined();
     expect(screen.getByText("lint failed: a.ts")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Ask GG to fix" }));
-    expect(props.onAskAgent).toHaveBeenCalledWith(
-      shipFixPrompt("Commit & push to main", "The commit failed.", "lint failed: a.ts"),
-      "Fix: Commit & push to main",
-    );
+    expect(screen.queryByRole("button", { name: /Ask GG/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Review again" }));
+    expect(props.onRetry).toHaveBeenCalledOnce();
+    expect(props.onAskAgent).not.toHaveBeenCalled();
+  });
+
+  it("offers diagnosis only for a failed push", () => {
+    const props = {
+      status: status({ kind: "push", label: "Push to main" }),
+      failure: { error: "The push failed.", detail: "permission denied" },
+      onClose: vi.fn(),
+      onAskAgent: vi.fn(() => true),
+    };
+    render(<GitShipModal {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Ask GG for help" }));
+    const prompt = shipFixPrompt("Push to main", "The push failed.", "permission denied");
+    expect(prompt).toContain("Do not run commands, change files or modify Git state.");
+    expect(props.onAskAgent).toHaveBeenCalledWith(prompt, "Explain: Push to main");
     expect(props.onClose).toHaveBeenCalled();
   });
 
@@ -270,7 +456,7 @@ describe("GitShipModal", () => {
     );
     expect(screen.getByText("main and origin/main have both moved on.")).toBeDefined();
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.getByRole("button", { name: "Ask GG to fix" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Ask GG for help" })).toBeDefined();
   });
 });
 
@@ -281,6 +467,21 @@ describe("ShipButton", () => {
     onShipped: vi.fn(),
     onShowChanges: vi.fn(),
   });
+
+  it.each([true, false])(
+    "shows only the file count on Commit even with line stats (header: %s)",
+    async (header) => {
+      const repo = status();
+      repo.state.lines = { added: 124, removed: 8 };
+      stateMock.mockResolvedValue(repo);
+      render(
+        <ShipButton {...props()} project="/line-counts" onOpen={header ? vi.fn() : undefined} />,
+      );
+      const key = await screen.findByRole("button", { name: "Commit 3 files" });
+      expect(key.textContent).toBe("Commit3");
+      expect(key.querySelector(".well")?.textContent).toBe("3");
+    },
+  );
 
   it("labels itself from the repo and waits while the agent works", async () => {
     stateMock.mockResolvedValue(status());
@@ -376,7 +577,10 @@ describe("ShipButton", () => {
     render(<ShipButton {...p} />);
     fireEvent.click(await screen.findByRole("button", { name: "Pull" }));
     await waitFor(() => expect(p.onShipped).toHaveBeenCalled());
-    expect(shipMock).toHaveBeenCalledWith("pull", "");
+    expect(shipMock).toHaveBeenCalledWith(
+      status({ kind: "pull", label: "Pull", canBranch: false }),
+      "",
+    );
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -386,7 +590,8 @@ describe("ShipButton", () => {
   async function pressCommit(): Promise<HTMLButtonElement> {
     const key = await screen.findByRole("button", { name: "Commit 3 files" });
     fireEvent.click(key);
-    fireEvent.click(screen.getByRole("button", { name: /^Commit & push to main/ }));
+    await readyToCommit();
+    fireEvent.click(commitRow());
     return key as HTMLButtonElement;
   }
 
@@ -401,11 +606,17 @@ describe("ShipButton", () => {
     const key = await pressCommit();
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(key.textContent).toBe("Writing…"));
+    expect(messageMock).toHaveBeenCalledExactlyOnceWith(selected);
     expect(key.disabled).toBe(true);
     expect(shipMock).not.toHaveBeenCalled();
     written({ subject: "Fix login", body: "Why.", generated: true });
     await waitFor(() => expect(key.textContent).toBe("Committing…"));
-    expect(shipMock).toHaveBeenCalledWith("commit_push", "Fix login\n\nWhy.", false);
+    expect(shipMock).toHaveBeenCalledExactlyOnceWith(
+      status(),
+      "Fix login\n\nWhy.",
+      false,
+      selected,
+    );
     shippedNow({ ok: true, result });
     await waitFor(() => expect(p.onShipped).toHaveBeenCalledWith(result));
     await waitFor(() => expect(key.disabled).toBe(false));
@@ -417,11 +628,12 @@ describe("ShipButton", () => {
     const p = props();
     render(<ShipButton {...p} />);
     fireEvent.click(await screen.findByRole("button", { name: "Commit 3 files" }));
+    await readyToCommit();
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "My own words" } });
     fireEvent.click(screen.getByRole("button", { name: /^Commit & push to main/ }));
     await waitFor(() => expect(p.onShipped).toHaveBeenCalled());
     expect(messageMock).not.toHaveBeenCalled();
-    expect(shipMock).toHaveBeenCalledWith("commit_push", "My own words", false);
+    expect(shipMock).toHaveBeenCalledExactlyOnceWith(status(), "My own words", false, selected);
   });
 
   it("reopens with git's error when the commit fails", async () => {
@@ -438,10 +650,33 @@ describe("ShipButton", () => {
     expect(await screen.findByText("The commit failed.")).toBeDefined();
     expect(screen.getByText("lint failed: a.ts")).toBeDefined();
     expect(p.onShipped).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Ask GG to fix" }));
-    expect(p.onAskAgent).toHaveBeenCalled();
-    // Closing re-reads the repo: let that land before the test ends.
-    await act(async () => {});
+    expect(screen.queryByRole("button", { name: /Ask GG/ })).toBeNull();
+    expect(p.onAskAgent).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Review again" }));
+    await readyToCommit();
+    expect(commitRow().disabled).toBe(false);
+    expect(reviewMock).toHaveBeenCalledTimes(2);
+    expect(shipMock).toHaveBeenCalledExactlyOnceWith(status(), "Fix login", false, selected);
+  });
+
+  it("requires a new preview after a stale fingerprint rejection", async () => {
+    stateMock.mockResolvedValue(status());
+    messageMock.mockRejectedValueOnce(new Error("Staged changes are stale."));
+    render(<ShipButton {...props()} />);
+    await pressCommit();
+    expect(await screen.findByText("Staged changes are stale.")).toBeTruthy();
+    expect(shipMock).not.toHaveBeenCalled();
+    const fresh = { ...selected, fingerprint: "fresh" };
+    reviewMock.mockResolvedValueOnce({ ...one, selection: fresh });
+    fireEvent.click(screen.getByRole("button", { name: "Review again" }));
+    expect(commitRow().disabled).toBe(true);
+    await readyToCommit();
+    shipMock.mockResolvedValueOnce({ ok: true, result });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Fix login" } });
+    fireEvent.click(commitRow());
+    await waitFor(() =>
+      expect(shipMock).toHaveBeenCalledExactlyOnceWith(status(), "Fix login", false, fresh),
+    );
   });
 
   it("asks for a message instead of committing a placeholder when AI couldn't write one", async () => {
@@ -452,7 +687,9 @@ describe("ShipButton", () => {
     expect(
       await screen.findByText("Couldn't write one with AI. Type one to commit."),
     ).toBeDefined();
-    expect(screen.getByRole("dialog", { name: "3 changed files" })).toBeDefined();
+    expect(screen.getByRole("dialog", { name: "Commit" })).toBeDefined();
+    await readyToCommit();
+    expect(commitRow().disabled).toBe(true);
     expect(shipMock).not.toHaveBeenCalled();
   });
 
@@ -472,17 +709,160 @@ describe("ShipButton", () => {
     await waitFor(() => expect(again.disabled).toBe(false));
   });
 
-  it("hands the commit to the agent from the key", async () => {
+  it("focuses Review & commit from the keyboard and closes only after the handoff succeeds", async () => {
     stateMock.mockResolvedValue(status());
-    const onReview = vi.fn(() => true);
-    render(<ShipButton {...props()} onReview={onReview} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Commit 3 files" }));
-    fireEvent.click(screen.getByRole("button", { name: /^Review & commit/ }));
-    expect(onReview).toHaveBeenCalled();
+    const onReviewAndCommit = vi.fn(() => true).mockReturnValueOnce(false);
+    const onAskAgent = vi.fn();
+    render(
+      <ShipButton {...props()} onReviewAndCommit={onReviewAndCommit} onAskAgent={onAskAgent} />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Commit 3 files" }), { detail: 0 });
+    const button = screen.getByRole("button", { name: /^Review & commit/ });
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    await readyToCommit();
+    fireEvent.click(button);
+    expect(onReviewAndCommit).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onAskAgent).not.toHaveBeenCalled();
+    expect(messageMock).not.toHaveBeenCalled();
+    expect(shipMock).not.toHaveBeenCalled();
+  });
+
+  it.each([null, login.patch])(
+    "never shows Review changes before or after the Git check (case %#)",
+    async (commitPatch) => {
+      stateMock.mockResolvedValue(status());
+      reviewMock.mockResolvedValueOnce({
+        ...one,
+        selection: { ...selected, whole: true },
+        commitPatch,
+      });
+      const onAskAgent = vi.fn();
+      const onReviewAndCommit = vi.fn(() => true);
+      render(
+        <ShipButton {...props()} onReviewAndCommit={onReviewAndCommit} onAskAgent={onAskAgent} />,
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Commit 3 files" }));
+      expect(screen.getByText("Checking changes…")).toBeTruthy();
+      expect(screen.queryByText("Review changes")).toBeNull();
+      const review = screen.getByRole("button", { name: /^Review & commit/ });
+      expect(commitRow().disabled).toBe(true);
+      await readyToCommit();
+      expect(screen.queryByText("Review changes")).toBeNull();
+      expect(screen.getByRole("button", { name: /^Review & commit/ })).toBe(review);
+      expect(commitRow().disabled).toBe(false);
+      expect(onReviewAndCommit).not.toHaveBeenCalled();
+      expect(onAskAgent).not.toHaveBeenCalled();
+      expect(messageMock).not.toHaveBeenCalled();
+      expect(shipMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["commit", false],
+    ["commit_push_pr", false],
+    ["commit_push", true],
+  ] as const)("binds %s (new branch: %s) to the exact preview", async (kind, newBranch) => {
+    stateMock.mockResolvedValue(status({ kind, label: "Ship selection", canBranch: newBranch }));
+    shipMock.mockResolvedValue({ ok: true, result: { ...result, kind } });
+    messageMock.mockResolvedValue({ subject: "Fix login", body: "", generated: true });
+    const p = props();
+    render(<ShipButton {...p} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Commit 3 files" }));
+    await readyToCommit();
+    fireEvent.click(
+      screen.getByRole("button", { name: newBranch ? /^Open a PR instead/ : /^Ship selection/ }),
+    );
+    await waitFor(() => expect(p.onShipped).toHaveBeenCalledOnce());
+    expect(messageMock).toHaveBeenCalledExactlyOnceWith(selected);
+    expect(shipMock).toHaveBeenCalledExactlyOnceWith(
+      status({ kind, label: "Ship selection", canBranch: newBranch }),
+      "Fix login",
+      newBranch,
+      selected,
+    );
+  });
+
+  it("invalidates an open preview on checkout changes and while the agent is working", async () => {
+    stateMock.mockResolvedValue(status());
+    const p = { ...props(), onReviewAndCommit: vi.fn(() => true) };
+    const view = render(<ShipButton {...p} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Commit 3 files" }));
+    await readyToCommit();
+    const review = screen.getByRole<HTMLButtonElement>("button", { name: /^Review & commit/ });
+    view.rerender(<ShipButton {...p} refreshKey="feature|3" />);
+    expect(review.disabled).toBe(true);
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(commitRow().disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toContain("checkout may have changed");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await readyToCommit();
+    view.rerender(<ShipButton {...p} refreshKey="feature|3" running />);
+    expect(screen.getByText(/waits until the agent finishes/)).toBeTruthy();
+    expect(review.disabled).toBe(true);
+    expect(commitRow().disabled).toBe(true);
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter", ctrlKey: true });
     expect(messageMock).not.toHaveBeenCalled();
     expect(shipMock).not.toHaveBeenCalled();
     await act(async () => {});
+  });
+
+  it("does not ship after switching projects while the message is being written", async () => {
+    stateMock.mockResolvedValue(status());
+    let finish!: (m: Written) => void;
+    messageMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const p = props();
+    const view = render(<ShipButton {...p} project="/old" />);
+    await pressCommit();
+    view.rerender(<ShipButton {...p} project="/new" />);
+    await act(async () => finish({ subject: "Fix login", body: "", generated: true }));
+    expect(messageMock).toHaveBeenCalledExactlyOnceWith(selected);
+    expect(shipMock).not.toHaveBeenCalled();
+    expect(p.onShipped).not.toHaveBeenCalled();
+  });
+
+  it.each(["push", "push_pr"] as const)(
+    "keeps %s independent of staged selection",
+    async (kind) => {
+      stateMock.mockResolvedValue(status({ kind, label: "Push to main", canBranch: false }));
+      shipMock.mockResolvedValue({ ok: true, result: { ...result, kind } });
+      const p = props();
+      render(<ShipButton {...p} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Push" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Push to main/ }));
+      await waitFor(() => expect(p.onShipped).toHaveBeenCalledOnce());
+      expect(shipMock).toHaveBeenCalledExactlyOnceWith(
+        status({ kind, label: "Push to main", canBranch: false }),
+        "",
+        false,
+        undefined,
+      );
+      expect(reviewMock).not.toHaveBeenCalled();
+      expect(messageMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a click made as soon as the commit action appears", async () => {
+    stateMock.mockResolvedValue(status());
+    let clicked = false;
+    const clickOnFirstPaint = () => {
+      const key = document.querySelector<HTMLButtonElement>(".git-ship:enabled");
+      if (!key || clicked) return;
+      clicked = true;
+      key.click();
+    };
+    render(
+      <Profiler id="ship" onRender={clickOnFirstPaint}>
+        <ShipButton {...props()} />
+      </Profiler>,
+    );
+    await readyToCommit();
+    expect(screen.getByRole("dialog", { name: "Commit" })).toBeTruthy();
   });
 
   it("opens the menu under the key, and a second press or Escape closes it", async () => {
@@ -492,7 +872,7 @@ describe("ShipButton", () => {
     expect(key.getAttribute("aria-haspopup")).toBe("dialog");
     fireEvent.click(key);
     expect(key.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByRole("dialog", { name: "3 changed files" })).toBeDefined();
+    expect(screen.getByRole("dialog", { name: "Commit" })).toBeDefined();
     fireEvent.click(key);
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(key);
@@ -543,7 +923,7 @@ describe("ShipButton", () => {
     expect(key.parentElement?.className).toBe("sp-action");
     expect(key.classList.contains("key-sm")).toBe(false);
     fireEvent.click(key);
-    expect(screen.getByRole("dialog", { name: "3 changed files" })).toBeDefined();
+    expect(screen.getByRole("dialog", { name: "Commit" })).toBeDefined();
     unmount();
     stateMock.mockResolvedValue(status({ kind: "none", label: "Up to date", reason: "" }));
     const clean = render(<ShipButton {...props()} wide />);
@@ -563,4 +943,35 @@ describe("shippedToast", () => {
     });
     expect(shippedToast({ ...result, pushed: false }, null).message).toBe("Committed abc1234");
   });
+});
+
+it("checks impact only on request and drops the result when the staged selection changes", async () => {
+  vi.mocked(getGitMergeImpact).mockResolvedValueOnce({
+    fingerprint: selected.fingerprint,
+    tasks: [
+      {
+        task: "fix",
+        status: "checked",
+        uncommitted: true,
+        newConflicts: [login.path],
+        existingConflicts: ["before.ts"],
+        resolvedConflicts: [],
+        overlapOnly: [],
+      },
+    ],
+  });
+  renderMenu();
+  await readyToCommit();
+  expect(getGitMergeImpact).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Merge impact" }));
+  expect(await screen.findByText("New conflict ·")).toBeTruthy();
+  expect(screen.getByText("Existing conflict ·")).toBeTruthy();
+  expect(getGitMergeImpact).toHaveBeenCalledWith(selected);
+  expect(shipMock).not.toHaveBeenCalled();
+  cleanup();
+  reviewMock.mockResolvedValueOnce(unstaged);
+  renderMenu({ revision: "unstaged" });
+  await screen.findByText("2 changed files");
+  expect(screen.queryByText("New conflict ·")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Merge impact" })).toBeNull();
 });

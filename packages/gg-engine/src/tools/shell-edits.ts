@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import type { TestImpactIndex } from "../core/test-impact.js";
 import type { AgentTool } from "@kenkaiiii/gg-agent";
 import { runBackgroundGit } from "../utils/git.js";
 import { classifyVerificationCommand } from "../core/verification-evidence.js";
@@ -100,6 +101,7 @@ export interface ShellEditTracking {
   onShellEdits?: (files: readonly string[]) => void;
   /** The note `edit` and `write` append for the same file. */
   getDiagnostics?: (filePath: string, content: string) => Promise<string>;
+  testImpact?: TestImpactIndex;
 }
 
 /**
@@ -112,13 +114,13 @@ export function withShellEditTracking<T extends AgentTool>(
 ): T {
   const { cwd, getRoots, posixShell, onShellEdits, getDiagnostics } = tracking;
 
-  const diagnose = async (file: string): Promise<string> => {
+  const readChanged = async (file: string) => {
     try {
       const stat = await fs.stat(file);
-      if (!stat.isFile() || stat.size > MAX_DIAGNOSED_BYTES) return "";
-      return (await getDiagnostics?.(file, await fs.readFile(file, "utf-8"))) ?? "";
+      if (!stat.isFile() || stat.size > MAX_DIAGNOSED_BYTES) return;
+      return { file, content: await fs.readFile(file, "utf-8") };
     } catch {
-      return ""; // deleted, or gone again already
+      return; // deleted, or gone again already
     }
   };
 
@@ -131,7 +133,10 @@ export function withShellEditTracking<T extends AgentTool>(
     // Checks compare the workspace themselves; crediting them with a file the
     // user saved meanwhile would mark their own result stale.
     const untracked =
-      background || isReadOnlyCommand(command) || check.accepted || check.snapshotEligible;
+      background ||
+      isReadOnlyCommand(command, { posixShell }) ||
+      check.accepted ||
+      check.snapshotEligible;
     const startedAt = Date.now();
     const result = await bash.execute(args, context);
     if (untracked) return result;
@@ -144,9 +149,16 @@ export function withShellEditTracking<T extends AgentTool>(
     const files = [...new Set(found.flat())];
     if (files.length === 0) return result;
     onShellEdits?.(files);
-    const notes = getDiagnostics
-      ? await Promise.all(files.slice(0, MAX_DIAGNOSED).map(diagnose))
-      : [];
+    const changed =
+      getDiagnostics || tracking.testImpact
+        ? (await Promise.all(files.slice(0, MAX_DIAGNOSED).map(readChanged))).filter(
+            (f) => f !== undefined,
+          )
+        : [];
+    const notes = await Promise.all([
+      ...changed.map(({ file, content }) => getDiagnostics?.(file, content).catch(() => "") ?? ""),
+      tracking.testImpact?.noteAfterWrites(changed) ?? "",
+    ]);
     // One "queued" line covers every file.
     const queued = notes.some((note) => note.includes(DIAGNOSTICS_QUEUED_NOTE));
     const tracked =

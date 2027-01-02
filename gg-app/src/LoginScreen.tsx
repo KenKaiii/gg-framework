@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Icon } from "./Icon";
+import { useProviderTools } from "./useProviderTools";
 import { theme } from "./theme";
 import { authLogout, authStatus, subscribe, type AuthProvider, type SidecarEvent } from "./agent";
 import { Dropdown } from "./Dropdown";
@@ -17,6 +20,7 @@ interface Props {
    * Settings screen's AI Providers tab, which supplies both.
    */
   onClose?: () => void;
+  headerSlot?: HTMLElement | null;
   setup?: { onRefresh: () => void; disabled: boolean };
 }
 
@@ -25,12 +29,13 @@ interface Props {
  * (ProvidersList). Selecting one opens a modal that adapts to OAuth, API key,
  * or both. Mirrors `ggcoder login` in the desktop app.
  */
-export function LoginScreen({ onClose, setup }: Props): React.ReactElement {
+export function LoginScreen({ onClose, setup, headerSlot }: Props): React.ReactElement {
   const [providers, setProviders] = useState<AuthProvider[]>([]);
   const [loading, setLoading] = useState(true);
   // In Settings, skip the "checking providers…" frame: the read is native and fast.
   useSettingsPageReady(!loading);
   const [active, setActive] = useState<AuthProvider | null>(null);
+  const [localConnected, setLocalConnected] = useState(false);
   const [localOpen, setLocalOpen] = useState(false);
   // Swapped in place (never stacked) so Escape closes exactly one modal.
   const [hfOpen, setHfOpen] = useState(false);
@@ -41,33 +46,30 @@ export function LoginScreen({ onClose, setup }: Props): React.ReactElement {
   }, []);
 
   const refreshSource = setup?.onRefresh;
-  const refresh = useCallback(async (): Promise<void> => {
-    const list = await authStatus();
-    refreshSource?.();
-    setProviders(list);
-    setLoading(false);
-    // Keep the open modal's `connected` flag in sync after a change.
-    setActive((cur) => (cur ? (list.find((p) => p.value === cur.value) ?? cur) : cur));
-  }, [refreshSource]);
+  const tools = useProviderTools(!setup);
+  const authSequence = useRef<symbol | null>(null);
+  const refresh = useCallback(
+    async (notify = true): Promise<void> => {
+      const id = Symbol();
+      authSequence.current = id;
+      const list = await authStatus((connected) => {
+        if (authSequence.current === id) setLocalConnected(connected);
+      }).catch(() => []);
+      if (authSequence.current !== id) return;
+      if (notify) refreshSource?.();
+      setProviders(list);
+      setLoading(false);
+      setActive((cur) => (cur ? (list.find((p) => p.value === cur.value) ?? cur) : cur));
+    },
+    [refreshSource],
+  );
 
   useEffect(() => {
-    let cancelled = false;
-    // Auth status is read natively (Rust) — no sidecar wait, so the list renders
-    // immediately even while the agent is still booting or has crashed.
-    void authStatus()
-      .then((list) => {
-        if (!cancelled) {
-          setProviders(list);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setLoading(false);
-      });
+    void refresh(false);
     return () => {
-      cancelled = true;
+      authSequence.current = null;
     };
-  }, []);
+  }, [refresh]);
 
   // ~/.gg/auth.json is shared by every window, so connecting or disconnecting
   // anywhere changes what THIS screen should show. `auth_change` covers both
@@ -95,12 +97,28 @@ export function LoginScreen({ onClose, setup }: Props): React.ReactElement {
   const dismissReauth = (provider: AuthProvider): void => {
     void authLogout(provider.value, "legacy")
       .catch(() => undefined)
-      .then(refresh);
+      .then(() => refresh());
   };
 
   const connectedBadge =
     loading || readFailed ? null : <Badge>{`${connectedCount} connected`}</Badge>;
 
+  function checkAll() {
+    void refresh();
+    tools.check();
+  }
+  const refreshButton = (
+    <button
+      type="button"
+      className="ghost provider-refresh"
+      title="Refresh providers and check for updates"
+      aria-label="Refresh providers and check for updates"
+      disabled={!!tools.busy}
+      onClick={checkAll}
+    >
+      <Icon name="reload" size={16} />
+    </button>
+  );
   const body = loading ? (
     <div className="picker-empty" style={{ color: theme.textDim }}>
       {"checking providers\u2026"}
@@ -158,6 +176,8 @@ export function LoginScreen({ onClose, setup }: Props): React.ReactElement {
       ) : (
         <ProvidersList
           providers={providers}
+          tools={tools}
+          localConnected={localConnected}
           onOpen={setActive}
           onOpenLocal={() => setLocalOpen(true)}
           onOpenHfPull={() => setHfOpen(true)}
@@ -173,10 +193,38 @@ export function LoginScreen({ onClose, setup }: Props): React.ReactElement {
           <BackButton label="Back" onClick={onClose} />
           <span className="picker-title">AI Providers</span>
           {connectedBadge}
+          {refreshButton}
         </div>
       ) : null}
 
-      {onClose ? <div className="login-scroll">{body}</div> : body}
+      {headerSlot && !setup && createPortal(refreshButton, headerSlot)}
+      {!setup && !onClose && headerSlot === undefined && refreshButton}
+      {!setup && (tools.problem || tools.busy === "check" || tools.checked) && (
+        <div role="status" className="provider-notice">
+          {tools.busy === "check" ? (
+            "Checking for updates…"
+          ) : tools.problem ? (
+            <>
+              {tools.problem}{" "}
+              <Pill onClick={checkAll} disabled={!!tools.busy}>
+                Retry
+              </Pill>
+            </>
+          ) : tools.status?.ollama.update ? (
+            `Ollama v${tools.status.ollama.update} is available under On your machine.`
+          ) : (
+            "Update check complete."
+          )}
+        </div>
+      )}
+      {onClose ? (
+        <div className="login-scroll">
+          <p className="cs-note">Use “Show in model picker” to hide models without signing out.</p>
+          {body}
+        </div>
+      ) : (
+        body
+      )}
 
       {active && (
         <ProviderLoginModal
@@ -191,12 +239,19 @@ export function LoginScreen({ onClose, setup }: Props): React.ReactElement {
         <LocalModelsModal
           onClose={() => {
             setLocalOpen(false);
-            refreshSource?.();
+            void refresh();
           }}
         />
       )}
 
-      {hfOpen && <HfPullModal onClose={() => setHfOpen(false)} />}
+      {hfOpen && (
+        <HfPullModal
+          onClose={() => {
+            setHfOpen(false);
+            void refresh();
+          }}
+        />
+      )}
     </div>
   );
 }

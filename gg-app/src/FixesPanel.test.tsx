@@ -76,7 +76,10 @@ const RUNNING: FixAllState = {
 const boxLines = (root: HTMLElement) =>
   [...root.querySelectorAll(".fixes-box-line")].map((l) => {
     const text = [...l.childNodes]
-      .map((n) => ((n as HTMLElement).classList?.contains("fm-g") ? "◌ " : n.textContent))
+      .map((n) => {
+        if (!(n instanceof HTMLElement) || !n.classList.contains("fm-g")) return n.textContent;
+        return n.querySelector('[data-icon="chat-dots"]') ? "… " : "◌ ";
+      })
       .join("");
     return l.closest(".fixes-look-in") ? `│${text}│` : text;
   });
@@ -100,7 +103,7 @@ describe("FixesPanel", () => {
     expect(lines.some((l) => l.includes("correctness · fix 3 of 5"))).toBe(true);
     expect(lines.some((l) => /✓ {2}1 fixed/.test(l))).toBe(true);
     expect(lines.some((l) => /× {2}1 set aside/.test(l))).toBe(true);
-    expect(lines.some((l) => /\? {2}1 left for you/.test(l))).toBe(true);
+    expect(lines.some((l) => /… {2}1 left for you/.test(l))).toBe(true);
     expect(lines[lines.length - 1]).toMatch(/^└─ fixing ─+ gg\/fix-all-20261202-0905 ─┘$/);
     // It's working: the turning mark, what it's doing, and a clock.
     expect(lines.find((l) => l.includes("◌"))).toMatch(/^│ {2}◌ {3}fixing +\d+[smh][\dms ]* {2}│$/);

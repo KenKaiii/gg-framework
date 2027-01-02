@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { holdModalExit } from "./modal-exit.test-support";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -92,6 +93,19 @@ describe("GoalSetup", () => {
     expect(
       (screen.getByRole("button", { name: "Create goal" }) as HTMLButtonElement).disabled,
     ).toBe(false);
+  });
+
+  it("does not fade out a busy dialog that cannot be dismissed", () => {
+    createGoalMock.mockReturnValueOnce(new Promise(() => {}));
+    const onClose = vi.fn();
+    render(<GoalSetup onClose={onClose} onChosen={vi.fn()} />);
+    const { animations } = holdModalExit(screen.getByRole("dialog"));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Latency" } });
+    fireEvent.change(screen.getByLabelText("Goal"), { target: { value: "Reduce latency" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create goal" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(animations).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("cancels without creating a goal", () => {

@@ -189,6 +189,41 @@ describe("gg-app sidecar session listings", () => {
     expect(found.sessions).toEqual([]);
   });
 
+  it("matches older recorded branches, run outcomes, PR cards and issue numbers before cutting the page", async () => {
+    await writeSessions(coderSessionsDir, cwd, "older", 25);
+    const file = path.join(coderSessionsDir, encodeCwd(cwd), "older-0.jsonl");
+    await fs.appendFile(
+      file,
+      [
+        { type: "custom", kind: "workspace_checkout", data: { branch: "topic/Inbox", cwd } },
+        { type: "custom", kind: "run_started", data: { version: 1, generation: 4 } },
+        {
+          type: "custom",
+          kind: "run_finished",
+          data: { version: 1, generation: 4, outcome: "failed" },
+        },
+        {
+          type: "custom",
+          kind: "app_transcript_marker",
+          data: { version: 1, kind: "pr_card", data: { number: 82 } },
+        },
+        {
+          type: "message",
+          message: { role: "user", content: "Follow https://github.com/a/b/issues/19" },
+        },
+      ]
+        .map((v) => JSON.stringify(v))
+        .join("\n") + "\n",
+    );
+    for (const query of ["failed", "TOPIC/inbox", "#82", "#19", "#8"]) {
+      const result = await pageProjectSessions(cwd, coderSessionsDir, { limit: 1, query });
+      expect(
+        result.sessions.map((s) => s.id),
+        query,
+      ).toEqual(query === "#8" ? [] : ["older-0"]);
+    }
+  });
+
   it("searches a project's whole history, not just its newest sessions", async () => {
     await writeSessions(coderSessionsDir, cwd, "coding", 31);
 

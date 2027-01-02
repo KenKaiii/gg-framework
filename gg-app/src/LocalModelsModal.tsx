@@ -229,13 +229,9 @@ export function LocalModelsModal({ onClose }: Props): React.ReactElement {
               on={endpoint.reachable}
             >
               {endpoint.reachable ? (
-                <Val glyph="✓" tone="ok">
-                  Reachable
-                </Val>
+                <Val tone="ok">Reachable</Val>
               ) : (
-                <Val glyph="×" tone="bad">
-                  Not running
-                </Val>
+                <Val tone="bad">Not running</Val>
               )}
               {endpoint.custom && (
                 <Pill title={`Remove "${endpoint.label}"`} onClick={() => void remove(endpoint)}>

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import { hotInk, useThemeName } from "./studio-ink";
-import { subscribeTick } from "./studio-ticker";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { hotInk, ink, useThemeName } from "./studio-ink";
+import { studioMotionAllowed, subscribeTick } from "./studio-ticker";
 import type { SessionStatus } from "./agent";
 import { Icon } from "./Icon";
+import type { IconName } from "./icons";
 
 export type { SessionStatus };
 
@@ -30,78 +31,111 @@ export const STATUS_LONG: Readonly<Record<SessionStatus, string>> = {
   idle: "Idle",
 };
 
-const CHAR: Readonly<
-  Record<Exclude<SessionStatus, "run" | "plan" | "limited" | "ok" | "bad" | "stop">, string>
-> = {
-  ask: "?",
-  // Nothing has run: an empty column keeps the titles lined up.
-  idle: "",
-};
+const STATUS_ICON = {
+  ask: "chat-dots",
+  plan: "list",
+  limited: "warn",
+  ok: "checked",
+  bad: "cross",
+  stop: "stop",
+} as const satisfies Record<Exclude<SessionStatus, "run" | "idle">, IconName>;
 
 /** How long one mark crossfades into the next (`.g-in` / `.g-out` in Studio.css). */
 const FADE_MS = 260;
 
-/** The working mark: a ring of dashes that turns, brightest at its head, and the head is warm. */
-function paintRing(g: CanvasRenderingContext2D, size: number, t: number, seed: number): void {
-  const n = 11;
-  const r = size * 0.36;
-  const rot = t * 3.2 + seed;
-  g.lineCap = "round";
-  g.lineWidth = Math.max(1, size * 0.085);
-  for (let i = 0; i < n; i++) {
-    const a0 = rot + (i / n) * Math.PI * 2;
-    const k = i / (n - 1);
-    g.strokeStyle = hotInk(Math.max(0, (k - 0.45) / 0.55), 0.2 + 0.8 * k);
-    g.beginPath();
-    g.arc(size / 2, size / 2, r, a0, a0 + ((Math.PI * 2) / n) * 0.45);
-    g.stroke();
-  }
+type Activity = "ring" | "dots" | "wave";
+const TURN = 2 * Math.PI;
+
+// Filled contours survive a WebKit graphics restart that loses stroke widths.
+function paintRing(g: CanvasRenderingContext2D, size: number, phase: number, tip: string): void {
+  const c = size / 2;
+  const r = size * 0.4;
+  const half = Math.max(0.72, size * 0.0625);
+  const start = phase - Math.PI / 2;
+  const end = start + TURN * (size <= 10 ? 0.34 : 0.46 + 0.13 * Math.sin(phase));
+  g.globalAlpha = 0.24;
+  g.beginPath();
+  g.arc(c, c, r + half, 0, TURN);
+  g.arc(c, c, r - half, TURN, 0, true);
+  g.fill();
+  g.globalAlpha = 1;
+  g.beginPath();
+  g.arc(c, c, r + half, start, end);
+  g.arc(c + Math.cos(end) * r, c + Math.sin(end) * r, half, end, end + Math.PI);
+  g.arc(c, c, r - half, end, start, true);
+  g.arc(c + Math.cos(start) * r, c + Math.sin(start) * r, half, start + Math.PI, start + TURN);
+  g.fill();
+  g.fillStyle = tip;
+  g.beginPath();
+  g.arc(c + Math.cos(end) * r, c + Math.sin(end) * r, half, 0, TURN);
+  g.fill();
 }
 
-function Ring({ size }: { readonly size: number }): React.ReactElement {
+function paintWave(g: CanvasRenderingContext2D, size: number, phase: number, dots: boolean): void {
+  const count = dots ? 3 : 4;
+  const step = size / count;
+  const radius = step * 0.32;
+  for (let i = 0; i < count; i++) {
+    const lift = (1 + Math.cos(phase - i * 1.18)) / 2;
+    const x = (i + 0.5) * step;
+    const h = dots ? 0 : size * (0.055 + 0.27 * lift);
+    g.globalAlpha = 0.48 + 0.52 * lift;
+    g.beginPath();
+    g.arc(x, size / 2 - h, radius, Math.PI, TURN);
+    g.arc(x, size / 2 + h, radius, 0, Math.PI);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+}
+
+function ActivityMark({ size, kind }: { size: number; kind: Activity }): React.ReactElement {
   const ref = useRef<HTMLCanvasElement>(null);
   const theme = useThemeName();
-  useEffect(() => {
+  // Before the first paint, or a busy window shows the row with an empty canvas.
+  useLayoutEffect(() => {
     const cv = ref.current;
     const g = cv?.getContext("2d");
     if (!cv || !g) return;
     const dpr = Math.max(1, Math.round(window.devicePixelRatio || 1));
     cv.width = size * dpr;
     cv.height = size * dpr;
-    // Off the clock alone, so a ring drawn afresh (its row moved, say) carries on where it was.
-    const seed = 0;
-    const paint = (t: number): void => {
+    const bright = ink();
+    const moving = studioMotionAllowed();
+    const tip = moving && kind === "ring" ? hotInk(0.85) : bright;
+    const paint = (seconds: number): void => {
+      const phase = (seconds / 1.2) * TURN;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, size, size);
-      paintRing(g, size, t, seed);
+      g.fillStyle = bright;
+      if (kind === "ring") paintRing(g, size, phase, tip);
+      else paintWave(g, size, phase, kind === "dots");
     };
+    // Reopened rows join the same sweep; reduced motion gets one settled frame.
+    if (!moving) return paint(0.3);
     paint(performance.now() / 1000);
     return subscribeTick(paint);
-  }, [size, theme]);
+  }, [kind, size, theme]);
   return (
     <canvas
       ref={ref}
-      className="ring"
-      data-ring=""
+      className={kind}
+      data-ring={kind === "ring" ? "" : undefined}
       aria-hidden="true"
       style={{ width: size, height: size }}
     />
   );
 }
 
-/**
- * One monospace column in front of every session: a turning ring while it
- * works, `?` for a question, a list for a plan to review, a warning for a
- * limit, a circled × when it failed or was stopped, a check when done. With `label`, the state is also spoken.
- */
 export function StatusGlyph({
   status,
   size = 14,
   label = false,
+  activity = "ring",
 }: {
   readonly status: SessionStatus;
   readonly size?: number;
   readonly label?: boolean;
+  readonly activity?: Activity;
 }): React.ReactElement {
   // A change crossfades: the old mark fades out in the same cell as the new
   // one fades in, so a ✓ never just blinks away.
@@ -120,20 +154,11 @@ export function StatusGlyph({
     );
     return () => window.clearTimeout(t);
   }, [n, leaving]);
-  const mark = (s: SessionStatus): React.ReactNode =>
-    s === "run" ? (
-      <Ring size={size} />
-    ) : s === "ok" ? (
-      <Icon name="check" size={size} />
-    ) : s === "bad" || s === "stop" ? (
-      <Icon name="cross" size={size} />
-    ) : s === "plan" ? (
-      <Icon name="list" size={size} />
-    ) : s === "limited" ? (
-      <Icon name="warn" size={size} />
-    ) : (
-      CHAR[s]
-    );
+  const mark = (s: SessionStatus): React.ReactNode => {
+    if (s === "idle") return null;
+    if (s === "run") return <ActivityMark size={size} kind={activity} />;
+    return <Icon name={STATUS_ICON[s]} size={size} />;
+  };
   return (
     <span className="g" data-status={status}>
       {leaving !== null && (

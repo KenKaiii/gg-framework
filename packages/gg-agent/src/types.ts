@@ -8,6 +8,7 @@ import type {
   ToolResultContent,
   Usage,
   StreamOptions,
+  ProviderConnection,
 } from "@kenkaiiii/gg-ai";
 import type { StreamRulesConfig } from "./stream-rules.js";
 
@@ -57,6 +58,8 @@ export interface AgentTool<T extends z.ZodType = z.ZodType> extends Tool {
    * message — becomes unreachable.
    */
   timeoutMs?: number;
+  // Extra time for validated per-call deadlines; transports need the bound before parsing.
+  timeoutExtension?: { maxMs: number; forArgs(args: z.infer<T>): number };
   /**
    * Whether a mid-run steering message may preempt this tool. Defaults to
    * true, except for atomic file mutators (`edit`, `write`, …) which always
@@ -196,6 +199,8 @@ export interface AgentTruncatedEvent {
   reason: "max_tokens" | "refusal" | "provider_error" | "empty_response";
   /** True when the loop injected a continuation and will keep going. */
   continued: boolean;
+  /** `empty_response` only: reasoning used the whole output limit, leaving no reply. */
+  outputLimit?: boolean;
 }
 
 export interface AgentRetryEvent {
@@ -327,6 +332,8 @@ export interface TransformContextOptions {
 export interface SteeringPollContext {
   /** The model ended its turn without tool calls; a non-empty result restarts it. */
   atStop: boolean;
+  /** Claude Code only: a tool just started, so a note sent now joins the turn that reads its result. */
+  toolRunning?: boolean;
 }
 
 export interface AgentOptions {
@@ -385,6 +392,8 @@ export interface AgentOptions {
   providerOptions?: StreamOptions["providerOptions"];
   /** Custom fetch implementation forwarded to the provider transport. */
   fetch?: StreamOptions["fetch"];
+  // A session can retain its recovered connection across runs and dispose it on close.
+  providerConnection?: ProviderConnection;
   /** OpenAI service tier for latency-sensitive first-party API requests. */
   serviceTier?: StreamOptions["serviceTier"];
   /** OpenAI strict tool schema override (see StreamOptions). */

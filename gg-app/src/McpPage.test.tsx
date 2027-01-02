@@ -63,6 +63,7 @@ describe("McpPage", () => {
     ]);
     render(<McpPage />);
     expect(await screen.findByText("Requires login")).toBeTruthy();
+    expect(screen.getByText("Needs you").querySelector('[data-icon="chat-dots"]')).toBeTruthy();
     expect(screen.queryByText("Unauthorized")).toBeNull();
     expect(screen.getByText("Blocked for safety.")).toBeTruthy();
     expect(screen.getByText("12 tools")).toBeTruthy();

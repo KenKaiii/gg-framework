@@ -28,6 +28,13 @@ async function renderPage(configured = true): Promise<HTMLInputElement> {
 }
 
 describe("GeneralPage", () => {
+  it("offers one Customize button instead of a second Appearance control", async () => {
+    await renderPage();
+    expect(screen.getByRole("button", { name: "Customize" })).toBeTruthy();
+    expect(screen.queryByText("Appearance")).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Appearance" })).toBeNull();
+  });
+
   it("saves the shown default folder when it was never saved (issue #125)", async () => {
     vi.mocked(saveSettings).mockResolvedValue();
     const field = await renderPage(false);

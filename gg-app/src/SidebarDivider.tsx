@@ -7,7 +7,7 @@ import {
   useSidebarWidth,
 } from "./sidebar-width";
 
-/** The session list's right edge: drag it, use the arrow keys, or double-click for the usual width (248). */
+/** The session list's right edge: drag it, use the arrow keys, or double-click for the default width. */
 export function SidebarDivider(): React.ReactElement {
   const width = useSidebarWidth();
 

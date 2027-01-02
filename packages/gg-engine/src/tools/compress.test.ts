@@ -44,6 +44,24 @@ describe("compressOutput", () => {
     expect(r.compressedTokens).toBeLessThan(r.originalTokens * 0.5);
   });
 
+  it.each([
+    "✗ user-auth › rejects an expired token",
+    "   × sidebar › keeps its order 12ms",
+    "❌ build",
+    " ❯ src/auth.test.ts:42:11",
+    "not ok 3 - parses dates",
+    "npm ERR! code ELIFECYCLE",
+    "thread 'main' panicked at src/lib.rs:9",
+    "Found 3 errors in 2 files.",
+    "2 failing",
+  ])("keeps a failure line buried in passing output: %s", (failure) => {
+    const lines = Array.from({ length: 2000 }, (_, i) => `✓ case ${i}`);
+    lines[1450] = failure;
+    const r = compressOutput(lines.join("\n"));
+    expect(r.content).toContain(failure);
+    expect(r.compressedTokens).toBeLessThan(r.originalTokens * 0.1);
+  });
+
   it("preserves the failing assertion among thousands of passes", () => {
     const lines: string[] = [];
     for (let i = 0; i < 2000; i++) {

@@ -1,7 +1,13 @@
-import type { QueuedMessage } from "@kenkaiiii/gg-protocol";
+import type {
+  ConversationTurn,
+  PrAnswer,
+  QueuedMessage,
+  QueuedNextEdit,
+} from "@kenkaiiii/gg-protocol";
 import {
   agentLoop,
   isAbortError,
+  isTerminalTransportError,
   isUsageLimitError,
   repairToolPairingAdjacent,
   type AgentEvent,
@@ -11,6 +17,7 @@ import {
   type ToolExecuteResult,
 } from "@kenkaiiii/gg-agent";
 import {
+  ProviderConnection,
   ProviderError,
   resolveToolSchema,
   stream,
@@ -87,6 +94,8 @@ import {
 import {
   SessionManager,
   type SessionHeader,
+  labelEntry,
+  latestSessionLabel,
   messageTime,
   processIsAlive,
   stampMessage,
@@ -129,6 +138,7 @@ import {
   readKnowledgeIndex,
   type SystemPromptEnvironment,
   type UserAwayReason,
+  TLDR_REMINDER,
 } from "../system-prompt.js";
 import {
   createSkillTool,
@@ -136,6 +146,7 @@ import {
   type LspManager,
   type ProcessManager,
 } from "../tools/index.js";
+import { autoBackgroundedId } from "../tools/bash.js";
 import { partitionToolsByTier } from "../tools/tool-tiers.js";
 import type { BackgroundProcess } from "./process-manager.js";
 import type { DebugManager } from "../tools/debug.js";
@@ -238,6 +249,7 @@ import {
 } from "./semantic-loop-check.js";
 import {
   buildEnvDeltaMessage,
+  toldByNotes,
   buildKnowledgeUpdateMessage,
   buildLanguageUpdateMessage,
   buildPhonePromptNote,
@@ -331,16 +343,42 @@ export interface SessionAttachment {
   path?: string;
 }
 
-/** Per-prompt run controls. */
+interface QueueOptions {
+  // Keep validated context separate so queue edits cannot replace it or expose it as draft text.
+  conversationContext?: { turns: ConversationTurn[]; text: string };
+  answeredAsk?: boolean;
+  next?: boolean;
+  model?: string;
+  confirmPaid?: boolean;
+  fromPhone?: boolean;
+  prAnswer?: PrAnswer;
+  onDispatch?: () => void;
+}
+
+interface QueuedEntry extends QueueOptions {
+  modelError?: string;
+  id: string;
+  text: string;
+  attachments: SessionAttachment[];
+}
+
 export interface PromptRunOptions {
   fromPhone?: boolean;
+  userHint?: Record<string, unknown>;
   /** Offer the model no tools for this prompt. */
   disableTools?: boolean;
   /** Hold reasoning effort at the plan-mode ceiling for this prompt. */
   capThinking?: boolean;
 }
 
+export const PROJECT_READER_TOOLS = ["read", "ls", "find", "grep"] as const;
+
+export function isIssueConversation(id?: string): boolean {
+  return !!id?.startsWith("github-issue-");
+}
+
 export interface AgentSessionOptions {
+  investigationId?: string;
   provider: Provider;
   model: string;
   cwd: string;
@@ -449,6 +487,11 @@ export interface AgentSessionOptions {
    * compact-on-load behavior for CLI resume/`ggcoder continue`.
    */
   deferLoadCompaction?: boolean;
+  /**
+   * Awaited before each API run sizes its context, so a host can correct the
+   * model's registered limits first (a cold local model's are a guess).
+   */
+  prepareModel?: (modelId: string, signal?: AbortSignal) => Promise<void>;
   /**
    * Plan-mode callbacks. When provided, the `enter_plan`/`exit_plan` tools are
    * registered and the session manages plan-mode restrictions + system-prompt
@@ -605,6 +648,7 @@ export interface AgentSessionState {
   sessionId: string;
   conversationId: string;
   sessionPath: string;
+  sessionLabel?: string;
   messageCount: number;
   planMode: boolean;
   supportsVideo: boolean;
@@ -771,6 +815,8 @@ export class AgentSession {
    * delta; anything that changes WITHOUT one is caught by the hook below.
    */
   private renderedEnvironment: SystemPromptEnvironment = {};
+  /** What the system prompt alone states, without later env-delta notes. */
+  private promptedEnvironment: SystemPromptEnvironment = {};
   private userAway: UserAwayReason | undefined;
   private tldr = false;
   /** Project files as of the first prompt build (undefined until then). */
@@ -851,15 +897,9 @@ export class AgentSession {
   // message by identity. Index-based removal would race: the queue drains at
   // every turn boundary, so an index captured by the UI can point at a
   // different message (or past the end) by the time the cancel arrives.
-  private userQueue: Array<{
-    id: string;
-    text: string;
-    attachments: SessionAttachment[];
-    answeredAsk?: boolean;
-    fromPhone?: boolean;
-    // Held for the next turn: never steered into the running one.
-    next?: true;
-  }> = [];
+  private userQueue: QueuedEntry[] = [];
+  // Match the delivered object, not its text: a typed prompt may say the very same thing.
+  private steeringAnswers = new WeakMap<Message, PrAnswer>();
   // Steering whose text the model already read in an ask_user result.
   private askAnswerSteering = new WeakSet<Message>();
   // Taken into the run but not yet in the transcript. Claude Code takes queued
@@ -869,6 +909,8 @@ export class AgentSession {
     text: string;
     content: unknown;
     attachments: SessionAttachment[];
+    prAnswer?: PrAnswer;
+    conversationContext?: QueueOptions["conversationContext"];
   }> = [];
   private queueSeq = 0;
   /** Monotonic count of human-originated prompts; idle-wake budgets reset on it. */
@@ -926,7 +968,6 @@ export class AgentSession {
   /** The branch and checkout this conversation is on (core/checkout-record.ts). */
   private checkoutRecord: CheckoutRecord | null = null;
   private baseUrl?: string;
-  private maxTokens: number;
   private thinkingLevel?: ThinkingLevel;
   private readonly thinkingDisplay?: "summarized" | "omitted";
   private customSystemPrompt?: string;
@@ -967,9 +1008,11 @@ export class AgentSession {
   private conversationId = "";
   /** Original user-authored prompt, retained when internal messages replace history. */
   private sessionPreview = "";
+  private sessionLabel?: string;
   /** Runtime conversation identity for provider transport headers. Transient
    *  children need one even though they intentionally have no persisted session. */
   private transportSessionId = crypto.randomUUID();
+  private providerConnection = new ProviderConnection();
   private sessionPath = "";
   private sessionHeader?: SessionHeader;
   private lastPersistedIndex = 0;
@@ -1003,6 +1046,25 @@ export class AgentSession {
   private opts: AgentSessionOptions;
 
   constructor(options: AgentSessionOptions) {
+    if (options.investigationId) {
+      if (!isIssueConversation(options.investigationId)) throw new Error("Invalid investigation");
+      options = {
+        ...options,
+        allowedTools: [...PROJECT_READER_TOOLS],
+        agentContext: "none",
+        allowedMcpServers: [],
+        additionalTools: [],
+        skills: [],
+        subAgents: [],
+        projectCustomization: false,
+        loadExtensions: false,
+        coderSlashCommands: false,
+        orchestrationPrompt: false,
+        selfCorrectionHooks: false,
+        maxTurns: 12,
+        maxTurnExtensions: 0,
+      };
+    }
     this.opts = options;
     this.verificationTracker = new VerificationTracker(
       this.verificationGate,
@@ -1013,7 +1075,6 @@ export class AgentSession {
     this.model = options.model;
     this.cwd = options.cwd;
     this.baseUrl = options.baseUrl;
-    this.maxTokens = this.resolveMaxTokens(options.model);
     this.thinkingLevel = options.thinkingLevel ?? getRequiredThinkingLevel(options.model);
     this.thinkingDisplay = options.thinkingDisplay;
     this.customSystemPrompt = options.systemPrompt;
@@ -1026,10 +1087,11 @@ export class AgentSession {
    * 256K) doesn't carry that cap to a smaller one (e.g. Opus's 128K) after a
    * model switch — that mismatch surfaces from the provider as
    * `max_tokens: 262144 > 128000, which is the maximum allowed …`. An explicit
-   * `maxTokens` override is honored but clamped to the model's ceiling.
+   * `maxTokens` override is honored but clamped to the model's ceiling. Read
+   * live: a local model's ceiling changes once its real context is known.
    */
-  private resolveMaxTokens(modelId: string): number {
-    const modelInfo = getModel(modelId);
+  private get maxTokens(): number {
+    const modelInfo = getModel(this.model);
     if (this.opts.maxTokens) {
       return modelInfo
         ? Math.min(this.opts.maxTokens, modelInfo.maxOutputTokens)
@@ -1174,6 +1236,7 @@ export class AgentSession {
       }),
       getPackageCooldownDays: () => this.settingsManager.get("packageCooldownDays"),
       getBashPath: () => this.settingsManager.get("bashPath"),
+      canReadTasks: this.isToolAllowed("task_output"),
       getCheckoutSharers: this.opts.getCheckoutSharers,
       getNetworkPolicy: () => ({
         mode: this.settingsManager.get("networkMode"),
@@ -1216,7 +1279,7 @@ export class AgentSession {
       // A persistent child is already the single allowed fan-out level. Blocking
       // `subagent` here created a timeout sandwich: the nested call could consume
       // the child's entire 10-minute turn budget, discarding all nested results.
-      disableSubagents: this.opts.subagentWorker,
+      disableSubagents: !!this.opts.investigationId || this.opts.subagentWorker,
       onSubAgentState: (snapshot) => this.eventBus.emit("subagent_state", snapshot),
       notifications: this.notifications,
       getSessionPath: () => this.sessionPath || undefined,
@@ -1759,14 +1822,17 @@ export class AgentSession {
    */
   private promoteFollowUpTools(): void {
     this.wrapToPromote("spawn_agent", ["wait_agent"]);
-    this.wrapToPromote(
-      "bash",
-      ["task_output", "task_send", "task_stop"],
-      (args) => (args as { run_in_background?: unknown }).run_in_background === true,
-    );
+    this.wrapToPromote("bash", ["task_output", "task_send", "task_stop"], (result) => {
+      const text = typeof result === "string" ? result : result.content;
+      return (
+        typeof text === "string" &&
+        (text.startsWith("Background process started.\n") || autoBackgroundedId(text) !== undefined)
+      );
+    });
   }
 
   private nativeWebSearchOn(): boolean {
+    if (this.opts.investigationId) return false;
     if (this.provider === "openai") {
       return (
         !!this.lastAccountId &&
@@ -1892,7 +1958,7 @@ export class AgentSession {
     // nothing here, but this still catches messages appended after the last
     // checkpoint — an aborted final step, or a flush that failed mid-run.
     for (let i = this.lastPersistedIndex; i < this.messages.length; i++) {
-      await this.persistMessage(this.messages[i]);
+      await this.persistTurnMessage(this.messages, i);
     }
     this.lastPersistedIndex = this.messages.length;
   }
@@ -1933,7 +1999,7 @@ export class AgentSession {
       loopMessages = await this.prepareDynamicContext();
     }
     let sessionId = resume;
-    const title = this.sessionPreview?.trim().slice(0, 80);
+    const title = this.getSessionPreview().trim().slice(0, 80);
     const thinking =
       this.planModeRef.current || options.capThinking
         ? clampThinkingForPlanMode(this.thinkingLevel)
@@ -1951,7 +2017,12 @@ export class AgentSession {
       ...(options.disableTools
         ? {}
         : { resolveTool: (name: string) => this.promoteDeferredBuiltin(name) }),
-      getSteeringMessages: (context) => this.getHookSteeringMessages(context),
+      getSteeringMessages: (context) => {
+        // After the tool result the reminder can miss the final turn and get a reply of its own.
+        if (!context?.toolRunning) return this.collectSteeringMessages(context);
+        const reminder = this.takeProgressReminder();
+        return reminder ? [reminder] : null;
+      },
       steeringAlreadyRead: (message) => this.askAnswerSteering.has(message),
       onSteeringAvailable: (listener) => {
         this.steeringListeners.add(listener);
@@ -2133,7 +2204,7 @@ export class AgentSession {
   private wrapToPromote(
     trigger: string,
     followUps: readonly string[],
-    when: (args: unknown) => boolean = () => true,
+    when: (result: ToolExecuteResult) => boolean = () => true,
   ): void {
     const index = this.tools.findIndex((t) => t.name === trigger);
     const tool = index >= 0 ? this.tools[index] : undefined;
@@ -2142,7 +2213,7 @@ export class AgentSession {
       ...tool,
       execute: async (args, context) => {
         const result = await tool.execute(args, context);
-        if (when(args)) {
+        if (when(result)) {
           const missing = followUps.filter((name) => !this.tools.some((t) => t.name === name));
           const promoted = missing.length > 0 ? this.mcp.promote(missing) : [];
           if (promoted.length > 0) {
@@ -2234,15 +2305,17 @@ export class AgentSession {
     if (provenance.source === "human") this.humanPromptSeq += 1;
     await this.settlePostTurnCompaction();
     await this.adoptDeferredCheckpointBeforePrompt();
+    if (this.opts.investigationId && /^\s*[!/]/.test(content))
+      throw new Error("Read-only investigation");
     const slash = await this.resolveSlashInput(content);
     if (slash?.kind === "template") {
-      // Prompt templates remain human-originated: the user invoked the command.
+      // Keep the invocation as the preview, not the expanded template sent to the model.
+      if (provenance.source === "human" && !this.sessionPreview)
+        this.sessionPreview = content.trim();
       const userMessage: Message = { role: "user", content: slash.fullPrompt, provenance };
       await this.announceNewLanguages();
       if (provenance.source === "human") await this.deliverUserShellContext();
-      this.messages.push(userMessage);
-      await this.persistMessage(userMessage);
-      this.lastPersistedIndex = this.messages.length;
+      await this.appendPrompt(userMessage, options);
       await this.runLoop(options);
       return;
     }
@@ -2259,9 +2332,7 @@ export class AgentSession {
     const userMessage: Message = { role: "user", content, provenance };
     await this.announceNewLanguages();
     if (provenance.source === "human") await this.deliverUserShellContext();
-    this.messages.push(userMessage);
-    await this.persistMessage(userMessage);
-    this.lastPersistedIndex = this.messages.length;
+    await this.appendPrompt(userMessage, options);
     if (provenance.source === "human" && !options.disableTools)
       this.attachWebSearchIfAsked(content);
 
@@ -2294,9 +2365,7 @@ export class AgentSession {
     };
     await this.announceNewLanguages();
     await this.deliverUserShellContext();
-    this.messages.push(userMessage);
-    await this.persistMessage(userMessage);
-    this.lastPersistedIndex = this.messages.length;
+    await this.appendPrompt(userMessage, options);
     await this.runLoop(options);
   }
 
@@ -2570,7 +2639,7 @@ export class AgentSession {
     const target = messages.length;
     try {
       for (let i = this.lastPersistedIndex; i < target; i++) {
-        await this.persistMessage(messages[i], { strict: true });
+        await this.persistTurnMessage(messages, i, { strict: true });
         this.lastPersistedIndex = i + 1;
       }
     } catch (err) {
@@ -2589,19 +2658,20 @@ export class AgentSession {
   private getHookSteeringMessages(context?: SteeringPollContext): Message[] | null {
     const steering = this.collectSteeringMessages(context);
     // Only piggyback on a turn that will run anyway. Never wake an idle or finishing agent.
-    if (!context?.atStop && this.runToolCalls > 0 && Date.now() >= this.progressDueAt) {
-      this.progressDueAt = Date.now() + 60_000;
-      return [
-        ...(steering ?? []),
-        {
-          role: "user",
-          content:
-            "If work remains, call update_progress alongside your next tools. Report the latest confirmed result, current activity and next action. If nothing finished, omit done. Don't delay a final answer.",
-          provenance: { source: "runtime", kind: "notification", visibility: "hidden" },
-        },
-      ];
-    }
-    return steering;
+    const reminder = context?.atStop ? null : this.takeProgressReminder();
+    return reminder ? [...(steering ?? []), reminder] : steering;
+  }
+
+  private takeProgressReminder(): Message | null {
+    if (this.runToolCalls === 0 || Date.now() < this.progressDueAt) return null;
+    this.progressDueAt = Date.now() + 60_000;
+    return {
+      role: "user",
+      content:
+        "If work remains, call update_progress alongside your next tools. Report the latest confirmed result, current activity and next action. If nothing finished, omit done. Don't delay a final answer." +
+        (this.tldr ? ` ${TLDR_REMINDER}` : ""),
+      provenance: { source: "runtime", kind: "notification", visibility: "hidden" },
+    };
   }
 
   private collectSteeringMessages(context?: SteeringPollContext): Message[] | null {
@@ -2683,21 +2753,25 @@ export class AgentSession {
           kind: "steering",
           visibility: "transcript",
         };
+        const text = m.text + (m.conversationContext?.text ?? "");
         if (m.attachments.length === 0) {
-          return { role: "user", content: wrapSteeringText(m.text), provenance };
+          return { role: "user", content: wrapSteeringText(text), provenance };
         }
         // Queued attachments ride the same native-block path as a non-queued
         // attachment prompt, prefixed with the steering framing.
         const parts: Array<TextContent | ImageContent | VideoContent> = [
           { type: "text", text: STEERING_PREFIX },
-          ...this.buildAttachmentParts(m.text, m.attachments),
+          ...this.buildAttachmentParts(text, m.attachments),
         ];
         return { role: "user", content: parts, provenance };
       });
       const delivery = steeringMessages.flatMap((message, index) => {
-        const { id, text, attachments, answeredAsk, fromPhone } = queued[index]!;
+        const { id, text, attachments, answeredAsk, fromPhone, prAnswer, onDispatch } =
+          queued[index]!;
+        onDispatch?.();
         if (answeredAsk) this.askAnswerSteering.add(message);
-        this.deliveringQueue.push({ id, text, content: message.content, attachments });
+        if (prAnswer) this.steeringAnswers.set(message, prAnswer);
+        this.deliveringQueue.push({ id, text, content: message.content, attachments, prAnswer });
         return fromPhone ? [message, buildPhonePromptNote()] : [message];
       });
       const userShell = this.takeUserShellContext();
@@ -2844,6 +2918,7 @@ export class AgentSession {
         accountId: creds.accountId,
         baseUrl,
         signal,
+        fetch: this.providerConnection.fetch,
         transportSessionId: this.sessionId || this.transportSessionId,
         supportsImages: true,
       });
@@ -2890,6 +2965,7 @@ export class AgentSession {
       model: this.model,
       messages: [{ role: "user", content: prompt }],
       maxTokens: 500,
+      fetch: this.providerConnection.fetch,
       apiKey: creds.accessToken,
       accountId: creds.accountId,
       baseUrl: this.baseUrl ?? creds.baseUrl,
@@ -3214,6 +3290,16 @@ export class AgentSession {
     // 401 handler must name the token that was actually rejected.
     let lastResolvedAccessToken = creds.accessToken;
 
+    try {
+      await this.opts.prepareModel?.(this.model, this.opts.signal);
+    } catch (err) {
+      log("WARN", "session", "prepareModel failed", {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    if (this.opts.signal?.aborted) return null;
+
     // Auto-compact if needed. This must happen after credential resolution so
     // OpenAI OAuth/Codex sessions use the Codex product context window instead
     // of the public API model window.
@@ -3228,6 +3314,7 @@ export class AgentSession {
       const modelInfo = getModel(this.model);
       const effectiveBaseUrl = this.baseUrl ?? creds.baseUrl;
       const generator = agentLoop(loopMessages, {
+        providerConnection: this.providerConnection,
         ...(streamRules.length > 0 ? { streamRules: { rules: streamRules } } : {}),
         provider: this.provider,
         model: this.model,
@@ -3469,10 +3556,17 @@ export class AgentSession {
 
       this.activeLoopMessages = loopMessages;
       try {
+        let transportError: Error | undefined;
         for await (const event of generator as AsyncIterable<AgentEvent>) {
           await this.trackHookEvent(event);
+          // Drain through agent_done, then let the caller report the rejection once.
+          if (event.type === "error" && isTerminalTransportError(event.error)) {
+            transportError = event.error;
+            continue;
+          }
           this.eventBus.forwardAgentEvent(event);
         }
+        if (transportError) throw transportError;
       } finally {
         this.activeLoopMessages = null;
         this.settleDeliveredMessages(() => true);
@@ -3642,11 +3736,6 @@ export class AgentSession {
     this.opts.provider = this.provider;
     this.opts.model = this.model;
     setEstimatorModel(model);
-    // maxTokens must follow the active model — it was frozen at the boot
-    // model's `maxOutputTokens` in the constructor, so without this a session
-    // booted on e.g. Kimi (256K) keeps sending that cap after switching to a
-    // smaller model (Opus 128K), which the provider rejects.
-    this.maxTokens = this.resolveMaxTokens(model);
     if (changed) this.preconnect();
     this.eventBus.emit("model_change", {
       provider: this.provider,
@@ -3660,7 +3749,9 @@ export class AgentSession {
     // video-capable model mid-session needs a fresh tool object — mirrors
     // the TUI's rebuildReadTool call on model switch.
     if (this.rebuildReadTool) {
-      const newReadTool = this.rebuildReadTool(model);
+      const fresh = this.rebuildReadTool(model);
+      const newReadTool =
+        this.opts.investigationId && this.opts.wrapTool ? this.opts.wrapTool(fresh) : fresh;
       this.tools = this.tools.map((t) => (t.name === "read" ? newReadTool : t));
     }
 
@@ -3774,9 +3865,11 @@ export class AgentSession {
     this.currentLeafId = loaded.header.leafId;
     this.setSessionPath(loaded.path, loaded.header);
     this.markers.restore(loaded.entries, loaded.header.leafId);
+    this.sessionLabel = latestSessionLabel(loaded.entries) ?? this.sessionLabel;
     this.checkoutRecord = latestCheckoutRecord(loaded.entries) ?? this.checkoutRecord;
     this.lastPersistedIndex = this.messages.length;
     this.providerContext = null;
+    this.resyncToldEnvironment();
     await this.subAgentManager?.rebindParentSession(this.sessionId);
     this.notifyCheckpointMove(from);
   }
@@ -3814,7 +3907,8 @@ export class AgentSession {
       parentSessionId,
       sourceFingerprint,
       retainedMessageCount: visibleRetainedCount(this.messages, result.retainedCount),
-      preview: this.sessionPreview || undefined,
+      preview: this.getSessionPreview() || undefined,
+      initialEntries: this.sessionLabel ? [labelEntry(this.sessionLabel)] : undefined,
     });
     this.sessionId = session.id;
     this.checkpointGeneration = session.header.generation ?? 0;
@@ -4082,10 +4176,20 @@ export class AgentSession {
     const originalCount = this.messages.length;
     const contextTokensBefore = estimateConversationTokens(this.messages);
     this.eventBus.emit("compaction_start", { messageCount: originalCount });
+    // Without an end, hosts keep showing it as under way.
+    const failed = (error: unknown): never => {
+      this.eventBus.emit("compaction_end", {
+        compacted: false,
+        originalCount,
+        newCount: this.messages.length,
+      });
+      throw error;
+    };
 
     let contextSelection: CompactionContextSelection | undefined;
     const runCompactor = async () => {
       const output = await compact(this.messages, {
+        fetch: this.providerConnection.fetch,
         provider: this.provider,
         model: this.model,
         apiKey: creds.accessToken,
@@ -4105,7 +4209,7 @@ export class AgentSession {
 
     let finalCount = originalCount;
     if (this.opts.transient || !this.conversationId) {
-      const result = await runCompactor();
+      const result = await runCompactor().catch(failed);
       finalCount = result.result.newCount;
       this.messages = result.messages;
       this.lastCompactionCompacted = result.result.compacted;
@@ -4116,7 +4220,8 @@ export class AgentSession {
       }
     } else {
       const conversationId = this.conversationId;
-      await this.sessionManager.withCompactionLease(conversationId, compactionSignal, async () => {
+      const { sessionManager } = this;
+      const run = sessionManager.withCompactionLease(conversationId, compactionSignal, async () => {
         let sourceFingerprint = computeSourceFingerprint(this.messages);
         const canonicalPath = await this.sessionManager.resolveCanonicalSession(
           conversationId,
@@ -4202,9 +4307,11 @@ export class AgentSession {
           throw error;
         }
       });
+      await run.catch(failed);
     }
 
     if (this.lastCompactionCompacted) {
+      this.resyncToldEnvironment();
       this.cacheDiagnostics.noteEdit("compaction");
       this.cacheWatch.noteCompaction();
       this.recordPlanStepCompaction(contextTokensBefore);
@@ -4228,7 +4335,14 @@ export class AgentSession {
     });
   }
 
+  private resetProviderConnection(): void {
+    this.providerConnection.dispose();
+    this.providerConnection = new ProviderConnection();
+    this.preconnectedAt.clear();
+  }
+
   async newSession(preserveConversation = false): Promise<void> {
+    if (this.opts.investigationId) throw new Error("Read-only investigation");
     // A background post-turn compaction replaces `this.messages` when it
     // lands. Letting it finish after the reset would swap the old history back
     // into the fresh session (e.g. an accepted plan's build would inherit the
@@ -4241,11 +4355,13 @@ export class AgentSession {
     // Approved-plan execution is a clean checkpoint of the same conversation;
     // explicit new sessions reset the conversation identity.
     if (!preserveConversation) {
+      this.resetProviderConnection();
       this.verificationGate.reset();
       this.verificationTracker.clearBackground();
       this.conversationId = "";
       this.checkpointGeneration = 0;
       this.sessionPreview = "";
+      this.sessionLabel = undefined;
     }
     // A fresh session drops any in-flight plan state so its prompt is clean.
     this.planModeRef.current = false;
@@ -4275,6 +4391,7 @@ export class AgentSession {
       this.conversationId = "";
       this.checkpointGeneration = 0;
       this.sessionPreview = "";
+      this.sessionLabel = undefined;
       this.setSessionPath("");
       this.lastPersistedIndex = this.messages.length;
     } else {
@@ -4291,6 +4408,7 @@ export class AgentSession {
 
   async loadSession(sessionPath: string): Promise<void> {
     this.closeClaudeCodeLive("session loaded");
+    this.resetProviderConnection();
     await this.loadExistingSession(sessionPath);
     this.cacheDiagnostics.reset();
     this.cacheWatch.newChat();
@@ -4328,6 +4446,7 @@ export class AgentSession {
     const branchMessages = this.sessionManager.getMessages(loaded.entries, this.currentLeafId);
     const systemMsg = this.messages[0];
     this.messages = [systemMsg, ...branchMessages];
+    this.resyncToldEnvironment();
     this.cacheDiagnostics.reset();
     this.cacheWatch.reset();
     this.lastPersistedIndex = this.messages.length;
@@ -4354,9 +4473,13 @@ export class AgentSession {
     return this.sessionManager.listBranches(loaded.entries);
   }
 
-  /** The session's first user-authored prompt, or "" before there is one. */
+  /** The chosen name, otherwise the first prompt, or "" before there is one. */
   getSessionPreview(): string {
-    return this.sessionPreview;
+    return this.sessionLabel ?? this.sessionPreview;
+  }
+
+  getSessionLabel(): string | undefined {
+    return this.sessionLabel;
   }
 
   /**
@@ -4365,15 +4488,10 @@ export class AgentSession {
    * session writes later.
    */
   async renameSession(title: string): Promise<void> {
-    this.sessionPreview = title;
-    if (!this.sessionPath) return;
-    await this.sessionManager.appendEntry(this.sessionPath, {
-      type: "label",
-      id: crypto.randomUUID(),
-      parentId: null,
-      timestamp: new Date().toISOString(),
-      label: title,
-    });
+    if (this.sessionPath) {
+      await this.sessionManager.appendEntry(this.sessionPath, labelEntry(title), { strict: true });
+    }
+    this.sessionLabel = title;
   }
 
   /**
@@ -4536,6 +4654,7 @@ export class AgentSession {
       sessionId: this.sessionId,
       conversationId: this.conversationId,
       sessionPath: this.sessionPath,
+      sessionLabel: this.sessionLabel,
       messageCount: this.messages.length,
       planMode: this.planModeRef.current,
       supportsVideo: this.currentMedia().supportsVideo,
@@ -4622,19 +4741,30 @@ export class AgentSession {
   queueMessage(
     text: string,
     attachments: SessionAttachment[] = [],
-    opts: { answeredAsk?: boolean; next?: boolean; fromPhone?: boolean } = {},
+    opts: QueueOptions = {},
   ): number {
+    if (this.opts.investigationId) throw new Error("Read-only investigation");
+    if (opts.model !== undefined) {
+      if (!opts.next) throw new Error("A queued model requires Send next");
+      this.checkQueuedModel(opts.model, opts.confirmPaid);
+    }
     this.queueSeq += 1;
     this.userQueue.push({
       id: `q${this.queueSeq}`,
       text,
       attachments,
-      ...(opts.answeredAsk ? { answeredAsk: true } : {}),
-      fromPhone: opts.fromPhone,
-      ...(opts.next ? { next: true as const } : {}),
+      ...opts,
     });
     if (!opts.next) this.fireSteeringListeners();
     return this.userQueue.length;
+  }
+
+  private checkQueuedModel(model: string, confirmPaid?: boolean): void {
+    const target = getModel(model);
+    if (!target) throw new Error("Unknown queued model");
+    if (target.billing?.paid && confirmPaid !== true) {
+      throw new PaidModelConfirmationError(target.name, target.billing.detail);
+    }
   }
 
   /** Instant interrupt: preempt running tools so the steer lands right away. */
@@ -4650,13 +4780,35 @@ export class AgentSession {
   setQueuedMessageMode(
     id: string,
     mode: "steer" | "next",
-    opts: { front?: boolean } = {},
+    opts: { front?: boolean; edit?: QueuedNextEdit } = {},
   ): boolean {
     const index = this.userQueue.findIndex((m) => m.id === id);
     if (index === -1) return false;
-    const entry = this.userQueue[index]!;
+    // Replace rather than mutate: an in-flight availability check owns the old identity.
+    const entry = { ...this.userQueue[index]! };
+    if (mode === "steer" && (entry.model || opts.edit)) return false;
+    if (opts.front && (entry.model || this.userQueue[0]?.modelError)) return false;
+    if (opts.edit && entry.answeredAsk) return false;
     if (mode === "next") entry.next = true;
     else delete entry.next;
+    const edit = opts.edit;
+    if (edit) {
+      if (edit.text !== undefined) {
+        if (!edit.text.trim() && !entry.attachments.length) return false;
+        entry.text = edit.text;
+      }
+      if (edit.model !== undefined) {
+        delete entry.model;
+        delete entry.confirmPaid;
+        if (edit.model !== null) {
+          this.checkQueuedModel(edit.model, edit.confirmPaid);
+          entry.model = edit.model;
+          entry.confirmPaid = edit.confirmPaid === true;
+        }
+      }
+      delete entry.modelError;
+    }
+    this.userQueue[index] = entry;
     if (opts.front && index > 0) {
       this.userQueue.splice(index, 1);
       this.userQueue.unshift(entry);
@@ -4702,19 +4854,35 @@ export class AgentSession {
       id,
       text,
       attachments,
-    }: Pick<(typeof this.userQueue)[number], "id" | "text" | "attachments">): QueuedMessage => {
-      const row: QueuedMessage = { id, text };
+      prAnswer,
+      conversationContext,
+    }: Pick<
+      (typeof this.userQueue)[number],
+      "id" | "text" | "attachments" | "prAnswer" | "conversationContext"
+    >): QueuedMessage => {
+      const row: QueuedMessage = { id, text, ...(prAnswer ? { prAnswer } : {}) };
       if (includeMedia) {
         for (const a of attachments) {
           if (a.kind === "image") (row.images ??= []).push(`data:${a.mediaType};base64,${a.data}`);
           else (row.attachments ??= []).push({ kind: a.kind, name: a.name });
+        }
+        for (const turn of conversationContext?.turns ?? []) {
+          (row.attachments ??= []).push({
+            kind: "file",
+            name: `Conversation: ${turn.text.slice(0, 48)}`,
+          });
         }
       }
       return row;
     };
     return [
       ...this.deliveringQueue.map((m) => ({ ...bubble(m), delivering: true as const })),
-      ...this.userQueue.map((m) => ({ ...bubble(m), ...(m.next ? { next: true as const } : {}) })),
+      ...this.userQueue.map((m) => ({
+        ...bubble(m),
+        ...(m.next ? { next: true as const } : {}),
+        ...(m.model ? { model: m.model } : {}),
+        ...(m.modelError ? { modelError: m.modelError } : {}),
+      })),
     ];
   }
 
@@ -4734,30 +4902,51 @@ export class AgentSession {
     return this.userQueue.length;
   }
 
+  peekNextQueuedMessage(): Readonly<QueuedEntry> | undefined {
+    return this.userQueue[0];
+  }
+
+  pauseQueuedMessage(head: Readonly<QueuedEntry>, reason: string): boolean {
+    if (this.userQueue[0] !== head) return false;
+    this.userQueue[0] = { ...head, modelError: reason };
+    return true;
+  }
+
   /** Remove and return the oldest queued message (text + attachments), or null.
    *  Used by the sidecar to run a message that queued while autopilot was
    *  reviewing (no run in flight to steer it into) — unlike {@link drainQueue},
    *  attachments survive so queued media isn't silently dropped. */
-  takeNextQueuedMessage(): {
+  takeNextQueuedMessage(expected?: Readonly<QueuedEntry>): {
     text: string;
     attachments: SessionAttachment[];
     fromPhone?: boolean;
+    prAnswer?: PrAnswer;
   } | null {
+    const head = this.userQueue[0];
+    if (head?.modelError || ((expected || head?.model) && head !== expected)) return null;
     const next = this.userQueue.shift();
     if (next === undefined) return null;
+    next.onDispatch?.();
     // Strip the internal queue id: it exists only so clients can cancel a
     // specific pending message, and callers here feed the result straight into
     // a run.
     return {
-      text: next.text,
+      text: next.text + (next.conversationContext?.text ?? ""),
       attachments: next.attachments,
       ...(next.fromPhone ? { fromPhone: true } : {}),
+      ...(next.prAnswer ? { prAnswer: next.prAnswer } : {}),
     };
   }
 
-  drainQueue(collect?: (id: string, attachments: SessionAttachment[]) => void): string {
+  drainQueue(
+    collect?: (id: string, attachments: SessionAttachment[], turns?: ConversationTurn[]) => void,
+  ): string {
     const pending = this.userQueue.splice(0);
-    for (const entry of pending) collect?.(entry.id, entry.attachments);
+    for (const entry of pending) {
+      if (entry.conversationContext)
+        collect?.(entry.id, entry.attachments, entry.conversationContext.turns);
+      else collect?.(entry.id, entry.attachments);
+    }
     return pending
       .map((m) => m.text)
       .filter(Boolean)
@@ -4877,7 +5066,7 @@ export class AgentSession {
     command: string,
     cwd = this.cwd,
   ): Promise<{ id: string; pid: number } | null> {
-    if (!this.processManager) return null;
+    if (this.opts.investigationId || !this.processManager) return null;
     const started = await this.processManager.start(command, cwd);
     return { id: started.id, pid: started.pid };
   }
@@ -5103,8 +5292,32 @@ export class AgentSession {
     const environment = this.promptEnvironment();
     // The prompt never states whether the user is away, so a rebuild hasn't told the model.
     // Same for TLDR mode: only the env-delta note carries it.
-    this.renderedEnvironment = { ...environment, userAway: undefined, tldr: undefined };
+    this.promptedEnvironment = { ...environment, userAway: undefined, tldr: undefined };
+    this.renderedEnvironment = this.promptedEnvironment;
     return environment;
+  }
+
+  /** The prompt or history was replaced: count as told only what the two still say. */
+  private resyncToldEnvironment(): void {
+    this.renderedEnvironment = { ...this.promptedEnvironment, ...toldByNotes(this.messages) };
+  }
+
+  /**
+   * Environment changes since the last run, placed before the prompt: sent as steering,
+   * a note can miss Claude Code's running turn and get a second reply of its own.
+   * TLDR rules repeat with every prompt, because replies grow as the note ages.
+   */
+  private async announceEnvironment(): Promise<void> {
+    const current = this.promptEnvironment();
+    const note = buildEnvDeltaMessage(
+      this.tldr ? { ...this.renderedEnvironment, tldr: undefined } : this.renderedEnvironment,
+      current,
+    );
+    if (!note) return;
+    this.renderedEnvironment = current;
+    this.messages.push(note);
+    await this.persistMessage(note);
+    this.lastPersistedIndex = this.messages.length;
   }
 
   // Unattended runs use an env-delta note, independent of individual phone messages.
@@ -5112,7 +5325,7 @@ export class AgentSession {
     this.userAway = reason ?? undefined;
   }
 
-  /** TLDR mode (app Tools popover); heard as an env-delta note at the next turn, like `setUserAway`. */
+  /** TLDR mode (app Tools popover); heard as an env-delta note with every prompt while on. */
   setTldr(on: boolean): void {
     this.tldr = on;
   }
@@ -5231,6 +5444,7 @@ export class AgentSession {
       this.lastPersistedIndex = this.messages.length;
       log("INFO", "session", "Appended plan state update instead of rebuilding the prompt");
     }
+    await this.announceEnvironment();
     await this.announceKnowledgeChange();
     if (!this.hasReply()) return; // the next request rebuilds the prompt instead
     this.refreshActiveLanguages();
@@ -5314,6 +5528,7 @@ export class AgentSession {
     // late-arriving MCP tools, or a compacted child loses tools it can call.
     if (this.customSystemPrompt) return;
     const rebuilt = await this.buildBasePrompt(this.planModeRef.current, this.approvedPlanPath);
+    this.resyncToldEnvironment();
     this.baseSystemPrompt = rebuilt;
     this.promptPlanState = {
       planMode: this.planModeRef.current,
@@ -5495,8 +5710,12 @@ export class AgentSession {
    * sessions (kept in memory only). Best-effort: a write failure is swallowed by
    * appendEntry's own handling.
    */
-  async persistKenTurn(question: string, reply: string): Promise<void> {
-    await this.markers.recordKenTurn(question, reply, this.persistedTranscriptCount());
+  async persistKenTurn(
+    question: string,
+    reply: string,
+    source?: KenTurnPayload["source"],
+  ): Promise<void> {
+    await this.markers.recordKenTurn(question, reply, this.persistedTranscriptCount(), source);
   }
 
   /**
@@ -5825,6 +6044,7 @@ export class AgentSession {
           baseUrl: this.baseUrl ?? creds.baseUrl,
           accountId: creds.accountId,
           warmedAt: this.preconnectedAt,
+          fetch: this.providerConnection.fetch,
         });
       })
       .catch(() => {});
@@ -6038,6 +6258,7 @@ export class AgentSession {
         supportsVideo: getModelMedia(this.model, creds.accountId, this.baseUrl ?? creds.baseUrl)
           .supportsVideo,
         prewarm: true,
+        fetch: this.providerConnection.fetch,
         signal: controller.signal,
       });
       const response = await result.response;
@@ -6144,6 +6365,7 @@ export class AgentSession {
         await settleWithin(pending, DISPOSE_COMPACTION_ABORT_GRACE_MS);
       }
     }
+    this.providerConnection.dispose();
     this.cacheDiagnostics.reset();
     this.diagnosticsRecorder?.finalize();
     this.managerAbortSignal?.removeEventListener("abort", this.managerAbortHandler);
@@ -6176,12 +6398,13 @@ export class AgentSession {
   private async createNewSession(): Promise<void> {
     const continuingConversation = Boolean(this.conversationId && this.sessionId);
     const session = await this.sessionManager.create(this.cwd, this.provider, this.model, {
-      conversationId: this.conversationId || undefined,
+      conversationId: this.conversationId || this.opts.investigationId,
       generation: continuingConversation ? this.checkpointGeneration + 1 : 0,
       thinkingLevel: this.thinkingLevel ?? null,
       parentSessionId: continuingConversation ? this.sessionId : undefined,
       retainedMessageCount: continuingConversation ? 0 : undefined,
-      preview: this.sessionPreview || undefined,
+      preview: this.getSessionPreview() || undefined,
+      initialEntries: this.sessionLabel ? [labelEntry(this.sessionLabel)] : undefined,
     });
     this.sessionId = session.id;
     this.checkpointGeneration = session.header.generation ?? 0;
@@ -6202,6 +6425,12 @@ export class AgentSession {
   }
 
   private async restoreSession(loaded: Awaited<ReturnType<SessionManager["load"]>>): Promise<void> {
+    const identity = loaded.header.conversationId ?? loaded.header.id;
+    if (
+      (this.opts.investigationId || isIssueConversation(identity)) &&
+      this.opts.investigationId !== identity
+    )
+      throw new Error("Open this read-only investigation in GG Coder.");
     // Use the leaf from the header to walk the correct branch
     const loadedMessages = this.sessionManager.getMessages(loaded.entries, loaded.header.leafId);
     // One backward scan for both latest host checkpoints (no full copies).
@@ -6247,14 +6476,6 @@ export class AgentSession {
     }
     this.checkpointGeneration = loaded.header.generation ?? 0;
     this.conversationId = loaded.header.conversationId ?? loaded.header.id;
-    const legacyLabel = [...loaded.entries]
-      .reverse()
-      .find((entry) => entry.type === "label")
-      ?.label.replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 80);
-    this.sessionPreview =
-      legacyLabel || loaded.header.preview || findUserSessionPrompt(loadedMessages);
     // Restore Ken's advisory turns (custom entries, not on the message branch) so
     // they reappear in the transcript and survive into the continuation file.
     // The leaf is passed so each marker also carries its FILE-order position,
@@ -6262,6 +6483,9 @@ export class AgentSession {
     // RecordedPosition).
     // Autopilot verdicts, app markers and turn metrics are restored the same way.
     this.markers.restore(loaded.entries, loaded.header.leafId);
+    this.sessionLabel = latestSessionLabel(loaded.entries);
+    this.sessionPreview =
+      loaded.header.preview || findUserSessionPrompt(loadedMessages, this.getAppMarkers());
     // A run that opened the journal and never closed it died mid-flight. Read
     // it here, before anything rewrites the file, and report it once the
     // transcript is in place.
@@ -6275,6 +6499,7 @@ export class AgentSession {
     // not fail when Anthropic's stricter many-image limit activates later.
     const systemMsg = this.messages[0]; // Already built
     this.messages = [systemMsg, ...loadedMessages];
+    this.resyncToldEnvironment();
     this.reloadUsedTools(loadedMessages);
     this.claudeCodeSession = parseClaudeCodeSessionState(
       savedClaudeCode?.type === "custom" ? savedClaudeCode.data : null,
@@ -6388,6 +6613,28 @@ export class AgentSession {
 
   private async prepareDynamicContext(_latestUserPrompt?: string): Promise<Message[]> {
     return this.messages;
+  }
+
+  private async appendPrompt(message: Message, options: PromptRunOptions): Promise<void> {
+    this.messages.push(message);
+    await this.persistMessage(message);
+    this.lastPersistedIndex = this.messages.length;
+    if (options.userHint)
+      await this.persistAppMarker("user_hint", options.userHint).catch(() => {});
+  }
+
+  private async persistTurnMessage(
+    messages: Message[],
+    index: number,
+    options?: { strict: boolean },
+  ): Promise<void> {
+    const message = messages[index];
+    await this.persistMessage(message, options);
+    const prAnswer = this.steeringAnswers.get(message);
+    if (!prAnswer) return;
+    this.steeringAnswers.delete(message);
+    const count = messages.slice(0, index + 1).filter((m) => m.role !== "system").length;
+    await this.markers.recordAppMarker("user_hint", { prAnswer }, count).catch(() => {});
   }
 
   private async persistMessage(message: Message, options?: { strict: boolean }): Promise<void> {

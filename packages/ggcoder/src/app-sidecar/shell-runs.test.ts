@@ -57,7 +57,7 @@ function routeCtx(start = vi.fn(() => ({ ok: true as const }))): {
   const ctx = {
     mode: "code",
     cwd: "/p",
-    shell: { start },
+    shell: { start, track: () => () => {} },
     fixAllHolds: async () => null,
   } as unknown as SessionRouteContext;
   return { ctx, start };
@@ -196,6 +196,32 @@ describe("ShellRunner", () => {
     expect(chunks.join("")).toContain(`${STDERR_START}bad\n${STDERR_END}`);
     expect(end.displayTail).toContain(`${STDERR_START}bad`);
     expect(end.tail).toBe("out\nbad");
+  }, 20_000);
+
+  it("lists a command while it runs, with the output its frames reached", async () => {
+    let printed: (frame: { chunk: string; end: number }) => void = () => {};
+    const frame = new Promise<{ chunk: string; end: number }>((resolve) => (printed = resolve));
+    let ended: () => void = () => {};
+    const end = new Promise<void>((resolve) => (ended = resolve));
+    const runner = new ShellRunner({
+      emit: (_type, data) => printed(data as { chunk: string; end: number }),
+      onEnd: () => ended(),
+    });
+    runner.start("r1", "echo hello && sleep 30", process.cwd());
+    const first = await frame;
+    expect(runner.live()).toMatchObject([
+      { runId: "r1", output: first.chunk, outputEnd: first.end },
+    ]);
+    runner.cancel("r1");
+    await end;
+    expect(runner.live()).toEqual([]);
+
+    // One handled in-process is listed too, but there is nothing to stop.
+    const untrack = runner.track("m1", "claude mcp list", "/p");
+    expect(runner.live()).toMatchObject([{ runId: "m1", output: "" }]);
+    expect(runner.cancel("m1")).toBe(false);
+    untrack();
+    expect(runner.live()).toEqual([]);
   }, 20_000);
 
   it("stops a command when asked", async () => {

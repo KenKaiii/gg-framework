@@ -257,12 +257,17 @@ export function handleWorkspaceRoutes(
       : playSessionPaths(ctx.paths.agentDir).catch(() => new Set());
     // A sidebar page (`limit`, optionally a search `q`): coding sessions with `hasMore`.
     if (!requestedAgent && (limit || query)) {
-      void Promise.all([worktrees, hidden])
-        .then(([cwds, skip]) =>
+      void Promise.all([worktrees, hidden, worktreeRows])
+        .then(([cwds, skip, rows]) =>
           pageProjectSessions(
             target,
             ctx.paths.sessionsDir,
-            { limit: Number(limit) || 20, query: query ?? undefined, hidden: skip },
+            {
+              limit: Number(limit) || 20,
+              query: query ?? undefined,
+              hidden: skip,
+              worktrees: rows,
+            },
             cwds,
           ),
         )

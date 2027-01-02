@@ -50,6 +50,7 @@ export function GoalSetup({ onClose, onChosen }: Props): React.ReactElement {
     <Modal
       title="New goal"
       className="goal-modal"
+      animateDismiss={!busy}
       onClose={() => {
         if (!busy) onClose();
       }}

@@ -159,7 +159,7 @@ describe("ProjectPicker header", () => {
     expect(screen.queryByText("Choose a project")).toBeNull();
     expect(screen.queryByRole("button", { name: /arrange/i })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "+ New session" }));
-    await waitFor(() => expect(onChosen).toHaveBeenCalledWith(PROJECT.path));
+    await waitFor(() => expect(onChosen).toHaveBeenCalledWith(PROJECT.path, undefined));
     expect(selectProjectMock).toHaveBeenCalledWith(PROJECT.path, undefined);
   });
 });

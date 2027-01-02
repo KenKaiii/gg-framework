@@ -174,6 +174,7 @@ async function fetchJsonOrThrow<T>(
   endpoint: LocalEndpoint,
   { timeoutMs, signal, method = "GET", body }: FetchJsonOptions,
 ): Promise<T> {
+  signal?.throwIfAborted();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const onAbort = () => controller.abort();
@@ -583,13 +584,15 @@ function maxThinkingLevelFor(endpoint: LocalEndpoint): "high" | "max" {
 
 /** Convert a probed local model into the registry shape the whole app speaks. */
 export function toModelInfo(model: LocalModel, endpoint: LocalEndpoint): ModelInfo {
+  // Reasoning counts against the output limit, so a thinking model needs room for both.
+  const outputCeiling = model.supportsThinking ? 16_384 : 4096;
   return {
     id: formatLocalModelId(model.endpointId, model.rawId),
     name: `${model.rawId} (${endpoint.label})`,
     provider: "local",
     contextWindow: model.contextWindow,
     // Leave real headroom for the prompt on small local windows.
-    maxOutputTokens: Math.max(512, Math.min(4096, Math.floor(model.contextWindow / 4))),
+    maxOutputTokens: Math.max(512, Math.min(outputCeiling, Math.floor(model.contextWindow / 4))),
     supportsThinking: model.supportsThinking,
     supportsImages: model.supportsImages,
     supportsVideo: false,

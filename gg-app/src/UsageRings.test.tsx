@@ -145,3 +145,28 @@ describe("PlanRing", () => {
     expect(card()?.textContent).toContain("Last known");
   });
 });
+
+it("marks elapsed time only inside a known current window", () => {
+  const w = {
+    kind: "current" as const,
+    label: "Session",
+    durationMs: 10000,
+    resetsAt: NOW + 7000,
+    usedPercent: 60,
+  };
+  const { rerender } = render(<PlanRing snapshot={snapshot({ windows: [w] })} now={NOW} />);
+  const ring = screen.getByRole("meter");
+  fireEvent.focus(ring);
+  expect(ring.getAttribute("aria-valuetext")).toContain("60% used, 30% elapsed");
+  expect(card()?.querySelector<HTMLElement>(".uring-tick")?.style.left).toBe("30%");
+  for (const other of [
+    snapshot({ windows: [w], stale: true }),
+    snapshot({ windows: [{ ...w, resetsAt: NOW }] }),
+    snapshot({ windows: [{ ...w, resetsAt: NOW + 12000 }] }),
+    snapshot(),
+  ]) {
+    rerender(<PlanRing snapshot={other} now={NOW} />);
+    expect(ring.getAttribute("aria-valuetext")).not.toContain("elapsed");
+    expect(card()?.querySelector(".uring-tick")).toBeNull();
+  }
+});

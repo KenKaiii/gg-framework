@@ -5,75 +5,28 @@ import { WindowLayoutButton } from "./WindowLayoutButton";
 import { describeTally, tallyParts, type GoalRunState, type GoalTally } from "./goal-progress";
 import { StatusGlyph, type SessionStatus } from "./StatusGlyph";
 import { Icon } from "./Icon";
-import "./AppPreview.css";
-import "./FeatureMap.css";
 
-/** What the Live key shows: the window's preview at a glance. */
-export type LiveKeyState = "live" | "starting" | "off" | "stopped" | "none";
-
-const LIVE_KEY: Readonly<Record<LiveKeyState, [label: string, aria: string]>> = {
-  live: ["Live", "Live preview, running"],
-  starting: ["Starting", "Live preview, starting"],
-  off: ["Preview", "Preview, app not running"],
-  stopped: ["Stopped", "Live preview, the dev server stopped"],
-  none: ["Preview", "Preview, nothing to show in this project"],
-};
-
-/** Opens and closes the window's preview panel; its dot pulses green while the app runs. */
-export function LiveKey({
-  state,
+/** The title row's Space key: opens the channel's Space pane; it steps aside while the pane shows. */
+export function PlayProjectsKey({
   open,
   onToggle,
 }: {
-  state: LiveKeyState;
-  open: boolean;
-  onToggle: () => void;
+  readonly open: boolean;
+  readonly onToggle: () => void;
 }): React.ReactElement {
-  const [label, aria] = LIVE_KEY[state];
-  const action = open ? "Hide the preview" : "Show the preview";
+  const action = open ? "Hide the space" : "Show the space";
   return (
     <button
       type="button"
-      id="live-key"
-      className="key key-sm live-key"
-      data-pv={state}
+      id="play-projects-key"
+      className="key key-sm"
       aria-expanded={open}
-      aria-controls="app-preview"
-      aria-label={`${aria}. ${action}`}
+      aria-label={`Space. ${action}`}
       title={action}
       onClick={onToggle}
     >
-      {state === "none" || state === "off" ? (
-        <Icon name="window" size={16} />
-      ) : (
-        <span className="lk-dot" aria-hidden="true" />
-      )}
-      <span className="lk-label">{label}</span>
-    </button>
-  );
-}
-
-/** Opens and closes the window's Feature map panel. */
-export function MapKey({
-  open,
-  onToggle,
-}: {
-  open: boolean;
-  onToggle: () => void;
-}): React.ReactElement {
-  const action = open ? "Hide the feature map" : "Show the feature map";
-  return (
-    <button
-      type="button"
-      id="map-key"
-      className="key key-sm map-key"
-      aria-expanded={open}
-      aria-label={`Feature map. ${action}`}
-      title={action}
-      onClick={onToggle}
-    >
-      <Icon name="goal" size={16} />
-      <span className="mk-label">Map</span>
+      <Icon name="panel" />
+      Space
     </button>
   );
 }
@@ -98,8 +51,6 @@ export function TitleBarActions({
   needsGitInit,
   onInitGit,
   shipKey,
-  liveKey,
-  mapKey,
   onShowPanel,
 }: {
   onShowPanel?: () => void;
@@ -114,16 +65,6 @@ export function TitleBarActions({
   onInitGit: () => void;
   /** The ship key (commit, push, PR, pull), shown once the folder is a git repo. */
   shipKey: React.ReactElement | null;
-  /** Code windows: the preview panel's key, left of the ship key, and where its page tools go. */
-  liveKey?: React.ComponentProps<typeof LiveKey> & {
-    /** The panel shows, and its head carries the key: none here. */
-    inPanel?: boolean;
-  };
-  /** Code windows: the Feature map panel's key, left of the Live key. */
-  mapKey?: React.ComponentProps<typeof MapKey> & {
-    /** The panel shows, and its head carries the key: none here. */
-    inPanel?: boolean;
-  };
 }): React.ReactElement | null {
   const showGit = workspaceMode === "code" || isGoal;
   const gitKey =
@@ -140,43 +81,26 @@ export function TitleBarActions({
     ) : (
       shipKey
     );
-  const { inPanel = false, ...liveKeyProps } = liveKey ?? {};
-  const { inPanel: mapInPanel = false, ...mapKeyProps } = mapKey ?? {};
-  if (onShowPanel && !isGoal && liveKey && mapKey) {
-    if (inPanel) return gitKey;
-    return (
-      <>
-        <div className="head-keys">
-          <MapKey open={mapKey.open} onToggle={mapKey.onToggle} />
-          <LiveKey state={liveKey.state} open={liveKey.open} onToggle={liveKey.onToggle} />
-        </div>
-        {gitKey}
-        <div className="head-keys">
-          <button
-            type="button"
-            className="ghost"
-            aria-label="Show side panel"
-            title="Show side panel"
-            onClick={onShowPanel}
-          >
-            <Icon name="panel" size={16} />
-          </button>
-        </div>
-      </>
-    );
-  }
   return (
     <>
       {isGoal && goalTally && (
         <GoalReadout tally={goalTally} state={goalState} onPauseChange={onGoalPauseChange} />
       )}
-      {mapKey && !isGoal && !mapInPanel && (
-        <MapKey {...(mapKeyProps as React.ComponentProps<typeof MapKey>)} />
-      )}
-      {liveKey && !isGoal && !inPanel && (
-        <LiveKey {...(liveKeyProps as React.ComponentProps<typeof LiveKey>)} />
-      )}
       {showGit && gitKey}
+      {workspaceMode === "code" && !isGoal && onShowPanel && (
+        <div className="head-keys">
+          <button
+            type="button"
+            id="side-panel-key"
+            className="ghost"
+            aria-label="Show side panel"
+            title="Show side panel"
+            onClick={onShowPanel}
+          >
+            <Icon name="panel" />
+          </button>
+        </div>
+      )}
     </>
   );
 }
@@ -210,7 +134,9 @@ function GoalReadout({
       <p className="goal-tally" role="status" aria-label={describeTally(tally, state)}>
         {mark === "paused" ? (
           <span className="g" data-status="paused" aria-hidden="true">
-            <span className="g-mark">{"\u2016"}</span>
+            <span className="g-mark">
+              <Icon name="pause" size={12} />
+            </span>
           </span>
         ) : mark === "idle" ? null : (
           <StatusGlyph status={mark} size={12} />
@@ -331,8 +257,8 @@ export function DeckSwitches({
       <ToolSwitch
         critter="owl"
         name="Double-check"
-        detail="Empty Enter asks if everything is done"
-        title="Double-check: press Enter in an empty message box to ask GG if everything is clear and done, in every Code session"
+        detail="Enter checks the work against your goal"
+        title="Double-check: press Enter in an empty message box to check whether the work meets every request and fits your overall goal"
         on={doubleCheck}
         onChange={onDoubleCheckChange}
       />
@@ -340,10 +266,39 @@ export function DeckSwitches({
   );
 }
 
-/**
- * The deck's ⋯ keypad: every tool that used to sit in the second header row.
- * Plain words, no icons; the label already says what each does.
- */
+function MoreAction({
+  icon,
+  children,
+  status,
+  detail,
+  ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  icon: React.ComponentProps<typeof Icon>["name"];
+  children: string;
+  detail: string;
+  status?: React.ReactNode;
+}): React.ReactElement {
+  const id = useId();
+  return (
+    <button
+      type="button"
+      className="pop-item more-action"
+      aria-label={children}
+      aria-describedby={id}
+      {...props}
+    >
+      <Icon name={icon} />
+      <span className="pop-item-text">
+        <span className="pop-item-main">{children}</span>
+        <span className="pop-item-meta" id={id}>
+          {detail}
+        </span>
+      </span>
+      {status}
+    </button>
+  );
+}
+
 export function DeckMenu({
   workspaceMode,
   isGoal = false,
@@ -387,101 +342,122 @@ export function DeckMenu({
 }): React.ReactElement {
   const pending = projectTasks.filter((t) => t.status !== "done").length;
   const code = workspaceMode === "code" && !isGoal;
-  return (
+  const folders = (
     <>
-      {code && (
-        <button
-          type="button"
-          className="key"
-          aria-pressed={showChecklist}
-          title="Check this project's health: tests, CI, security, design and more"
-          onClick={onOpenChecklist}
-        >
-          Checklist
-        </button>
-      )}
-      {code && onOpenLivePreview && (
-        <button
-          type="button"
-          className="key"
-          title="Open your running app in the browser, with GG Coder's chat on it"
-          aria-label={livePreviewRunning ? "Live preview, running" : "Live preview"}
-          onClick={onOpenLivePreview}
-        >
-          Live preview
-          {livePreviewRunning && (
-            <span className="key-state" aria-hidden="true">
-              On
-            </span>
-          )}
-        </button>
-      )}
-      {onAddFolder && !isGoal && (workspaceMode === "code" || workspaceMode === "chat") && (
-        <button
-          type="button"
-          className="key"
-          title="Add another folder GG can work in"
-          onClick={onAddFolder}
-        >
+      {onAddFolder && (
+        <MoreAction icon="folder" detail="Let GG work in another folder" onClick={onAddFolder}>
           Add folder
-        </button>
+        </MoreAction>
       )}
-      {onRemoveFolder && !isGoal && (workspaceMode === "code" || workspaceMode === "chat") && (
-        <button
-          type="button"
-          className="key"
-          title="Remove a folder you added"
-          onClick={onRemoveFolder}
-        >
+      {onRemoveFolder && (
+        <MoreAction icon="unlink" detail="Stop sharing an added folder" onClick={onRemoveFolder}>
           Remove folder
-        </button>
+        </MoreAction>
       )}
-      {!isGoal && (
-        <button type="button" className="key" title="Your notes" onClick={onOpenNotes}>
-          Notes
-        </button>
-      )}
-      {code && (
-        <button
-          type="button"
-          className="key"
-          title="View and run this project's tasks"
-          onClick={onOpenTasks}
-        >
-          Tasks
-          {pending > 0 && <span className="well">{pending}</span>}
-        </button>
-      )}
-      {workspaceMode === "chat" && !isGoal && (
-        <button
-          type="button"
-          className="key"
-          title="View and curate chat memories and Jiwa"
-          onClick={onOpenMemories}
-        >
-          Brain
-        </button>
-      )}
-      {onOpenGoalSettings && (
-        <button type="button" className="key" title="Goal settings" onClick={onOpenGoalSettings}>
-          Goal settings
-        </button>
-      )}
-      <button type="button" className="key" title="Internet radio" onClick={onOpenRadio}>
-        Radio
-      </button>
-      {onExport && !isGoal && (
-        <button
-          type="button"
-          className="key"
+    </>
+  );
+  const conversation = (
+    <>
+      <MoreAction icon="pen" detail="Keep private notes as you work" onClick={onOpenNotes}>
+        Notes
+      </MoreAction>
+      {onExport && (
+        <MoreAction
+          icon="download"
           disabled={!canExport || exporting}
-          title="Save this conversation as a Markdown file"
+          detail="Save this chat as Markdown"
           onClick={onExport}
         >
           {exporting ? "Exporting\u2026" : "Export chat"}
-        </button>
+        </MoreAction>
       )}
+    </>
+  );
+  const utilities = (
+    <>
+      <MoreAction icon="sound" detail="Listen to internet stations" onClick={onOpenRadio}>
+        Radio
+      </MoreAction>
       <WindowLayoutButton label="Arrange" />
     </>
+  );
+  if (isGoal || workspaceMode === "motion") {
+    return (
+      <>
+        {onOpenGoalSettings && (
+          <MoreAction
+            icon="goal"
+            detail="Edit instructions and attached files"
+            onClick={onOpenGoalSettings}
+          >
+            Goal settings
+          </MoreAction>
+        )}
+        {!isGoal && conversation}
+        {utilities}
+      </>
+    );
+  }
+  return (
+    <div className="more-columns">
+      <div className="more-group">
+        <h3>{code ? "Project" : "Chat"}</h3>
+        {code ? (
+          <>
+            <MoreAction
+              icon="tasks"
+              aria-label={pending > 0 ? `Tasks, ${pending} pending` : "Tasks"}
+              detail="View and run project tasks"
+              onClick={onOpenTasks}
+              status={pending > 0 && <span className="well">{pending}</span>}
+            >
+              Tasks
+            </MoreAction>
+            <MoreAction
+              icon="checked"
+              aria-pressed={showChecklist}
+              detail="Check tests, CI, security and design"
+              onClick={onOpenChecklist}
+            >
+              Checklist
+            </MoreAction>
+            {onOpenLivePreview && (
+              <MoreAction
+                icon="globe"
+                detail="Open your app with GG’s chat"
+                aria-label={livePreviewRunning ? "Live preview, running" : "Live preview"}
+                onClick={onOpenLivePreview}
+                status={
+                  livePreviewRunning && (
+                    <span className="key-state" aria-hidden="true">
+                      On
+                    </span>
+                  )
+                }
+              >
+                Live preview
+              </MoreAction>
+            )}
+            {folders}
+          </>
+        ) : (
+          <>
+            <MoreAction
+              icon="chat-dots"
+              detail="Manage chat memories and Jiwa"
+              onClick={onOpenMemories}
+            >
+              Brain
+            </MoreAction>
+            {conversation}
+          </>
+        )}
+      </div>
+      <div className="more-group">
+        <h3>{code ? "Session" : "Workspace"}</h3>
+        {code ? conversation : folders}
+        {utilities}
+      </div>
+    </div>
   );
 }
