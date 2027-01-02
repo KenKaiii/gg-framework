@@ -1,5 +1,19 @@
 # @kenkaiiii/ggcoder
 
+## 9.1.0
+
+### Minor Changes
+
+- Add optional reply previews for session notifications, keep recordings alive across tool calls, and reduce resource use from idle browser tabs and repeated session maintenance.
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@9.1.0
+- @kenkaiiii/gg-agent@9.1.0
+- @kenkaiiii/gg-core@9.1.0
+- @kenkaiiii/gg-engine@9.1.0
+- @kenkaiiii/gg-protocol@9.1.0
+
 ## 9.0.1
 
 ### Patch Changes

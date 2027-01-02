@@ -1,5 +1,14 @@
 # @kenkaiiii/gg-engine
 
+## 9.1.0
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@9.1.0
+- @kenkaiiii/gg-agent@9.1.0
+- @kenkaiiii/gg-core@9.1.0
+- @kenkaiiii/gg-protocol@9.1.0
+
 ## 9.0.1
 
 ### Patch Changes

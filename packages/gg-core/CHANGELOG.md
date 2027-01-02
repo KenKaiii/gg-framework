@@ -1,5 +1,11 @@
 # @kenkaiiii/gg-core
 
+## 9.1.0
+
+### Patch Changes
+
+- @kenkaiiii/gg-ai@9.1.0
+
 ## 9.0.1
 
 ### Patch Changes
