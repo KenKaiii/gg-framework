@@ -264,6 +264,15 @@ export interface SubscriptionUsageWindow {
   resetsAt?: number;
 }
 
+export interface HistoryPage<Row> {
+  /** Complete turns in display order. */
+  history: Row[];
+  /** Exclusive cursor for the previous page. Absent at the start or on older sidecars. */
+  before?: number;
+  /** Goal workers before the opening page, absent on older sidecars and non-goal sessions. */
+  earlierWorkers?: { key: string; phase: "working" | "done" | "failed" }[];
+}
+
 // Display only: a preview never enables the session's controls.
 export interface SessionPreviewReadout {
   provider: string;

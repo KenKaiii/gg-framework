@@ -25,6 +25,7 @@ import { error as pluginError, info as pluginInfo } from "@tauri-apps/plugin-log
 import { alertEnabled, bannerTiming, setAlertPreference } from "./notifications";
 import { parseFeatureMapSnapshot } from "./feature-map";
 import { toast } from "./toast";
+import { TURN_PAGE } from "./transcript-window";
 import { parseFixAllState } from "./fix-all";
 import { isGitHubPage, isGitOverview } from "./git-overview";
 import { parsePlayMemorySnapshot } from "./play-memory";
@@ -62,6 +63,7 @@ import type {
   GoalSummary,
   DiscoveredProject,
   RunProgress,
+  HistoryPage,
   SessionPreviewProgress,
   SessionPreviewReadout,
   WorkUpdate,
@@ -1500,19 +1502,42 @@ export interface HistoryEntry {
   subagentGroup?: HistorySubAgent[];
 }
 
-/** Fetch the resumed session's prior messages so the transcript can hydrate. */
-export async function listHistory(): Promise<HistoryEntry[]> {
+export type TranscriptPage = HistoryPage<HistoryEntry>;
+
+function validPage(page: TranscriptPage, before = Infinity): boolean {
+  return (
+    Array.isArray(page?.history) &&
+    (page.earlierWorkers === undefined ||
+      (Array.isArray(page.earlierWorkers) &&
+        page.earlierWorkers.every(
+          (worker) =>
+            typeof worker?.key === "string" && ["working", "done", "failed"].includes(worker.phase),
+        ))) &&
+    (page.before === undefined ||
+      (Number.isSafeInteger(page.before) &&
+        page.before > 0 &&
+        page.before < before &&
+        page.history.length > 0))
+  );
+}
+
+// An empty page on failure lets a scroll retry without losing the current rows.
+export async function listHistory(before?: number): Promise<TranscriptPage> {
   try {
-    const res = await invoke<{ history: HistoryEntry[] }>("agent_history");
-    return res.history ?? [];
+    await waitForReady();
+    const page = await invoke<TranscriptPage>("agent_history", {
+      limit: TURN_PAGE,
+      before: before ?? null,
+    });
+    if (!validPage(page, before)) throw new Error("Invalid history page");
+    return page;
   } catch (e) {
     await logError(`agent_history failed: ${String(e)}`);
-    return [];
+    return { history: [] };
   }
 }
 
-export interface HistoryPreview {
-  history: HistoryEntry[];
+export interface HistoryPreview extends TranscriptPage {
   sessionLabel?: string;
   progress?: SessionPreviewProgress;
   // Older sidecars omit this: use the session's last readout until /state arrives.
@@ -1551,10 +1576,12 @@ export async function previewHistory(
     const res = await invoke<HistoryPreview>("agent_history_preview", {
       path: sessionPath,
       cwd,
+      limit: TURN_PAGE,
     });
-    if (!Array.isArray(res.history)) return null;
+    if (!validPage(res)) return null;
     return {
       history: res.history,
+      before: res.before,
       progress: res.progress,
       sessionLabel: typeof res.sessionLabel === "string" ? res.sessionLabel : undefined,
       readout: res.readout && validReadout(res.readout) ? res.readout : undefined,

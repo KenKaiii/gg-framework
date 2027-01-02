@@ -292,7 +292,7 @@ export function GitPane({
             <GitReviewPane
               pending={pending || !data}
               shareId={shareId}
-              key={`${checkout}:${review?.runId ?? ""}:${reviewOpen}`}
+              key={`${checkout}:${reviewOpen ? review?.runId : ""}`}
               turn={review}
               initialTurn={reviewOpen}
               running={running}

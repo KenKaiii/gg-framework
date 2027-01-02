@@ -3,7 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
-import { parsePlayBubble, restoredGifPreview, restoredWorkerRows } from "./history-routes.js";
+import type { Message } from "@kenkaiiii/gg-ai";
+import {
+  type HistorySource,
+  parsePlayBubble,
+  restoredGifPreview,
+  restoredWorkerRows,
+} from "./history-routes.js";
 
 const spawn = {
   id: "call-1",
@@ -970,4 +976,121 @@ it("restores a Ken thread by run ID, not the newer build at the end of the file"
     { kenSource: source },
     { kenSource: source },
   ]);
+});
+
+describe("paged history", () => {
+  it("rejects malformed page requests and keeps the unpaged API", async () => {
+    const { historyRequest } = await import("./history-routes.js");
+    const parse = (s: string) => historyRequest(new URLSearchParams(s));
+    expect(parse("")).toBeUndefined();
+    expect(parse("limit=20&before=51")).toEqual({ limit: 20, before: 51 });
+    for (const query of [
+      "before=20",
+      "limit=-1",
+      "limit=101",
+      "limit=2.5",
+      "limit=20&before=0",
+      "limit=4&before=NaN",
+    ])
+      expect(parse(query)).toBeNull();
+  });
+
+  it("counts earlier Goal workers without replaying their turns or sending reports", async () => {
+    const { buildHistoryPage } = await import("./history-routes.js");
+    const source = {
+      getMessages: (): Message[] => [
+        { role: "user", content: "old" },
+        { role: "assistant", content: [{ type: "tool_call", ...spawn }] },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool_result",
+              toolCallId: spawn.id,
+              ...spawned({ agent_id: "a" }, { agent_id: "b" }),
+            },
+          ],
+        },
+        { role: "user", content: "latest" },
+      ],
+      listSubAgents: () => [
+        worker("a", "heat-pumps", "completed"),
+        worker("b", "ev-batteries", "failed"),
+      ],
+      getMessageTime: () => undefined,
+      getKenTurns: () => [],
+      getAppMarkers: () => [],
+      getAutopilotMarkers: () => [],
+      loadCustomCommands: async () => [],
+    } satisfies HistorySource;
+    const page = await buildHistoryPage(source, { limit: 1, goal: true });
+    expect(page.history.map((r) => r.text)).toEqual(["latest"]);
+    expect(page.earlierWorkers).toEqual([
+      { key: "a", phase: "done" },
+      { key: "b", phase: "failed" },
+    ]);
+    expect((await buildHistoryPage(source, { limit: 1 })).earlierWorkers).toBeUndefined();
+  });
+
+  it("reassembles complete turns, tool calls and markers without replaying older turns on open", async () => {
+    const { buildHistory, buildHistoryPage } = await import("./history-routes.js");
+    const messages: Message[] = [{ role: "system", content: "private" }];
+    const getMessageTime = vi.fn((m: (typeof messages)[number]) => messages.indexOf(m) * 1000);
+    const source = {
+      getMessages: () => messages,
+      getMessageTime,
+      getKenTurns: () => [{ version: 1, question: "why", reply: "because", afterMessageCount: 6 }],
+      getAppMarkers: () => [
+        { version: 1, kind: "task", data: { title: "start" }, afterMessageCount: 0 },
+        {
+          version: 1,
+          kind: "completed_reply",
+          data: { conversationId: "c", runId: "r", questionWaitMs: 20 },
+          afterMessageCount: 6,
+        },
+        { version: 1, kind: "user_hint", data: { command: "/review" }, afterMessageCount: 7 },
+      ],
+      getAutopilotMarkers: () => [{ version: 1, phase: "human", afterMessageCount: 6 }],
+      loadCustomCommands: async () => [],
+    } satisfies HistorySource;
+    for (let i = 0; i < 43; i++) {
+      const id = `call-${i}`;
+      messages.push(
+        { role: "user", content: `prompt ${i}` },
+        {
+          role: "assistant",
+          content: [{ type: "tool_call", name: "bash", id, args: { command: "pwd" } }],
+        },
+        {
+          role: "tool",
+          content: [{ type: "tool_result", toolCallId: id, content: `output ${i}` }],
+        },
+        {
+          role: "user",
+          content: "hidden",
+          provenance: { kind: "notification", source: "runtime", visibility: "hidden" },
+        },
+        { role: "user", content: "Re-ground. The conversation was just compacted" },
+        { role: "assistant", content: `reply ${i}` },
+      );
+    }
+    const newest = await buildHistoryPage(source, { limit: 20 });
+    expect(newest.before).toBe(23 * 6);
+    expect(newest.history[0]?.text).toBe("prompt 23");
+    expect(getMessageTime.mock.calls.every(([m]) => messages.indexOf(m) > 23 * 6)).toBe(true);
+    const expected = await buildHistory(source);
+    messages.push({ role: "user", content: "sent while reading" });
+    for (const limit of [1, 2, 3, 4, 7, 10, 20, 23, 24, 50]) {
+      let page = newest;
+      const pages = [page.history];
+      while (page.before !== undefined) {
+        const cursor = page.before;
+        page = await buildHistoryPage(source, { limit, before: cursor });
+        expect(page.before ?? 0).toBeLessThan(cursor);
+        pages.push(page.history);
+      }
+      expect(pages.reverse().flat()).toEqual(expected);
+    }
+    expect(messages).toHaveLength(43 * 6 + 2);
+  });
 });

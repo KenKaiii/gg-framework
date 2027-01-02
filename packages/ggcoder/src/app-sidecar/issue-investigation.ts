@@ -99,7 +99,8 @@ export function investigationRoute(method: string, url: string) {
     (["/events", "/state", "/history", "/queued", "/models", "/commands", "/skills"].includes(
       url,
     ) ||
-      url.startsWith("/events?"))
+      url.startsWith("/events?") ||
+      url.startsWith("/history?"))
   );
 }
 

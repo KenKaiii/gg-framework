@@ -221,7 +221,7 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
     vi.spyOn(agent, "getState").mockResolvedValueOnce(snapshot);
     let finish!: (history: HistoryEntry[]) => void;
     vi.spyOn(agent, "listHistory").mockReturnValueOnce(
-      new Promise((resolve) => (finish = resolve)),
+      new Promise((resolve) => (finish = (history) => resolve({ history }))),
     );
     await act(async () => {
       emit(ev("connection_lost"));
@@ -257,6 +257,32 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
     expect(screen.queryByTitle("Stop the run")).toBeNull();
   });
 
+  it("does not repeat prompts when reconnecting drops an older page and it is fetched again", async () => {
+    const older: HistoryEntry[] = [
+      { role: "user", text: "First" },
+      { role: "user", text: "Second" },
+    ];
+    const recent: HistoryEntry = { role: "user", text: "Third" };
+    const { emit } = harness([...older, recent]);
+    render(<App />);
+    await sessionOpen();
+    vi.spyOn(agent, "listHistory")
+      .mockResolvedValueOnce({ history: [recent], before: 2 })
+      .mockResolvedValueOnce({ history: older });
+    await act(async () => {
+      emit(ev("connection_lost"));
+      emit(ev("ready", { running: false }));
+    });
+    expect(screen.queryByText("First", { selector: ".user-msg" })).toBeNull();
+    fireEvent.wheel(document.querySelector(".transcript")!, { deltaY: -100 });
+    await screen.findByText("First", { selector: ".user-msg" });
+    const input = document.querySelector(".inputrow textarea") as HTMLTextAreaElement;
+    for (const prompt of ["Third", "Second", "First", "First"]) {
+      fireEvent.keyDown(input, { key: "ArrowUp" });
+      expect(input.value).toBe(prompt);
+    }
+  });
+
   it("keeps a desktop send made while a reconnect is reading older history", async () => {
     const { emit } = harness([{ role: "user", text: "Earlier" }]);
     render(<App />);
@@ -265,7 +291,9 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
     const pending = new Promise<HistoryEntry[]>((resolve) => {
       finish = resolve;
     });
-    const read = vi.spyOn(agent, "listHistory").mockReturnValueOnce(pending);
+    const read = vi
+      .spyOn(agent, "listHistory")
+      .mockReturnValueOnce(pending.then((history) => ({ history })));
     act(() => {
       emit(ev("connection_lost"));
       emit(ev("ready", { running: false }));
@@ -298,12 +326,12 @@ describe("GG's activity in the chat", { timeout: TEST_MS }, () => {
     vi.spyOn(agent, "listHistory")
       .mockReturnValueOnce(
         new Promise((resolve) => {
-          first = resolve;
+          first = (history) => resolve({ history });
         }),
       )
       .mockReturnValueOnce(
         new Promise((resolve) => {
-          latest = resolve;
+          latest = (history) => resolve({ history });
         }),
       );
     act(() => {

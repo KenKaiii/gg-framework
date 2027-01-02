@@ -224,7 +224,10 @@ export function useFinalReplies(
 }
 
 /** The marker due above each user row, keyed by item id. */
-export function useTimeMarkers(items: readonly Item[]): ReadonlyMap<number, TimeLabel> {
+export function useTimeMarkers(
+  items: readonly Item[],
+  partial = false,
+): ReadonlyMap<number, TimeLabel> {
   const today = useToday();
-  return useMemo(() => timeMarkers(items, today), [items, today]);
+  return useMemo(() => timeMarkers(items, today, partial), [items, today, partial]);
 }

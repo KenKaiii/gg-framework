@@ -161,6 +161,7 @@ When GG needs a decision, the question shows at the top of the message box under
 ## Moving around the transcript
 
 - **Back** and **Forward** in the title row revisit saved conversations in this window. Reading partway up a conversation? GG keeps your place when you switch away. If you left at the bottom, you return to the latest reply.
+- Long sessions open with the latest 20 turns. Scroll up to load earlier turns in batches, without changing the agent's context. In **Jump to a prompt**, choose **Load earlier prompts** to extend the list.
 - With five or more prompts, use the marks at the right to preview and jump to earlier turns. In a narrow window use **Jump to a prompt** instead.
 - **Scroll to bottom** appears at the lower right after you scroll up, just below **Jump to a prompt** when the list key is there.
 - **You have new chats** jumps to new output below.

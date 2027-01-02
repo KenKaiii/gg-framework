@@ -74,6 +74,7 @@ interface RowMark {
 }
 
 export interface ReadingBookmark {
+  before?: number;
   row: RowMark;
   start: RowMark;
   seen: RowMark;

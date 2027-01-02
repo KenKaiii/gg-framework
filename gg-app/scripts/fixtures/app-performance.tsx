@@ -33,19 +33,26 @@ let active = "Alpha";
 const calls: Record<string, number> = {};
 let lastReply: { path: string; time: number } | undefined;
 const question = (id: string, i: number) => `${id} question ${i}`;
-function history(id: string) {
-  return Array.from({ length: count }, (_, i) => ({
-    role: i % 2 ? "assistant" : "user",
-    text:
-      i % 2
-        ? `**${id} reply ${i}**. ${"Reading anchor. ".repeat(8)}\n\n` +
-          (i % 4 === 3 ? `\`\`\`ts\nconst answer = ${i};\n\`\`\`` : "A second paragraph.")
-        : question(id, i),
-    images: [],
-    hook: null,
-    command: false,
-    compacted: false,
-  }));
+function historyPage(id: string, payload: unknown) {
+  const { limit, before } = payload as { limit: number; before?: number };
+  const end = before ?? count;
+  const start = Math.max(0, end - 2 * limit);
+  const history = Array.from({ length: end - start }, (_, index) => {
+    const i = start + index;
+    return {
+      role: i % 2 ? "assistant" : "user",
+      text:
+        i % 2
+          ? `**${id} reply ${i}**. ${"Reading anchor. ".repeat(8)}\n\n` +
+            (i % 4 === 3 ? `\`\`\`ts\nconst answer = ${i};\n\`\`\`` : "A second paragraph.")
+          : question(id, i),
+      images: [],
+      hook: null,
+      command: false,
+      compacted: false,
+    };
+  });
+  return { history, before: start || undefined };
 }
 const windows = () => [{ ...target, label: "main", title: null, status: "idle" }];
 bridge.override = (command, payload) => {
@@ -153,7 +160,7 @@ bridge.override = (command, payload) => {
       const id = active;
       const path = target.sessionPath;
       const reply = () => {
-        const result = { history: id === "New" ? [] : history(id) };
+        const result = id === "New" ? { history: [] } : historyPage(id, payload);
         lastReply = { path, time: performance.now() };
         return result;
       };
@@ -166,7 +173,7 @@ bridge.override = (command, payload) => {
       const id = (payload as { path: string }).path.split("/").pop()!.split(".")[0];
       // The first hover answers after the next selection.
       return new Promise((resolve) =>
-        setTimeout(() => resolve({ history: history(id) }), id === "Gamma" ? 45 : 4),
+        setTimeout(() => resolve(historyPage(id, payload)), id === "Gamma" ? 45 : 4),
       );
     }
     case "list_window_sessions":

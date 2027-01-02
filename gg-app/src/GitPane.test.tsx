@@ -12,6 +12,10 @@ const { getGitOverview, getGitHubPage, openUrl } = vi.hoisted(() => ({
 }));
 vi.mock("./agent", () => ({
   getGitOverview,
+  getGitReview: async () => ({
+    files: [{ path: "src/cart/Cart.tsx", patch: "@@ -1 +1 @@\n-old\n+new" }],
+    selection: { paths: [], fingerprint: "" },
+  }),
   getGitHubPage,
   openUrl,
   investigateIssue,
@@ -96,6 +100,26 @@ describe("GitPane", () => {
     // Tabs inside a tab: no close key of their own.
     expect(sub.parentElement?.querySelector(".sp-icon")).toBeNull();
     await screen.findByText("Cart.tsx");
+  });
+
+  it("keeps an unsent file note when earlier history supplies a turn", async () => {
+    const view = show();
+    fireEvent.click(await screen.findByText("Cart.tsx"));
+    const draft = await screen.findByLabelText("Private review note");
+    fireEvent.change(draft, { target: { value: "Keep my note" } });
+    await act(async () =>
+      view.rerender(
+        <GitPane
+          state={state}
+          running={false}
+          open
+          overlay={false}
+          onClose={() => {}}
+          review={{ conversationId: "here", runId: "prior", count: 1, uncertain: false }}
+        />,
+      ),
+    );
+    expect(screen.getByDisplayValue("Keep my note")).toBe(draft);
   });
 
   it("keeps the review toolbar in place without reading the previous session's checkout", async () => {

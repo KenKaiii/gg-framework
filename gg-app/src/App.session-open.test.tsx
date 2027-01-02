@@ -1,5 +1,13 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AgentState, HistoryEntry } from "./agent";
@@ -822,6 +830,126 @@ describe("work that ends while its session loads", () => {
 });
 
 describe("reopening a long conversation", () => {
+  it("keeps the saved row when the preview only contains its neighbors", async () => {
+    const { useTranscriptScroll } = await import("./useTranscriptScroll");
+    const { createChatLayoutMotion } = await import("./chat-layout-motion");
+    const { bookmark } = await import("./transcript-window");
+    const root = document.createElement("div");
+    document.body.append(root);
+    onTestFinished(() => root.remove());
+    const scrollRef = { current: root };
+    const chatLayout = createChatLayoutMotion(() => ({ transcript: root, surfaces: [] }));
+    const items = Array.from({ length: 21 }, (_, i) => ({
+      kind: "user" as const,
+      text: `question ${i}`,
+      id: i + 1,
+    }));
+    const saved = bookmark(items, 0, 21, { id: 1, offset: -40, part: 0 })!;
+    saved.before = 0;
+    const session = { path: "/a" };
+    const { result, rerender } = renderHook(
+      ({ hydrating }) =>
+        useTranscriptScroll({
+          items: hydrating ? items.slice(1) : items,
+          scrollRef,
+          chatLayout,
+          hydrating,
+        }),
+      { initialProps: { hydrating: true } },
+    );
+    const neighbor = document.createElement("div");
+    neighbor.dataset.rowId = "2";
+    neighbor.getBoundingClientRect = () => new DOMRect(0, 0, 400, 100);
+    root.append(neighbor);
+    result.current.places.save(session, saved);
+    act(() => result.current.switchReading(null, session));
+    act(() => result.current.preserveReading(session));
+    const original = document.createElement("div");
+    original.dataset.rowId = "1";
+    original.getBoundingClientRect = () => new DOMRect(0, -root.scrollTop, 400, 100);
+    root.prepend(original);
+    rerender({ hydrating: false });
+    expect(result.current.visibleItems[0].id).toBe(1);
+    expect(root.scrollTop).toBe(40);
+  });
+
+  it("fetches older typed prompts when the newest page only has attachments", async () => {
+    openSession((command, args) => {
+      if (command !== "agent_history") return undefined;
+      return (args as { before?: number }).before
+        ? { history: [row("Earlier typed question")] }
+        : { history: [{ ...row(""), images: ["data:image/png;base64,AAAA"] }], before: 1 };
+    });
+    render(<App />);
+    await screen.findByLabelText("Open attached image");
+    const input = document.querySelector(".inputrow textarea") as HTMLTextAreaElement;
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    await screen.findByText("Earlier typed question", { selector: ".user-msg" });
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(input.value).toBe("Earlier typed question");
+  });
+
+  it("drops a pending page when a session reset clears the transcript", async () => {
+    let finish: ((page: { history: HistoryEntry[] }) => void) | undefined;
+    openSession((command, args) => {
+      if (command !== "agent_history") return undefined;
+      if ((args as { before: number | null }).before)
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      return { history: [row("recent")], before: 42 };
+    });
+    const send = sessionEvents();
+    render(<App />);
+    await screen.findByText("recent", { selector: ".user-msg" });
+    fireEvent.wheel(document.querySelector(".transcript")!, { deltaY: -30 });
+    await waitFor(() => expect(finish).toBeDefined());
+    act(() => send({ type: "session_reset", data: { sessionPath: "/new" } }));
+    await act(async () => finish!({ history: [row("stale page")] }));
+    expect(document.querySelector(".transcript .user-msg")).toBeNull();
+  });
+
+  it("only fetches older turns on demand and keeps the original row anchored", async () => {
+    const reads: unknown[] = [];
+    let finish!: (reply: { history: HistoryEntry[] }) => void;
+    openSession((command, args) => {
+      if (command !== "agent_history") return undefined;
+      reads.push(args);
+      if (reads.length === 1)
+        return { history: Array.from({ length: 20 }, (_, i) => row(`turn ${i + 1}`)), before: 1 };
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    render(<App />);
+    const first = await screen.findByText("turn 1", { selector: ".user-msg" });
+    const chat = document.querySelector<HTMLElement>(".transcript")!;
+    const anchor = chat.firstElementChild!;
+    Object.defineProperties(chat, { scrollHeight: { value: 2400 }, clientHeight: { value: 400 } });
+    anchor.getBoundingClientRect = () =>
+      new DOMRect(0, Array.from(chat.children).indexOf(anchor) * 100 - chat.scrollTop, 400, 100);
+    expect(reads).toEqual([{ limit: 20, before: null }]);
+    chat.scrollTop = 100;
+    fireEvent.wheel(chat, { deltaY: -100 });
+    fireEvent.scroll(chat);
+    fireEvent.scroll(chat);
+    await waitFor(() =>
+      expect(reads).toEqual([
+        { limit: 20, before: null },
+        { limit: 20, before: 1 },
+      ]),
+    );
+    chat.scrollTop = 60;
+    fireEvent.scroll(chat);
+    await act(async () => finish({ history: [row("turn 0")] }));
+    expect(await screen.findByText("turn 0", { selector: ".user-msg" })).toBeTruthy();
+    expect(screen.getByText("turn 1", { selector: ".user-msg" })).toBe(first);
+    expect(anchor.getBoundingClientRect().top).toBe(-60);
+    expect(chat.scrollTop).toBeGreaterThan(60);
+    fireEvent.scroll(chat);
+    expect(reads).toHaveLength(2);
+  });
+
   it("paints newest rows first and holds the reader's place as older rows mount", async () => {
     vi.stubGlobal(
       "ResizeObserver",
@@ -1092,6 +1220,34 @@ describe("while a session switch lands", () => {
   }
   const sidebarRow = (title: string): HTMLElement =>
     document.querySelector<HTMLElement>(`.srow[title^="${title}"]`)!;
+
+  it("drops earlier pages arriving after a switch", async () => {
+    let path = "/s/a1.jsonl";
+    let finish: ((page: { history: HistoryEntry[] }) => void) | undefined;
+    twoProjects((command, args) => {
+      if (command === "select_project") {
+        path = (args as { sessionPath: string }).sessionPath;
+        return null;
+      }
+      if (command === "agent_state") return { ...state, cwd: "/p/alpha", sessionPath: path };
+      if (command === "agent_history") {
+        if ((args as { before: number | null }).before)
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        return { history: [row(path)], before: 7 };
+      }
+      return undefined;
+    });
+    render(<App />);
+    await screen.findByText(path, { selector: ".user-msg" });
+    fireEvent.wheel(document.querySelector(".transcript")!, { deltaY: -100 });
+    await waitFor(() => expect(finish).toBeDefined());
+    fireEvent.click(sidebarRow("Alpha two"));
+    await screen.findByText("/s/a2.jsonl", { selector: ".user-msg" });
+    await act(async () => finish!({ history: [row("late old session")] }));
+    expect(screen.queryByText("late old session")).toBeNull();
+  });
 
   it("shows history immediately when the preview misses and skips a cached hover read", async () => {
     const boot = await import("./boot");

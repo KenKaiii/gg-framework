@@ -20,6 +20,7 @@ function sharesReplyTime(item: Item | undefined): boolean {
 
 interface Props {
   items: readonly Item[];
+  partial: boolean;
   mountedItems: readonly Item[];
   liveFromId: number;
   consumeEntrance: (id: number) => boolean;
@@ -49,6 +50,7 @@ interface Props {
 // Live text reaches each row directly; draft edits needn't rebuild the list.
 export const TranscriptRows = memo(function TranscriptRows({
   items,
+  partial,
   mountedItems,
   liveFromId,
   consumeEntrance,
@@ -93,7 +95,7 @@ export const TranscriptRows = memo(function TranscriptRows({
     return paired;
   }, [mountedItems, replyConversation, playHidden]);
   const planOutcomeById = useMemo(() => planOutcomes(items), [items]);
-  const timeMarkerById = useTimeMarkers(items);
+  const timeMarkerById = useTimeMarkers(items, partial);
   const workedById = useMemo(() => workedLines(items, finalReplyTimes), [items, finalReplyTimes]);
   const prAnswerById = useMemo(() => prCardAnswers(items), [items]);
   const queuedBubbleIds = useMemo(

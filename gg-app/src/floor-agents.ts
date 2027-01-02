@@ -31,7 +31,7 @@ export interface CritterGroup {
   readonly aborted?: boolean;
 }
 
-function floorStatus(agent: SubAgentLine, aborted: boolean): FloorAgentStatus {
+export function floorStatus(agent: SubAgentLine, aborted: boolean): FloorAgentStatus {
   switch (agent.status) {
     case "starting":
     case "running":

@@ -52,6 +52,8 @@ it("validates identities, checks origin and serializes concurrent starts", async
   });
 });
 it("denies side effects by default, including queued work and slash commands", () => {
+  expect(investigationRoute("GET", "/history?limit=20&before=60")).toBe(true);
+  expect(investigationRoute("GET", "/history-preview?limit=20")).toBe(false);
   for (const route of [
     "/shell/run",
     "/mcp/add",

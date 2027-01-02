@@ -418,9 +418,9 @@ describe("going back to a mode", () => {
     vi.spyOn(agent, "selectWorkspace").mockImplementation(async (mode, cwd, path) => {
       state = { ...state, mode, cwd, sessionPath: path ?? `/s/${mode}.jsonl` };
     });
-    vi.spyOn(agent, "listHistory").mockImplementation(async () => [
-      { role: "user", text: `saved ${state.mode}` },
-    ]);
+    vi.spyOn(agent, "listHistory").mockImplementation(async () => ({
+      history: [{ role: "user", text: `saved ${state.mode}` }],
+    }));
     render(<App />);
     await sessionLoaded();
     const message = (name: string) =>
@@ -580,16 +580,18 @@ describe("going back to a mode", () => {
       report = cb;
       return () => {};
     });
-    vi.spyOn(agent, "listHistory").mockImplementation(async () => [
-      {
-        role: "user",
-        text: `saved ${state.mode}`,
-        images: [],
-        hook: null,
-        command: false,
-        compacted: false,
-      },
-    ]);
+    vi.spyOn(agent, "listHistory").mockImplementation(async () => ({
+      history: [
+        {
+          role: "user",
+          text: `saved ${state.mode}`,
+          images: [],
+          hook: null,
+          command: false,
+          compacted: false,
+        },
+      ],
+    }));
     const select = vi
       .spyOn(agent, "selectWorkspace")
       .mockImplementation(async (mode, cwd, path) => {
@@ -647,7 +649,9 @@ describe("going back to a mode", () => {
     });
     const send = (type: string, data: unknown): void =>
       act(() => listeners.forEach((listener) => listener({ type, data })));
-    const history = vi.spyOn(agent, "listHistory").mockResolvedValue(said("the old copy"));
+    const history = vi
+      .spyOn(agent, "listHistory")
+      .mockResolvedValue({ history: said("the old copy") });
     const preview = vi
       .spyOn(agent, "previewHistory")
       .mockResolvedValue({ history: said("the latest") });
@@ -659,7 +663,7 @@ describe("going back to a mode", () => {
     await screen.findByText("the old copy", { selector: ".user-msg" }, slow);
     await sessionLoaded();
 
-    history.mockResolvedValue([]);
+    history.mockResolvedValue({ history: [] });
     fireEvent.click(rail("Code"));
     fireEvent.click(await screen.findByRole("button", { name: "Open a project" }));
     await vi.waitFor(() => expect(select).toHaveBeenCalled());
@@ -844,9 +848,9 @@ describe("the rail's Settings key", () => {
 
   it("parks the same rows and draft while Settings and Home own focus", async () => {
     openCodeSession("code", "/sessions/first.jsonl");
-    vi.spyOn(agent, "listHistory").mockResolvedValue([
-      { role: "user", text: "Keep this question" },
-    ]);
+    vi.spyOn(agent, "listHistory").mockResolvedValue({
+      history: [{ role: "user", text: "Keep this question" }],
+    });
     render(<App />);
     await sessionLoaded();
     const question = await screen.findByText("Keep this question", { selector: ".user-msg" });
@@ -886,9 +890,9 @@ describe("the rail's Settings key", () => {
 describe("a project's + in the sidebar", () => {
   it("uses the same fresh Code session path for New and + even when the current session is idle", async () => {
     openCodeSession("code", "/sessions/first.jsonl");
-    vi.spyOn(agent, "listHistory").mockResolvedValue([
-      { role: "user", text: "First conversation" },
-    ]);
+    vi.spyOn(agent, "listHistory").mockResolvedValue({
+      history: [{ role: "user", text: "First conversation" }],
+    });
     const select = vi.spyOn(agent, "selectWorkspace").mockResolvedValue(undefined);
     render(<App />);
     await sessionLoaded();
@@ -901,7 +905,9 @@ describe("a project's + in the sidebar", () => {
 
   it("offers a retry instead of a disconnected conversation when New fails", async () => {
     openCodeSession("code", "/sessions/first.jsonl");
-    vi.spyOn(agent, "listHistory").mockResolvedValue([{ role: "user", text: "Old conversation" }]);
+    vi.spyOn(agent, "listHistory").mockResolvedValue({
+      history: [{ role: "user", text: "Old conversation" }],
+    });
     vi.spyOn(agent, "selectWorkspace").mockRejectedValue(new Error("start failed"));
     render(<App />);
     await sessionLoaded();
@@ -1584,9 +1590,9 @@ describe("Home", () => {
       .mockImplementation(async (mode, cwd, path) => {
         Object.assign(state, { mode, cwd, sessionPath: path });
       });
-    vi.spyOn(agent, "listHistory").mockImplementation(async () =>
-      state.sessionPath ? [{ role: "user", text: state.sessionPath }] : [],
-    );
+    vi.spyOn(agent, "listHistory").mockImplementation(async () => ({
+      history: state.sessionPath ? [{ role: "user", text: state.sessionPath }] : [],
+    }));
     render(<App />);
     await home();
     await side().findByRole("button", { name: /^Quick/ });
@@ -1634,9 +1640,9 @@ describe("Home", () => {
       .mockImplementation(async (mode, cwd, path) => {
         Object.assign(state, { mode, cwd, sessionPath: path });
       });
-    vi.spyOn(agent, "listHistory").mockImplementation(async () =>
-      state.sessionPath ? [{ role: "user", text: state.sessionPath }] : [],
-    );
+    vi.spyOn(agent, "listHistory").mockImplementation(async () => ({
+      history: state.sessionPath ? [{ role: "user", text: state.sessionPath }] : [],
+    }));
     render(<App />);
     const opened = async (id: string) => {
       await screen.findByText(`/s/${id}.jsonl`, { selector: ".user-msg" }, slow);

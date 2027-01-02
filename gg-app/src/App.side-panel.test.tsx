@@ -139,9 +139,9 @@ describe("the side panel", () => {
         model: "claude-sonnet-4-6",
       };
       harness(current);
-      const history = vi
-        .spyOn(agent, "listHistory")
-        .mockResolvedValue(sessionPath ? [{ role: "user", text: "A conversation to keep" }] : []);
+      const history = vi.spyOn(agent, "listHistory").mockResolvedValue({
+        history: sessionPath ? [{ role: "user", text: "A conversation to keep" }] : [],
+      });
       const state = vi.spyOn(agent, "getState").mockResolvedValue(current);
       const select = vi.spyOn(agent, "selectProject").mockResolvedValue(undefined);
       const branches = vi.spyOn(agent, "getGitBranches").mockResolvedValue({

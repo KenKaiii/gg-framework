@@ -5,7 +5,7 @@
 // worker GG Goals hands a follow-up goes from done back to working, and its
 // first task still counts as done.
 
-import type { FloorAgent } from "./floor-agents";
+import { floorStatus, type CritterGroup, type FloorAgent } from "./floor-agents";
 
 /** Where one worker is: on a task, finished with it, or stopped short. */
 export type WorkerPhase = "working" | "done" | "failed";
@@ -28,6 +28,18 @@ export function floorPhase(status: FloorAgent["status"]): WorkerPhase {
   if (status === "running") return "working";
   if (status === "error" || status === "interrupted") return "failed";
   return "done";
+}
+
+// A worker keeps its identity when its original delegation scrolls into view.
+export function goalWorkerPhases(
+  groups: readonly CritterGroup[],
+  earlier: readonly { key: string; phase: WorkerPhase }[] = [],
+) {
+  const phases = new Map(earlier.map(({ key, phase }) => [key, phase]));
+  for (const group of groups)
+    for (const agent of group.agents)
+      phases.set(agent.toolCallId, floorPhase(floorStatus(agent, !!group.aborted)));
+  return Array.from(phases, ([key, phase]) => ({ key, phase }));
 }
 
 /**

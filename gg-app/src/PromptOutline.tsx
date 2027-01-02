@@ -14,6 +14,7 @@ interface Props {
   scroller: RefObject<HTMLDivElement | null>;
   compactSlot: HTMLDivElement | null;
   onJump: (id: number) => void;
+  onEarlier?: () => void;
 }
 
 export const PromptOutline = memo(function PromptOutline({
@@ -22,6 +23,7 @@ export const PromptOutline = memo(function PromptOutline({
   scroller,
   compactSlot,
   onJump,
+  onEarlier,
 }: Props) {
   const prompts = useMemo(() => promptOutline(items, hidden), [items, hidden]);
   const rail = useRef<HTMLElement>(null);
@@ -76,20 +78,23 @@ export const PromptOutline = memo(function PromptOutline({
     };
   }, [prompts, scroller, show]);
 
-  const more = prompts.length > capacity;
+  const more = !!onEarlier || prompts.length > capacity;
   const count = more ? Math.max(0, capacity - 1) : prompts.length;
   const active = Math.max(0, Math.min(current, prompts.length - 1));
   const start = rangeStart(prompts.length, count, focus ?? active);
   const options = useMemo(
     () =>
       more
-        ? prompts.map(({ id, label, reply }, i) => ({
-            value: String(id),
-            label: `${i + 1}. ${label}`,
-            description: reply,
-          }))
+        ? [
+            ...(onEarlier ? [{ value: "earlier", label: "Load earlier prompts" }] : []),
+            ...prompts.map(({ id, label, reply }, i) => ({
+              value: String(id),
+              label: `${i + 1}. ${label}`,
+              description: reply,
+            })),
+          ]
         : [],
-    [prompts, more],
+    [prompts, more, onEarlier],
   );
   useLayoutEffect(() => {
     if (!keyboard.current || focus === null) return;
@@ -108,7 +113,7 @@ export const PromptOutline = memo(function PromptOutline({
         value={String(prompts[active].id)}
         preferAbove
         allowReselect
-        onChange={(value) => onJump(Number(value))}
+        onChange={(value) => (value === "earlier" ? onEarlier?.() : onJump(Number(value)))}
       />
       <Icon name="list" size={14} />
     </div>

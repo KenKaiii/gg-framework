@@ -3,7 +3,12 @@ import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ImageContent, Message, ToolResult, ToolResultContent } from "@kenkaiiii/gg-ai";
-import type { HistorySubAgent, PlayBubble, SubAgentStatePayload } from "@kenkaiiii/gg-protocol";
+import type {
+  HistoryPage,
+  HistorySubAgent,
+  PlayBubble,
+  SubAgentStatePayload,
+} from "@kenkaiiii/gg-protocol";
 import { restoredAskAnswer } from "@kenkaiiii/gg-engine/internal/core/ask-user.js";
 import { restoreAppErrorPayload } from "@kenkaiiii/gg-engine/internal/app-error.js";
 import type {
@@ -389,6 +394,21 @@ function toolResultImages(
   return Promise.all(jobs).then((rows) => rows.filter((row): row is ToolImage => row !== null));
 }
 
+interface HistoryRequest {
+  limit: number;
+  goal?: boolean;
+  before?: number;
+}
+
+export function historyRequest(query: URLSearchParams): HistoryRequest | undefined | null {
+  if (!query.has("limit") && !query.has("before")) return undefined;
+  const limit = Number(query.get("limit"));
+  const before = query.has("before") ? Number(query.get("before")) : undefined;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) return null;
+  if (before !== undefined && (!Number.isSafeInteger(before) || before < 1)) return null;
+  return { limit, before };
+}
+
 export function handleHistoryRoutes(
   ctx: SessionRouteContext,
   req: http.IncomingMessage,
@@ -396,19 +416,22 @@ export function handleHistoryRoutes(
   url: string,
   method: string,
 ): boolean {
-  if (method === "GET" && url === "/history") {
-    // Reconstruct the transcript from persisted messages so resume is 1:1 with
-    // the live SSE stream. Walks ALL message types (not just user/assistant):
-    // tool result messages carry ImageContent blocks (screenshots,
-    // generate_image) that must re-render inline, and assistant tool_call
-    // blocks carry sub-agent delegations that must re-appear as group items.
-    //
-    // The `details` object (imagePreviews with path + downscaled preview) is
-    // event-only and never persisted — we reconstruct from the raw
-    // ImageContent in the tool result, downsampling on the sidecar side and
-    // extracting the path from the text block ("Generated image → /path").
-    void buildHistory(ctx.session, ctx.running, ctx.shell.live(), ctx.unsavedResults).then(
-      (history) => json(res, 200, { history }),
+  if (method === "GET" && (url === "/history" || url.startsWith("/history?"))) {
+    const request = historyRequest(new URLSearchParams(url.slice("/history".length)));
+    if (request === null) {
+      json(res, 400, { error: "invalid history page" });
+      return true;
+    }
+    void buildHistoryPage(
+      ctx.session,
+      request && ctx.goal ? { ...request, goal: true } : request,
+      ctx.running,
+      ctx.shell.live(),
+      ctx.unsavedResults,
+    ).then(
+      (page) => {
+        if (!res.destroyed) json(res, 200, page);
+      },
       (error: unknown) => json(res, 500, { error: String(error) }),
     );
     return true;
@@ -464,20 +487,120 @@ function withUnsavedResults(messages: Message[], unsaved: UnsavedResults): Messa
   return results.length > 0 ? [...messages, { role: "tool", content: results }] : messages;
 }
 
-/** The transcript rows a session reopens with, 1:1 with what the live stream showed. */
+function userBubble(msg: Extract<Message, { role: "user" }>) {
+  const visibility = getHistoryMessageVisibility(msg);
+  if (visibility === "hidden") return null;
+  const restored = restoreUserRow(msg.content, msg.provenance);
+  const { text, images, attachments } = restored;
+  if (msg.provenance && (restored.autopilotInjected || restored.notification)) return null;
+  if (!text.trim() && !images.length && !attachments.length) return null;
+  const hook = msg.provenance ? null : detectHookKind(text);
+  const compacted =
+    visibility === "summary" ||
+    (!msg.provenance && !hook && text.startsWith("[Previous conversation summary]"));
+  return { restored, hook, compacted };
+}
+
+// Count from the beginning so new live messages cannot shift an older page's cursor.
+function pageStart(messages: readonly Message[], end: number, limit: number): number {
+  let start = 0;
+  for (let i = end - 1; i >= 0; i--) {
+    const msg = messages[i]!;
+    if (msg.role !== "user") continue;
+    const bubble = userBubble(msg);
+    if (!bubble || bubble.hook || bubble.compacted) continue;
+    if (limit === 0) return start;
+    if (--limit === 0) start = i;
+  }
+  return 0;
+}
+
+// A Goal's header needs earlier outcomes, not the media and text of every old turn.
+function earlierGoalWorkers(
+  messages: readonly Message[],
+  end: number,
+  workers: readonly TrackedWorker[],
+  outcomes: ReadonlyMap<string, WorkerOutcome>,
+) {
+  const calls = new Map<string, Parameters<typeof restoredWorkerRows>[0]>();
+  const results = new Map<string, ToolResult>();
+  for (let i = 0; i < end; i++) {
+    const msg = messages[i]!;
+    if (msg.role === "assistant" && typeof msg.content !== "string") {
+      for (const c of msg.content) {
+        if (
+          c.type === "tool_call" &&
+          (c.name === "subagent" || c.name === "spawn_agent") &&
+          getHistoryMessageVisibility(msg) !== "hidden"
+        )
+          calls.set(c.id, c);
+      }
+    } else if (msg.role === "tool") {
+      for (const result of msg.content) {
+        if (calls.has(result.toolCallId)) results.set(result.toolCallId, result);
+      }
+    }
+  }
+  const phases: NonNullable<HistoryPage<unknown>["earlierWorkers"]> = [];
+  for (const call of calls.values()) {
+    const result = results.get(call.id);
+    const saved = result ? { content: result.content, isError: !!result.isError } : null;
+    for (const { id, status, worker } of restoredWorkerRows(
+      call,
+      saved,
+      false,
+      workers,
+      outcomes,
+    )) {
+      const state = worker?.state ?? status;
+      const failed =
+        state === "failed" ||
+        state === "interrupted" ||
+        state === "error" ||
+        ((state === "closed" || state === "reaped") && worker?.error);
+      phases.push({
+        key: id,
+        phase: state === "running" || state === "starting" ? "working" : failed ? "failed" : "done",
+      });
+    }
+  }
+  return phases;
+}
+
 export async function buildHistory(
   source: HistorySource,
+  running = false,
+  shells: readonly LiveShellRun[] = [],
+  unsavedResults: UnsavedResults = new Map(),
+): Promise<HistoryEntryForWire[]> {
+  return (await buildHistoryPage(source, undefined, running, shells, unsavedResults)).history;
+}
+
+export async function buildHistoryPage(
+  source: HistorySource,
+  request: HistoryRequest | undefined,
   /** The session is mid-run: a call with no result yet is still running, not finished. */
   running = false,
   /** Read before the call: one that ends meanwhile is saved, and isn't shown twice. */
   shells: readonly LiveShellRun[] = [],
   unsavedResults: UnsavedResults = new Map(),
-): Promise<HistoryEntryForWire[]> {
+): Promise<HistoryPage<HistoryEntryForWire>> {
   // Copied before the first await: saving the step clears them.
   const unsaved = new Map(unsavedResults);
   const commandCandidates = [...PROMPT_COMMANDS, ...(await source.loadCustomCommands())];
   const transcript = (await source.getDisplayHistory?.()) ?? source;
-  const messages = withUnsavedResults(transcript.getMessages(), unsaved);
+  const all = withUnsavedResults(transcript.getMessages(), unsaved).filter(
+    (m) => m.role !== "system",
+  );
+  const end = request?.before ?? all.length;
+  if (end > all.length) throw new Error("History changed while loading earlier turns");
+  const start = request ? pageStart(all, end, request.limit) : 0;
+  const messages = start || end !== all.length ? all.slice(start, end) : all;
+  const onPage = (count: number) => (start === 0 || count > start) && count <= end;
+  if (request?.before !== undefined) {
+    running = false;
+    shells = [];
+  }
   const workers = source.listSubAgents?.() ?? [];
   const outcomes = workerOutcomes(transcript.getAppMarkers());
 
@@ -485,7 +608,7 @@ export async function buildHistory(
   // no-tool response. That response is review scratch, not a user-visible
   // final answer. Live SSE drops it when the hook event arrives; mark the
   // same assistant message here so resumed history stays identical.
-  const hiddenIdealDrafts = new Set<(typeof messages)[number]>();
+  const hiddenIdealDrafts = new Set<Message>();
   for (let i = 0; i < messages.length - 1; i++) {
     const draft = messages[i];
     const hookPrompt = messages[i + 1];
@@ -543,10 +666,8 @@ export async function buildHistory(
   // carry real conversation, so they render at the end instead of
   // vanishing).
   const kenByCount = new Map<number, KenTurnPayload[]>();
-  for (const turn of normalizeKenTurnsForHistory(
-    transcript.getKenTurns(),
-    messages.filter((m) => m.role !== "system").length,
-  )) {
+  for (const turn of normalizeKenTurnsForHistory(transcript.getKenTurns(), all.length)) {
+    if (!onPage(turn.afterMessageCount)) continue;
     const list = kenByCount.get(turn.afterMessageCount) ?? [];
     list.push(turn);
     kenByCount.set(turn.afterMessageCount, list);
@@ -577,7 +698,7 @@ export async function buildHistory(
   // Normalization pulls anchors left over from an unrebased compaction
   // back to where the marker was actually written, so stale all-clear
   // bubbles no longer bunch at the bottom of a reopened session.
-  const restoredMessageCount = messages.filter((m) => m.role !== "system").length;
+  const restoredMessageCount = all.length;
   const autopilotByCount = new Map<
     number,
     ReturnType<typeof normalizeAutopilotMarkersForHistory>
@@ -586,6 +707,7 @@ export async function buildHistory(
     transcript.getAutopilotMarkers(),
     restoredMessageCount,
   )) {
+    if (!onPage(marker.afterMessageCount)) continue;
     const list = autopilotByCount.get(marker.afterMessageCount) ?? [];
     list.push(marker);
     autopilotByCount.set(marker.afterMessageCount, list);
@@ -621,6 +743,7 @@ export async function buildHistory(
     transcript.getAppMarkers(),
     restoredMessageCount,
   )) {
+    if (marker.kind !== "compaction" && !onPage(marker.afterMessageCount)) continue;
     if (marker.kind === "user_hint") {
       userHintByCount.set(marker.afterMessageCount, marker.data);
       continue;
@@ -768,14 +891,21 @@ export async function buildHistory(
   flushAppMarkers(0);
 
   // A missing ancestor leaves one summary standing in for several old compactions.
-  const summaries = messages.filter((m) => getHistoryMessageVisibility(m) === "summary").length;
-  let nextCount = Math.max(0, compactionCounts.length - summaries);
+  let nextCount = 0;
+  if (compactionCounts.length) {
+    let summaries = 0;
+    for (const [index, message] of all.entries()) {
+      if (message.role !== "user" || getHistoryMessageVisibility(message) !== "summary") continue;
+      summaries++;
+      if (index < start) nextCount++;
+    }
+    nextCount += Math.max(0, compactionCounts.length - summaries);
+  }
   await replayMessagesInOrder(
     messages,
     async (msg, count) => {
-      nonSystemCount = count;
-      const visibility = getHistoryMessageVisibility(msg);
-      if (visibility === "hidden") return;
+      nonSystemCount = start + count;
+      if (msg.role !== "user" && getHistoryMessageVisibility(msg) === "hidden") return;
       if (msg.role !== "user") turnLastAt = source.getMessageTime(msg) ?? turnLastAt;
 
       if (msg.role === "tool") {
@@ -813,12 +943,10 @@ export async function buildHistory(
       if (msg.role === "user") {
         // Rebuild the live bubble: strip the steering wrapper, drop
         // attachment/file notes the model saw but the bubble never showed.
-        const restored = restoreUserRow(msg.content, msg.provenance);
+        const bubble = userBubble(msg);
+        if (!bubble) return;
+        const { restored, hook, compacted } = bubble;
         const text = restored.text;
-        const hook = msg.provenance ? null : detectHookKind(text);
-        const compacted =
-          visibility === "summary" ||
-          (!msg.provenance && !hook && text.startsWith("[Previous conversation summary]"));
         const hint = userHintByCount.get(nonSystemCount);
         // The typed invocation persisted alongside the prompt is
         // authoritative. Reversing the expanded body only works while the
@@ -835,46 +963,33 @@ export async function buildHistory(
                 commandCandidates,
               )
             : null;
-        // Autopilot injected this turn — live showed only the Ken-tinted
-        // marker for it, never a user bubble. Emitting one here would print
-        // the injected instruction a second time, unstyled.
-        //
-        // Pushed background-status updates are skipped for the same reason:
-        // the live run rendered no bubble for them, so showing them here
-        // would fill a reopened session with machine-facing status lines
-        // the user never saw while working.
         const prAnswer = parsePrAnswer(hint?.prAnswer);
         const play = parsePlayBubble(hint);
         const at = source.getMessageTime(msg);
-        if (
-          (!msg.provenance || (!restored.autopilotInjected && !restored.notification)) &&
-          (text.trim() || restored.images.length > 0 || restored.attachments.length > 0)
-        ) {
-          if (!hook && !compacted) {
-            closeTurn();
-            turnStartAt = at;
-          }
-          history.push({
-            role: "user",
-            text: compacted ? "[Previous conversation summary]" : (command ?? text),
-            ...(at !== undefined && !compacted ? { at } : {}),
-            images: restored.images,
-            ...(restored.attachments.length > 0 ? { attachments: restored.attachments } : {}),
-            hook,
-            command: command !== null,
-            compacted,
-            ...(compacted && nextCount < compactionCounts.length
-              ? { compactionCounts: compactionCounts[nextCount++] }
-              : {}),
-            ...(hint?.kenSent === true ? { kenSent: true } : {}),
-            ...(Array.isArray(hint?.enhancements) ? { enhancements: hint.enhancements } : {}),
-            ...(prAnswer ? { prAnswer } : {}),
-            ...(play ? { play } : {}),
-          });
-          // Live showed the video-capability warning right after the bubble.
-          if (restored.videoWarning) {
-            history.push({ role: "assistant", text: "", infoKind: "video_warning" });
-          }
+        if (!hook && !compacted) {
+          closeTurn();
+          turnStartAt = at;
+        }
+        history.push({
+          role: "user",
+          text: compacted ? "[Previous conversation summary]" : (command ?? text),
+          ...(at !== undefined && !compacted ? { at } : {}),
+          images: restored.images,
+          ...(restored.attachments.length > 0 ? { attachments: restored.attachments } : {}),
+          hook,
+          command: command !== null,
+          compacted,
+          ...(compacted && nextCount < compactionCounts.length
+            ? { compactionCounts: compactionCounts[nextCount++] }
+            : {}),
+          ...(hint?.kenSent === true ? { kenSent: true } : {}),
+          ...(Array.isArray(hint?.enhancements) ? { enhancements: hint.enhancements } : {}),
+          ...(prAnswer ? { prAnswer } : {}),
+          ...(play ? { play } : {}),
+        });
+        // Live showed the video-capability warning right after the bubble.
+        if (restored.videoWarning) {
+          history.push({ role: "assistant", text: "", infoKind: "video_warning" });
         }
       } else if (!hiddenIdealDrafts.has(msg)) {
         // Assistant: one wire row per persisted text block — live streaming
@@ -979,9 +1094,9 @@ export async function buildHistory(
     (count) => {
       // Markers flush after every physical message, including tools and
       // provenance-hidden runtime context.
-      flushKen(count);
-      flushAutopilot(count);
-      flushAppMarkers(count);
+      flushKen(start + count);
+      flushAutopilot(start + count);
+      flushAppMarkers(start + count);
     },
   );
 
@@ -1012,7 +1127,10 @@ export async function buildHistory(
     });
   }
 
-  return history;
+  const page: HistoryPage<HistoryEntryForWire> = { history, ...(start ? { before: start } : {}) };
+  if (start && request?.goal && request.before === undefined)
+    page.earlierWorkers = earlierGoalWorkers(all, start, workers, outcomes);
+  return page;
 }
 
 /** A Play message or reply recorded on a user bubble's hint, or null. */

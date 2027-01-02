@@ -209,6 +209,7 @@ export function GitReviewPane({
       savedScroll.current = host.scrollTop;
     };
   }, [file, scope, tour]);
+  const turnId = scope === "turn" ? turn?.runId : undefined;
   useEffect(() => {
     let live = true;
     setFailure("");
@@ -216,11 +217,7 @@ export function GitReviewPane({
     setRange(undefined);
     setChanged(false);
     if (pending || (scope === "all" && !file)) return;
-    getGitReview(
-      scope,
-      scope !== "turn" && file ? [file] : undefined,
-      scope === "turn" ? turn?.runId : undefined,
-    ).then(
+    getGitReview(scope, scope !== "turn" && file ? [file] : undefined, turnId).then(
       (r) => {
         if (!live) return;
         setResult(r);
@@ -243,7 +240,7 @@ export function GitReviewPane({
     return () => {
       live = false;
     };
-  }, [pending, scope, turn?.runId, file, refresh]);
+  }, [pending, scope, turnId, file, refresh]);
   const selected = result?.files.find((f) => f.path === file);
   const diff = useReviewDiff(file, selected?.patch);
   const location = reviewLocation(diff, range);

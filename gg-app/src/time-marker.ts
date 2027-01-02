@@ -126,10 +126,14 @@ export function workedLines(
  * `Started …` above the conversation's first message, and `… later` above a
  * message sent 2 hours or more after the previous timed row, or on a new day.
  */
-export function timeMarkers(items: readonly Item[], now: number): Map<number, TimeLabel> {
+export function timeMarkers(
+  items: readonly Item[],
+  now: number,
+  partial = false,
+): Map<number, TimeLabel> {
   const out = new Map<number, TimeLabel>();
   let prev: number | undefined;
-  let sawUser = false;
+  let sawUser = partial;
   for (const item of items) {
     const at = timeOf(item);
     if (item.kind === "user") {

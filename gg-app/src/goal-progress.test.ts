@@ -5,6 +5,7 @@ import {
   describeTally,
   tallyParts,
   floorPhase,
+  goalWorkerPhases,
   tallyGoal,
   type WorkerPhase,
 } from "./goal-progress";
@@ -33,6 +34,20 @@ describe("tallyGoal", () => {
   it("counts workers already finished when first seen (a resumed window)", () => {
     const tally = tallyGoal(EMPTY_TALLY, seen(["a", "done"], ["b", "done"], ["c", "working"]));
     expect([tally.working, tally.done]).toEqual([1, 2]);
+  });
+
+  it("counts unloaded tasks once even after a page and a live worker update", () => {
+    const earlier = seen(["a", "done"], ["b", "failed"], ["c", "working"]);
+    const initial = tallyGoal(EMPTY_TALLY, goalWorkerPhases([], earlier));
+    expect(initial).toMatchObject({ working: 1, done: 1, failed: 1 });
+    const agents = ["a", "c"].map((toolCallId) => ({
+      toolCallId,
+      status: "done" as const,
+      activities: [],
+      toolUseCount: 0,
+    }));
+    const loaded = goalWorkerPhases([{ id: -2, agents }], earlier);
+    expect(tallyGoal(initial, loaded)).toMatchObject({ working: 0, done: 2, failed: 1 });
   });
 
   it("returns the same tally when nothing changed", () => {

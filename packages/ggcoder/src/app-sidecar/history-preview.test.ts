@@ -8,7 +8,7 @@ import {
   type MessageEntry,
   type CustomEntry,
 } from "@kenkaiiii/gg-engine/internal/core/session-manager.js";
-import { buildHistory } from "./history-routes.js";
+import { buildHistory, buildHistoryPage } from "./history-routes.js";
 import { readHistorySource } from "./history-preview.js";
 
 const dirs: string[] = [];
@@ -168,6 +168,10 @@ it("replays multiple compactions once from a stale path, preserving repeated fol
     "A small project.",
   ]);
   expect(JSON.stringify(rows)).not.toContain("internal");
+  const recent = await buildHistoryPage(source, { limit: 1 });
+  const middle = await buildHistoryPage(source, { limit: 1, before: recent.before });
+  const oldest = await buildHistoryPage(source, { limit: 1, before: middle.before });
+  expect([...oldest.history, ...middle.history, ...recent.history]).toEqual(rows);
   expect(source.getMessages()).toHaveLength(4);
 });
 

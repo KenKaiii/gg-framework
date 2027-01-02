@@ -249,6 +249,7 @@ export interface RunEnd {
  * mirrors the memoized handler reads without re-subscribing.
  */
 export interface AgentEventsDeps {
+  onClearHistory?: () => void;
   setItems: Dispatch<SetStateAction<Item[]>>;
   nextId: () => number;
   /** Ken (mentor) event delegate — consulted first; ken events early-return. */
@@ -315,6 +316,7 @@ export interface AgentEvents {
 export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
   const {
     setItems,
+    onClearHistory,
     nextId,
     handleKenEvent,
     handleAutopilotEvent,
@@ -1778,7 +1780,10 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
               typeof d.planTotal === "number" || pendingPlanTotalRef.current !== null;
             pendingPlanDecisionRef.current = null;
             if (decision) pushItem({ kind: "plan_decision", id: nextId(), decision });
-            else if (!approved) setItems([]);
+            else if (!approved) {
+              onClearHistory?.();
+              setItems([]);
+            }
           }
           // Do not carry the previous run’s status into the new context.
           setStatus("ready");
@@ -1912,6 +1917,7 @@ export function useAgentEvents(deps: AgentEventsDeps): AgentEvents {
       dropPendingSubagentSnapshots,
       nextId,
       setItems,
+      onClearHistory,
       setState,
       setTasks,
       setProjectTasks,

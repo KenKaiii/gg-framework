@@ -42,6 +42,12 @@ describe("timeMarkers", () => {
     expect([...markers]).toEqual([[1, { long: "Started 9:41 AM", short: "9:41 AM" }]]);
   });
 
+  it("keeps gaps but not a false start on a partial transcript", () => {
+    const markers = timeMarkers([user(1, at(3, 8)), user(2, at(3, 11))], NOW, true);
+    expect(markers.has(1)).toBe(false);
+    expect(markers.get(2)?.long).toBe("3 hours later · 11:00 AM");
+  });
+
   it("marks a message sent 2 hours or more after the previous row", () => {
     const markers = timeMarkers(
       [

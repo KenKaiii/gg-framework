@@ -143,7 +143,6 @@ import {
   prefersReducedMotion,
   revealWhenSettled,
 } from "./transcript-motion";
-import { TranscriptJumpControls } from "./TranscriptJumpControls";
 import { createLiveTextStore, LiveTextContext } from "./live-text";
 import { resumedQueue, withQueuedRows } from "./queued-bubble";
 import { keepShownRows, withLiveRows } from "./live-rows";
@@ -163,14 +162,14 @@ import {
   type EndedCall,
   type RunEnd,
 } from "./useAgentEvents";
-import { collectFloorAgents, type CritterGroup } from "./floor-agents";
+import type { CritterGroup } from "./floor-agents";
 import { AsciiLane } from "./AsciiLane";
 import { DigitalSand } from "./DigitalSand";
 import {
   COORDINATOR_KEY,
   EMPTY_TALLY,
   coordinatorAtWork,
-  floorPhase,
+  goalWorkerPhases,
   tallyGoal,
   type GoalTally,
 } from "./goal-progress";
@@ -198,7 +197,6 @@ import { useLivePreview } from "./useLivePreview";
 import { isHiddenScroller } from "./transcript-pin";
 import { emptyTranscriptStatus } from "./transcript-status";
 import { MOTION_STARTERS } from "./motion-starters";
-import { InitGitModal } from "./InitGitModal";
 import type { PlanDecision } from "./PlanDecisionNotice";
 import { AsciiNotice, KenPowerBanner } from "./KenPowerBanner";
 import { McpElicitModal } from "./McpElicitModal";
@@ -208,6 +206,9 @@ import { chatWorkspacePath, motionWorkspacePath } from "./motion-workspace";
 
 // Both goal forms share a file picker that other workspaces never need.
 const GitPane = lazy(() => import("./GitPane").then((m) => ({ default: m.GitPane })));
+const InitGitModal = lazy(() =>
+  import("./InitGitModal").then((m) => ({ default: m.InitGitModal })),
+);
 const AppPreview = lazy(() => import("./AppPreview").then((m) => ({ default: m.AppPreview })));
 const FeatureMapPanel = lazy(() =>
   import("./FeatureMapPanel").then((m) => ({ default: m.FeatureMapPanel })),
@@ -229,6 +230,10 @@ const GoalSettingsModal = lazy(() =>
 const MemoryModal = lazy(() =>
   import("./MemoryModal").then((module) => ({ default: module.MemoryModal })),
 );
+const TranscriptJumpControls = lazy(() =>
+  import("./TranscriptJumpControls").then((m) => ({ default: m.TranscriptJumpControls })),
+);
+const historyPages = () => import("./history-pages").catch(() => null);
 const PromptOutline = lazy(() =>
   import("./PromptOutline").then((module) => ({ default: module.PromptOutline })),
 );
@@ -600,6 +605,7 @@ function itemsFromHistory(
   pendingShellRuns: Parameters<typeof shellItemFromHistory>[2],
   runStartedAt: number | null,
   runChanged = false,
+  issueId = nextId,
 ): Item[] {
   const rows = collapseSecurityRows(
     // A run that ended since the read finished its images too.
@@ -609,14 +615,14 @@ function itemsFromHistory(
       if (h.toolImages && h.toolImages.length > 0)
         return {
           kind: "images",
-          id: nextId(),
+          id: issueId(),
           images: h.toolImages.map((img) => ({ src: img.src, path: img.path })),
         };
       if (h.generatingImage)
-        return { kind: "generating_image", id: nextId(), ...h.generatingImage };
+        return { kind: "generating_image", id: issueId(), ...h.generatingImage };
       if (h.toolVideos && h.toolVideos.length > 0)
-        return { kind: "videos", id: nextId(), videos: h.toolVideos };
-      if (h.proof) return { kind: "proof", id: nextId(), proof: h.proof };
+        return { kind: "videos", id: issueId(), videos: h.toolVideos };
+      if (h.proof) return { kind: "proof", id: issueId(), proof: h.proof };
       // A run of tool calls, folded as a finished live block would be.
       if (h.tools && h.tools.calls.length > 0) {
         const last = h.tools.calls[h.tools.calls.length - 1];
@@ -626,7 +632,7 @@ function itemsFromHistory(
         const going = h.tools.calls.some((c) => (!runChanged && c.running) || inRun(c.at));
         return {
           kind: "tools",
-          id: nextId(),
+          id: issueId(),
           tools: h.tools.calls.map((c) => ({
             toolCallId: c.id,
             name: c.name,
@@ -647,22 +653,22 @@ function itemsFromHistory(
       }
       // Sub-agents restore as they stand now, under the ids their live updates use.
       if (h.subagentGroup && h.subagentGroup.length > 0)
-        return groupFromHistory(nextId(), h.subagentGroup, runChanged);
+        return groupFromHistory(issueId(), h.subagentGroup, runChanged);
       if (
         h.ask &&
         isAskUserPrompt(h.ask.prompt) &&
         h.ask.prompt.questions.every((q) => typeof h.ask?.answers?.[q.id] === "string")
       ) {
         const { prompt, answers, answeredBy } = h.ask;
-        return { kind: "ask", id: nextId(), prompt, answers, answeredBy, sent: true };
+        return { kind: "ask", id: issueId(), prompt, answers, answeredBy, sent: true };
       }
-      if (h.hook) return { kind: "hook", id: nextId(), hook: h.hook };
+      if (h.hook) return { kind: "hook", id: issueId(), hook: h.hook };
       // A resumed compacted session shows the quiet compaction notice in
       // place of the raw summary body (counts aren't persisted).
       if (h.compacted)
         return {
           kind: "compaction",
-          id: nextId(),
+          id: issueId(),
           status: "done",
           originalCount: h.compactionCounts?.originalCount,
           newCount: h.compactionCounts?.newCount,
@@ -670,53 +676,53 @@ function itemsFromHistory(
       // Persisted display-only markers: plan-mode banner, task header,
       // error rows, and the video-capability info row — all rendered
       // identically to their live counterparts.
-      if (h.plan) return { kind: "plan", id: nextId(), reason: h.plan.reason };
-      if (h.task) return { kind: "task", id: nextId(), title: h.task.title };
+      if (h.plan) return { kind: "plan", id: issueId(), reason: h.plan.reason };
+      if (h.task) return { kind: "task", id: issueId(), title: h.task.title };
       if (h.error) {
         return {
           kind: "error",
-          id: nextId(),
+          id: issueId(),
           ...readChatError({ ...h.error }, h.error.scope, true),
         };
       }
       if (h.security)
         return {
           kind: "security",
-          id: nextId(),
+          id: issueId(),
           rule: h.security.rule,
           target: h.security.target,
         };
       if (h.infoKind === "video_warning")
-        return { kind: "info", id: nextId(), text: VIDEO_CAPABILITY_WARNING };
-      if (h.shell) return shellItemFromHistory(h.shell, nextId(), pendingShellRuns);
-      if (h.checkoutNotice) return { kind: "info", id: nextId(), text: h.checkoutNotice };
-      if (h.stopped) return { kind: "info", id: nextId(), text: stoppedText(h.stopped.source) };
+        return { kind: "info", id: issueId(), text: VIDEO_CAPABILITY_WARNING };
+      if (h.shell) return shellItemFromHistory(h.shell, issueId(), pendingShellRuns);
+      if (h.checkoutNotice) return { kind: "info", id: issueId(), text: h.checkoutNotice };
+      if (h.stopped) return { kind: "info", id: issueId(), text: stoppedText(h.stopped.source) };
       if (h.modelSwitch)
         return {
           kind: "model_switch",
-          id: nextId(),
+          id: issueId(),
           from: h.modelSwitch.from,
           to: h.modelSwitch.to,
         };
-      if (h.turnReview) return { kind: "turn_review", id: nextId(), turn: h.turnReview };
-      if (h.prCard) return prCardItem(h.prCard, nextId());
+      if (h.turnReview) return { kind: "turn_review", id: issueId(), turn: h.turnReview };
+      if (h.prCard) return prCardItem(h.prCard, issueId());
       // Ken "Send to GG Coder" prompts: restore the shimmer label, not the
       // full prompt body (matches live).
       if (h.kenSent && h.role === "user")
-        return { kind: "user", id: nextId(), text: h.text, at: h.at, kenSent: true };
+        return { kind: "user", id: issueId(), text: h.text, at: h.at, kenSent: true };
       // Persisted Ken (mentor) turns: his reply restores as a Ken bubble,
       // the `@Ken` question as a Ken-tinted user bubble (matches live).
       if (h.ken && h.role === "assistant")
-        return { kind: "ken", id: nextId(), text: h.text, kenSource: h.kenSource };
+        return { kind: "ken", id: issueId(), text: h.text, kenSource: h.kenSource };
       if (h.ken && h.role === "user")
-        return { kind: "user", id: nextId(), text: h.text, ken: true, kenSource: h.kenSource };
+        return { kind: "user", id: issueId(), text: h.text, ken: true, kenSource: h.kenSource };
       // Persisted autopilot verdict marker: render identically to the
       // live item so a resumed session never shows the raw verdict text
       // (e.g. "ALL_CLEAR") the model actually replied with.
       if (h.autopilot)
         return {
           kind: "autopilot",
-          id: nextId(),
+          id: issueId(),
           phase: h.autopilot.phase,
           reason: h.autopilot.reason,
           body: h.autopilot.body,
@@ -725,13 +731,13 @@ function itemsFromHistory(
       if (h.role !== "user")
         return {
           kind: h.role,
-          id: nextId(),
+          id: issueId(),
           text: h.text,
           at: h.at,
           completedReply: h.completedReply,
         };
       if (h.text.trim() === IMPLEMENT_PLAN_PROMPT)
-        return { kind: "plan_decision", id: nextId(), decision: "accepted" };
+        return { kind: "plan_decision", id: issueId(), decision: "accepted" };
       // App-button prompts (e.g. "Initialize Git") were shown live as a
       // friendly shimmer label, not the expanded body. The label is
       // webview-only, so recover it from the restored prompt text. Slash
@@ -744,7 +750,7 @@ function itemsFromHistory(
         !h.command && label === null ? parseReferencedFiles(withSkills?.text ?? h.text) : null;
       return {
         kind: "user",
-        id: nextId(),
+        id: issueId(),
         text: parsed ? parsed.text : h.text,
         ...(h.at !== undefined ? { at: h.at } : {}),
         command: !h.attachments?.length && (h.command || label !== null),
@@ -761,6 +767,16 @@ function itemsFromHistory(
   );
   // The same PR opened again in a later run keeps only its newest card.
   return mergeModelSwitches(mergeProofRows(latestPrCards(rows)));
+}
+
+function recalledPrompts(history: readonly HistoryEntry[]): string[] {
+  return history
+    .filter((h) => h.role === "user" && !(!h.command && recoverPromptLabel(h.text)))
+    .map((h) => {
+      const parsed = !h.command ? parseReferencedFiles(parseSkills(h.text).text) : null;
+      return (parsed ? parsed.text : h.text).trim();
+    })
+    .filter((t, i, a) => t.length > 0 && a[i - 1] !== t);
 }
 
 function previewWorkingLine(progress: HistoryPreview["progress"]): WorkingLineProps | null {
@@ -1280,6 +1296,43 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // Bumped each time the transcript is reloaded from the session file.
   const [transcriptEpoch, setTranscriptEpoch] = useState(0);
+  const [historyBefore, setHistoryBefore] = useState<number>();
+  const [earlierWorkers, setEarlierWorkers] = useState<HistoryPreview["earlierWorkers"]>();
+  const pageRequest = useRef<Promise<unknown> | null>(null);
+  const resyncPrompts = useRef<string[] | null>(null);
+  const resetPages = useCallback((before?: number, workers?: HistoryPreview["earlierWorkers"]) => {
+    setEarlierWorkers(workers);
+    resyncPrompts.current = null;
+    pageRequest.current = null;
+    setHistoryBefore(before);
+  }, []);
+  const loadOlder = useCallback(
+    async (reveal?: (id: number) => void) => {
+      if (historyBefore === undefined || pageRequest.current) return;
+      const generation = hydrateGenerationRef.current;
+      const request = Promise.all([listHistory(historyBefore), historyPages()]);
+      pageRequest.current = request;
+      const [page, pages] = await request;
+      if (pageRequest.current !== request) return;
+      pageRequest.current = null;
+      if (generation !== hydrateGenerationRef.current || !page.history.length || !pages) return;
+      const { rows, prompts: earlier } = pages.earlierPage(
+        page,
+        historyBefore,
+        promptHistoryRef.current[0],
+        (entries, id) => itemsFromHistory(entries, [], null, false, id),
+        recalledPrompts,
+      );
+      setHistoryBefore(page.before);
+      if (!rows.length) return;
+      promptHistoryRef.current.unshift(...earlier);
+      setHistoryIndex((index) => (index === null ? null : index + earlier.length));
+      reveal?.(rows[0].id);
+      updateItems((current) => mergeProofRows(latestPrCards(pages.prependRows(rows, current))));
+    },
+    [historyBefore],
+  );
+  const readEarlier = hydrated && historyBefore !== undefined ? loadOlder : undefined;
   // NOTE: the build-session event machine's private refs (streaming bubble id,
   // rAF buffer, per-run accumulators, sub-agent / compaction group ids) now live
   // inside the useAgentEvents hook. Only the cross-cutting refs that App's render
@@ -1310,7 +1363,14 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     jumpToLatest,
     jumpToNew,
     jumpToAsk,
-  } = useTranscriptScroll({ items, scrollRef, chatLayout });
+  } = useTranscriptScroll({
+    items,
+    scrollRef,
+    chatLayout,
+    loadOlder: readEarlier,
+    before: hydrated ? (historyBefore ?? 0) : undefined,
+    hydrating: !hydrated,
+  });
   // A Play to-do's View from another session: jump to its question once that session has loaded.
   const pendingAskJumpRef = useRef<{ id: string; at: number } | null>(null);
   useEffect(() => {
@@ -1927,6 +1987,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   }, []);
   const { handleEvent, pushItem, endStreamingText, forgetSession } = useAgentEvents({
     setItems,
+    onClearHistory: resetPages,
     nextId,
     handleKenEvent,
     handleAutopilotEvent,
@@ -2052,7 +2113,23 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       const transcript = listHistory();
       preload(listCommands, setCommands);
       preload(listTasks, setProjectTasks);
-      const [snapshot, history] = await Promise.all([session, transcript]);
+      const [snapshot, latest] = await Promise.all([session, transcript]);
+      const place =
+        snapshot?.sessionPath &&
+        places.get({ path: snapshot.sessionPath, conversationId: snapshot.conversationId });
+      const pages =
+        place && latest.before && place.before !== undefined && latest.before > place.before
+          ? await historyPages()
+          : null;
+      const { history, before, prefix } =
+        pages && place
+          ? await pages.restoreBookmark(
+              latest,
+              place,
+              shownItemsRef.current,
+              () => hydrateGenerationRef.current === generation,
+            )
+          : { ...latest, prefix: undefined };
       endedCallsRef.current.delete(ended);
       if (hydrateGenerationRef.current !== generation) return;
       const change = runAtStart !== runBoundaryRef.current ? runBoundaryRef.current : null;
@@ -2084,6 +2161,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         });
         const pendingShellRuns = Array.isArray(st?.pendingShellRuns) ? st.pendingShellRuns : [];
         void refreshShellTrust();
+        resetPages(before, latest.earlierWorkers);
         const shown = shownHistoryRef.current;
         shownHistoryRef.current = null;
         // A preview arriving during this read is history too, not a newly sent prompt.
@@ -2093,13 +2171,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           // works after reopening a session — not just within the live one. App-
           // button prompts (shimmer labels) weren't typed by the user, so skip
           // them; everything else the user actually entered is included.
-          promptHistoryRef.current = history
-            .filter((h) => h.role === "user" && !(!h.command && recoverPromptLabel(h.text)))
-            .map((h) => {
-              const parsed = !h.command ? parseReferencedFiles(parseSkills(h.text).text) : null;
-              return (parsed ? parsed.text : h.text).trim();
-            })
-            .filter((t, i, a) => t.length > 0 && a[i - 1] !== t);
+          promptHistoryRef.current = [...(prefix?.prompts ?? []), ...recalledPrompts(history)];
           // Already on screen from its preview, unchanged: keep those rows, so
           // nothing redraws (or moves) as the session finishes opening.
           const runStart = st?.running
@@ -2117,7 +2189,10 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                 ? { path: st.sessionPath, conversationId: st.conversationId }
                 : undefined,
             );
-            const loaded = itemsFromHistory(history, pendingShellRuns, runStart, !!change);
+            const tail = itemsFromHistory(history, pendingShellRuns, runStart, !!change);
+            const loaded = prefix
+              ? mergeProofRows(latestPrCards([...prefix.items, ...tail]))
+              : tail;
             // A remembered view (another mode's session, say) the load starts the
             // same as keeps its rows mounted, so switching back doesn't redraw it.
             const keepView = cachedViewRef.current;
@@ -2194,7 +2269,16 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         });
       }
     }
-  }, [preserveReading, refreshShellTrust, setItems, setRunning, liveText, trackEndedCalls]);
+  }, [
+    places,
+    resetPages,
+    preserveReading,
+    refreshShellTrust,
+    setItems,
+    setRunning,
+    liveText,
+    trackEndedCalls,
+  ]);
 
   // A switch underway (its id): the view already shows the session being
   // opened, so the old session's last events are not this view's.
@@ -2264,6 +2348,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     async (liveAfter: number): Promise<void> => {
       const generation = hydrateGenerationRef.current;
       const seq = ++resyncSeq.current;
+      const sent: string[] = [];
+      resyncPrompts.current = sent;
       const queueAtStart = queueUpdateRef.current;
       // A queued row can be promoted while the read is pending, before history includes it.
       const queuedIds = new Set(
@@ -2273,10 +2359,19 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       );
       const runAtStart = runBoundaryRef.current;
       const ended = trackEndedCalls();
-      const [snapshot, history] = await Promise.all([getState().catch(() => null), listHistory()]);
+      const [snapshot, latest] = await Promise.all([getState().catch(() => null), listHistory()]);
+      const pages = latest.before && !stickToBottomRef.current ? await historyPages() : null;
+      const { history, before } = pages
+        ? await pages.historyToBookmark(
+            latest,
+            historyBefore ?? 0,
+            () => seq === resyncSeq.current && hydrateGenerationRef.current === generation,
+          )
+        : latest;
       endedCallsRef.current.delete(ended);
       if (seq !== resyncSeq.current || hydrateGenerationRef.current !== generation) return;
       streamLostRef.current = null;
+      resyncPrompts.current = null;
       if (!snapshot) return;
       const change = runAtStart !== runBoundaryRef.current ? runBoundaryRef.current : null;
       const st = reconcileRun(snapshot, change);
@@ -2292,6 +2387,13 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       const restored =
         history.length > 0 ? itemsFromHistory(history, pendingShellRuns, runStart, !!change) : null;
       if (restored) {
+        resetPages(before, latest.earlierWorkers);
+        if (before !== undefined || historyBefore !== undefined) {
+          const prompts = recalledPrompts(history);
+          for (const text of sent) if (prompts[prompts.length - 1] !== text) prompts.push(text);
+          promptHistoryRef.current = prompts;
+          setHistoryIndex(null);
+        }
         preserveReading();
         setTranscriptEpoch((epoch) => epoch + 1);
       }
@@ -2303,7 +2405,15 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         return withOpenAsks(rows, openAsks, (ask) => askItemFor(ask, nextId()));
       });
     },
-    [liveText, setItems, trackEndedCalls, preserveReading],
+    [
+      liveText,
+      setItems,
+      trackEndedCalls,
+      preserveReading,
+      resetPages,
+      historyBefore,
+      stickToBottomRef,
+    ],
   );
   useEffect(() => {
     const unsub = subscribe((event) => {
@@ -2321,6 +2431,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
         });
         standaloneKen.current = null;
       }
+      if (event.type === "session_reset") resyncSeq.current++;
       if (event.type === "session_reset" || event.type === "run_start") {
         standaloneKen.current = null;
         setLastRun(null);
@@ -3374,21 +3485,16 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
     setItems((prev) => [...prev, { kind: "info", id: nextId(), text }]);
   }, [activity.workspaceWarning, activity.endedAt, hydrated, setItems]);
   const goalWorkers = useMemo(
-    () => (activeGoalId ? collectFloorAgents(critterGroups) : []),
-    [activeGoalId, critterGroups],
+    () => (activeGoalId ? goalWorkerPhases(critterGroups, earlierWorkers) : []),
+    [activeGoalId, critterGroups, earlierWorkers],
   );
   // The header's counts: workers working now, tasks done and failed so far
   // (see goal-progress). Counting starts afresh for each goal.
-  // Restarted when the transcript is reloaded (after a daemon restart, say):
-  // the tally counts each worker's change by row key, and reloaded rows get
-  // new keys (live bug: "6 done, 6 failed" for a goal that ran 3 workers).
+  // A fresh snapshot replaces the previous session's entire worker timeline.
   const tallySource = `${activeGoalId ?? ""}:${transcriptEpoch}`;
   const tallyInput = useMemo(
     () => [
-      ...goalWorkers.map((worker) => ({
-        key: worker.key,
-        phase: floorPhase(worker.status),
-      })),
+      ...goalWorkers,
       // GG Goals itself, while it does hands-on work (it's never a finished task).
       ...(running && coordinatorAtWork(liveToolFeed)
         ? [{ key: COORDINATOR_KEY, phase: "working" as const }]
@@ -3421,6 +3527,8 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   );
 
   const { recordHistory, navigateHistory } = usePromptHistory({
+    loadOlder: readEarlier,
+    resyncPrompts,
     promptHistoryRef,
     historyDraftRef,
     historyIndex,
@@ -4109,6 +4217,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
       leaving ? { path: leaving, conversationId: outgoing?.conversationId } : null,
       path ? { path, conversationId: opts.head?.conversationId } : null,
     );
+    resetPages();
+    promptHistoryRef.current = [];
+    setHistoryIndex(null);
     setItems(cached ? [...cached] : []);
     // A new project has no previous layout to carry into a transaction.
     setLiveToolFeed([]);
@@ -4271,7 +4382,9 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
   const fullTitle =
     workspaceMode === "chat"
       ? chatTitle
-      : (firstPromptTitle(items, savedTitle, sessionLabel) ?? savedTitle);
+      : historyBefore !== undefined && savedTitle
+        ? (sessionLabel ?? savedTitle)
+        : (firstPromptTitle(items, savedTitle, sessionLabel) ?? savedTitle);
   const sessionTitle = goalHeader
     ? (state?.goal?.name ?? openedTitle ?? "New goal")
     : (chatHeaderTitle ?? sessionTitleOf(fullTitle ?? openedTitle));
@@ -6890,6 +7003,7 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                             <LatestToolsContext.Provider value={newestToolsId}>
                               <TranscriptRows
                                 items={items}
+                                partial={!hydrated || historyBefore !== undefined}
                                 mountedItems={mountedItems}
                                 liveFromId={liveFromId}
                                 consumeEntrance={entrances.consume}
@@ -6933,20 +7047,23 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
                       scroller={scrollRef}
                       compactSlot={promptSlot}
                       onJump={jumpToPrompt}
+                      onEarlier={readEarlier}
                     />
                   </Suspense>
                 )}
 
                 {items.length > 0 && (
-                  <TranscriptJumpControls
-                    away={!following}
-                    hasNew={firstNewId !== null}
-                    // An open question is asked in the message box, always in view.
-                    askAt={null}
-                    onScrollToBottom={jumpToLatest}
-                    onJumpToNew={jumpToNew}
-                    onJumpToAsk={jumpToAsk}
-                  />
+                  <Suspense fallback={null}>
+                    <TranscriptJumpControls
+                      away={!following}
+                      hasNew={firstNewId !== null}
+                      // An open question is asked in the message box, always in view.
+                      askAt={null}
+                      onScrollToBottom={jumpToLatest}
+                      onJumpToNew={jumpToNew}
+                      onJumpToAsk={jumpToAsk}
+                    />
+                  </Suspense>
                 )}
               </ModelNamesContext.Provider>
             </div>
@@ -7441,14 +7558,16 @@ function App({ afterSetup = false }: { afterSetup?: boolean }): React.ReactEleme
           )}
 
         {workspaceMode === "code" && showInitGit && (
-          <InitGitModal
-            defaultName={defaultRepoName}
-            onClose={() => setShowInitGit(false)}
-            onInitialize={(prompt) => {
-              setShowInitGit(false);
-              submitText(prompt, "Initializing Git\u2026");
-            }}
-          />
+          <Suspense fallback={null}>
+            <InitGitModal
+              defaultName={defaultRepoName}
+              onClose={() => setShowInitGit(false)}
+              onInitialize={(prompt) => {
+                setShowInitGit(false);
+                submitText(prompt, "Initializing Git\u2026");
+              }}
+            />
+          </Suspense>
         )}
 
         {/* Always mounted: an MCP server can ask for input at any moment, in any

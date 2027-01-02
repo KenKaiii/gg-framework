@@ -279,7 +279,8 @@ import {
 import { createNextSteps, parseNextSteps, prepareNextWorkers } from "./app-sidecar/next-steps.js";
 import { handleWorkspaceRoutes } from "./app-sidecar/workspace-routes.js";
 import {
-  buildHistory,
+  buildHistoryPage,
+  historyRequest,
   endedCallResult,
   handleHistoryRoutes,
 } from "./app-sidecar/history-routes.js";
@@ -1417,6 +1418,11 @@ async function main(): Promise<void> {
     // clicked): from the session when the daemon has it open, else its file.
     if (method === "GET" && url.startsWith("/history-preview?")) {
       const query = new URLSearchParams(url.slice("/history-preview?".length));
+      const request = historyRequest(query);
+      if (request === null) {
+        daemonJson(res, 400, { error: "invalid history page" });
+        return;
+      }
       const sessionPath = query.get("path");
       if (!sessionPath) {
         daemonJson(res, 400, { error: "path is required" });
@@ -1464,14 +1470,15 @@ async function main(): Promise<void> {
           });
           return;
         }
-        const history = await buildHistory(source, running, shells, unsaved);
+        const page = await buildHistoryPage(source, request, running, shells, unsaved);
+        if (res.destroyed) return;
         // Read after the transcript: the run may have finished while it loaded.
         const snapshot = progress?.();
         const readout = liveReadout?.() ?? source.readout;
         const sessionLabel = source.getSessionLabel?.();
         const secrets = environmentSecrets(process.env);
         daemonJson(res, 200, {
-          history,
+          ...page,
           sessionLabel: sessionLabel && redactValue(sessionLabel, { secrets }),
           readout: readout && redactValue(readout, { secrets }),
           progress: snapshot && redactValue(snapshot, { secrets }),

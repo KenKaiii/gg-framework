@@ -6,6 +6,8 @@ import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from "reac
  * Extracted from App.tsx.
  */
 export function usePromptHistory({
+  loadOlder,
+  resyncPrompts,
   promptHistoryRef,
   historyDraftRef,
   historyIndex,
@@ -13,6 +15,8 @@ export function usePromptHistory({
   setInput,
   inputRef,
 }: {
+  loadOlder?: () => Promise<void>;
+  resyncPrompts: MutableRefObject<string[] | null>;
   promptHistoryRef: MutableRefObject<string[]>;
   historyDraftRef: MutableRefObject<string>;
   historyIndex: number | null;
@@ -23,7 +27,10 @@ export function usePromptHistory({
   // Record a sent prompt for ↑/↓ recall (skips consecutive duplicates, capped).
   function recordHistory(text: string): void {
     const h = promptHistoryRef.current;
-    if (text && h[h.length - 1] !== text) h.push(text);
+    if (text && h[h.length - 1] !== text) {
+      h.push(text);
+      resyncPrompts.current?.push(text);
+    }
     if (h.length > 200) h.shift();
     setHistoryIndex(null);
     historyDraftRef.current = "";
@@ -43,12 +50,15 @@ export function usePromptHistory({
   // (↑) or last line (↓) so multi-line editing still moves the cursor normally.
   function navigateHistory(dir: -1 | 1, el: HTMLTextAreaElement): boolean {
     const hist = promptHistoryRef.current;
-    if (hist.length === 0) return false;
     const collapsed = el.selectionStart === el.selectionEnd;
     const caret = el.selectionStart ?? 0;
     if (dir === -1) {
       const onFirstLine = collapsed && !el.value.slice(0, caret).includes("\n");
       if (!onFirstLine) return false;
+      if (!hist.length) {
+        void loadOlder?.();
+        return !!loadOlder;
+      }
       if (historyIndex === null) {
         historyDraftRef.current = el.value;
         const idx = hist.length - 1;
@@ -59,6 +69,7 @@ export function usePromptHistory({
         setHistoryIndex(idx);
         applyHistory(hist[idx]);
       }
+      if ((historyIndex ?? hist.length) <= 1) void loadOlder?.();
       return true; // consume even at the oldest entry
     }
     if (historyIndex === null) return false; // not navigating — let ↓ move the caret

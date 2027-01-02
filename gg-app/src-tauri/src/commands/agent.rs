@@ -375,13 +375,28 @@ pub(crate) fn sidecar_error_message(
         .to_string()
 }
 
-/// Proxy: resumed conversation history (user + assistant text) for hydration.
+fn legacy_history_route(before: Option<u64>, error: &str) -> bool {
+    before.is_none() && error == "not found"
+}
+
+/// Proxy: a page of complete turns before the cursor, or the newest page on open.
 #[tauri::command]
 pub(crate) async fn agent_history(
     webview: WebviewWindow,
     client: State<'_, reqwest::Client>,
+    limit: u32,
+    before: Option<u64>,
 ) -> Result<serde_json::Value, String> {
-    sidecar_get_json(&webview, &client, "/history").await
+    let mut path = format!("/history?limit={limit}");
+    if let Some(before) = before {
+        path.push_str(&format!("&before={before}"));
+    }
+    match sidecar_get_json(&webview, &client, &path).await {
+        Err(error) if legacy_history_route(before, &error) => {
+            sidecar_get_json(&webview, &client, "/history").await
+        }
+        result => result,
+    }
 }
 
 /// Proxy: a session's transcript before this window has opened it (a hovered or
@@ -392,12 +407,13 @@ pub(crate) async fn agent_history_preview(
     client: State<'_, reqwest::Client>,
     path: String,
     cwd: String,
+    limit: u32,
 ) -> Result<serde_json::Value, String> {
     // The daemon alone serves it, so a launching window can show its chat
     // before its own session has started.
     let port = await_daemon_port(webview.app_handle()).await?;
     let url = format!(
-        "{}/history-preview?path={}&cwd={}",
+        "{}/history-preview?path={}&cwd={}&limit={limit}",
         sidecar_base(port),
         super::agent_admin::urlencoding(&path),
         super::agent_admin::urlencoding(&cwd)
@@ -1803,6 +1819,14 @@ mod tests {
             accept_plan_error(reqwest::StatusCode::INTERNAL_SERVER_ERROR, "<html>"),
             "plan accept failed (HTTP 500)"
         );
+    }
+
+    #[test]
+    fn only_retry_the_first_page_when_the_history_route_is_unknown() {
+        assert!(legacy_history_route(None, "not found"));
+        assert!(!legacy_history_route(Some(12), "not found"));
+        assert!(!legacy_history_route(None, "unknown session"));
+        assert!(!legacy_history_route(None, "invalid history page"));
     }
 
     #[test]

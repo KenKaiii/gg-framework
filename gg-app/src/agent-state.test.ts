@@ -7,7 +7,8 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
   getCurrentWebviewWindow: () => ({ label: "main" }),
 }));
 
-import { getState, listSessionPage, previewHistory } from "./agent";
+import { getState, listHistory, listSessionPage, previewHistory } from "./agent";
+import { cachedPrefix, historyToBookmark, rememberPage } from "./history-pages";
 
 describe("getState bridge", () => {
   beforeEach(() => vi.mocked(invoke).mockReset());
@@ -24,8 +25,47 @@ describe("getState bridge", () => {
     const history = [{ role: "user", text: "Hello" }];
     vi.mocked(invoke).mockResolvedValueOnce({ history, readout: { model: 12 } });
     const preview = await previewHistory("/file", "/project");
+    expect(invoke).toHaveBeenCalledWith("agent_history_preview", {
+      path: "/file",
+      cwd: "/project",
+      limit: 20,
+    });
     expect(preview?.history).toEqual(history);
     expect(preview?.readout).toBeUndefined();
+  });
+
+  it("sends a bounded cursor request and rejects a preview that cannot advance", async () => {
+    const history = [{ role: "user", text: "hello" }];
+    vi.mocked(invoke)
+      .mockResolvedValueOnce(1234)
+      .mockResolvedValueOnce({ history, before: 5 })
+      .mockResolvedValueOnce({ history, before: -1 });
+    expect(await listHistory(42)).toEqual({ history, before: 5 });
+    expect(invoke).toHaveBeenCalledWith("agent_history", { limit: 20, before: 42 });
+    expect(await previewHistory("/f", "/p")).toBeNull();
+  });
+
+  it("reuses only contiguous cached pages up to the same boundary, otherwise reads to the bookmark", async () => {
+    const latest = { history: [{ role: "user" as const, text: "last" }], before: 80 };
+    const rows = [-4, -3, -2, -1, 1].map((id) => ({ kind: "user" as const, id, text: String(id) }));
+    rememberPage(rows[0], 40, undefined, ["oldest"]);
+    rememberPage(rows[2], 80, 40, ["middle"]);
+    expect(cachedPrefix(rows, latest, 0)).toEqual({
+      items: rows.slice(0, 4),
+      prompts: ["oldest", "middle"],
+      before: undefined,
+    });
+    expect(cachedPrefix(rows, { ...latest, before: 82 }, 0)).toBeUndefined();
+    expect(cachedPrefix(rows.slice(2), latest, 0)).toBeUndefined();
+    expect(cachedPrefix(rows, latest, undefined)).toBeUndefined();
+    const older = { history: [{ role: "user", text: "middle" }], before: 40 };
+    vi.mocked(invoke).mockResolvedValueOnce(1234).mockResolvedValueOnce(older);
+    expect(await historyToBookmark(latest, 40, () => true)).toEqual({
+      history: [...older.history, ...latest.history],
+      before: 40,
+    });
+    expect(await historyToBookmark(latest, 0, () => false)).toEqual(latest);
+    expect(invoke).toHaveBeenCalledTimes(2);
   });
 
   it("accepts only boolean activity flags on a preview", async () => {

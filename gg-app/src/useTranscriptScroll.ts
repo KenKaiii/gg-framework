@@ -26,7 +26,13 @@ export function useTranscriptScroll({
   items,
   scrollRef,
   chatLayout,
+  loadOlder,
+  before,
+  hydrating = false,
 }: {
+  hydrating?: boolean;
+  loadOlder?: (reveal: (firstId: number) => void) => void;
+  before?: number;
   items: Item[];
   scrollRef: RefObject<HTMLDivElement | null>;
   chatLayout: ReturnType<typeof createChatLayoutMotion>;
@@ -130,15 +136,20 @@ export function useTranscriptScroll({
   const cancelTeleportRef = useRef<(() => void) | null>(null);
 
   const seen = useRef<number | null>(null);
+  // Keep scroll listeners stable: changing them detaches the transcript host.
+  const paging = useRef({ loadOlder, before });
   useLayoutEffect(() => {
     seen.current = seenUpToId;
-  }, [seenUpToId]);
+    paging.current = { loadOlder, before };
+  }, [seenUpToId, loadOlder, before]);
   const capture = useCallback(() => {
     const el = scrollRef.current;
     if (!el || stickToBottomRef.current) return null;
     const row = readingRow(el);
     const view = windowRef.current;
-    return row && bookmark(view.items, view.start, seen.current, row);
+    const place = row && bookmark(view.items, view.start, seen.current, row);
+    if (place) place.before = paging.current.before;
+    return place;
   }, [scrollRef]);
   // Settings and pickers temporarily remove the host without switching sessions.
   const detached = useRef<ReadingBookmark | null>(null);
@@ -182,13 +193,22 @@ export function useTranscriptScroll({
       const place = empty && session ? places.get(session) : capture();
       if (place) {
         stickToBottomRef.current = false;
-        setPending({ place, intent: intent.current });
+        const version = intent.current;
+        setPending((saved) => (saved?.intent === version ? saved : { place, intent: version }));
       }
     },
     [capture, places],
   );
   useLayoutEffect(() => {
     if (!pending || !items.length || !scrollRef.current) return;
+    // A preview may not yet include the page holding the saved reading position.
+    if (
+      hydrating &&
+      pending.place.before !== undefined &&
+      restored?.id !== pending.place.row.id &&
+      pending.intent === intent.current
+    )
+      return;
     setPending(null);
     if (pending.intent !== intent.current || stickToBottomRef.current) return;
     const el = scrollRef.current;
@@ -202,29 +222,50 @@ export function useTranscriptScroll({
     setWindowStartId(restored.start);
     setSeenUpToId(restored.seen);
     setFollowing(false);
-  }, [pending, items, restored, scrollRef, scrollToBottom]);
+  }, [pending, items, restored, scrollRef, scrollToBottom, hydrating]);
+
+  const revealOlder = useCallback(
+    (firstId: number) => {
+      const el = scrollRef.current;
+      const anchor = el?.firstElementChild;
+      if (
+        !el ||
+        !anchor ||
+        stickToBottomRef.current ||
+        isHiddenScroller(el) ||
+        el.scrollTop > Math.min(400, el.clientHeight / 2)
+      )
+        return;
+      // Measure when the response arrives, not where the reader was at request time.
+      pendingLoadRef.current = { anchor, top: anchor.getBoundingClientRect().top };
+      setReveal(true);
+      setWindowStartId(firstId);
+    },
+    [scrollRef],
+  );
 
   // Read the reader's position after the pin rules ran: follow or hold the
   // window, track what's new, and mount older turns near the top.
-  const syncReaderPosition = useCallback((el: HTMLDivElement): void => {
-    const pinned = stickToBottomRef.current;
-    setFollowing(pinned);
-    if (pinned) {
-      setWindowStartId(null);
-      setSeenUpToId(null);
-      return;
-    }
-    const { items: all, start } = windowRef.current;
-    const newestId = all[all.length - 1]?.id ?? 0;
-    setSeenUpToId((prev) => prev ?? newestId);
-    setWindowStartId((prev) => prev ?? all[start]?.id ?? null);
-    if (el.scrollTop > Math.min(400, el.clientHeight / 2) || pendingLoadRef.current) return;
-    const earlier = earlierStartId(all, start);
-    const anchor = el.firstElementChild;
-    if (earlier === null || !anchor) return;
-    pendingLoadRef.current = { anchor, top: anchor.getBoundingClientRect().top };
-    setWindowStartId(earlier);
-  }, []);
+  const syncReaderPosition = useCallback(
+    (el: HTMLDivElement): void => {
+      const pinned = stickToBottomRef.current;
+      setFollowing(pinned);
+      if (pinned) {
+        setWindowStartId(null);
+        setSeenUpToId(null);
+        return;
+      }
+      const { items: all, start } = windowRef.current;
+      const newestId = all[all.length - 1]?.id ?? 0;
+      setSeenUpToId((prev) => prev ?? newestId);
+      setWindowStartId((prev) => prev ?? all[start]?.id ?? null);
+      if (el.scrollTop > Math.min(400, el.clientHeight / 2) || pendingLoadRef.current) return;
+      const earlier = earlierStartId(all, start);
+      if (earlier !== null) revealOlder(earlier);
+      else paging.current.loadOlder?.(revealOlder);
+    },
+    [revealOlder],
+  );
 
   // Track the user's scroll intent by direction, not distance: while a reply
   // streams, every commit re-pins, so any "near the bottom" allowance snapped a
@@ -259,7 +300,12 @@ export function useTranscriptScroll({
       stickToBottomRef.current = pinAfterWheel(stickToBottomRef.current, e, el);
       // A chat whose newest page fits on screen can't scroll, so no scroll event
       // will ever ask for older turns: a wheel up is the request.
-      if (e.deltaY < 0 && el.scrollHeight <= el.clientHeight && windowRef.current.start > 0) {
+      if (
+        !e.ctrlKey &&
+        e.deltaY < -Math.abs(e.deltaX) &&
+        el.scrollTop <= 0 &&
+        (windowRef.current.start > 0 || paging.current.loadOlder)
+      ) {
         stickToBottomRef.current = false;
         syncReaderPosition(el);
       }
@@ -267,6 +313,14 @@ export function useTranscriptScroll({
     [syncReaderPosition, chatLayout, scrollRef],
   );
 
+  // The reader can reach the top while a preview is still awaiting its first cursor.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (loadOlder && el && !stickToBottomRef.current && el.scrollTop <= 0 && !isHiddenScroller(el))
+      syncReaderPosition(el);
+  }, [loadOlder, scrollRef, syncReaderPosition]);
+
+  const firstVisibleId = visibleItems[0]?.id;
   // Older turns just mounted above: put the reader's row back where it was
   // (prepending pushed it down), then dissolve the new rows in.
   useLayoutEffect(() => {
@@ -279,7 +333,7 @@ export function useTranscriptScroll({
       viewportScale(el, el.getBoundingClientRect());
     lastScrollTopRef.current = el.scrollTop;
     dissolveInAbove(el, pending.anchor);
-  }, [windowStart, scrollRef]);
+  }, [windowStart, firstVisibleId, scrollRef]);
 
   // Anything that re-pins the chat to the bottom without a scroll (a session
   // reset, a hydrate, a project switch) also drops the reader's scrolled-up

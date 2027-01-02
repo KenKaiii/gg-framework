@@ -210,6 +210,14 @@ export interface TranscriptImage {
   path?: string;
 }
 
+// Prepended rows sort before every live id, including in a parked transcript.
+let oldestId = 0;
+export function earlierIds(count: number): () => number {
+  oldestId -= count;
+  let id = oldestId;
+  return () => id++;
+}
+
 let idSeq = 0;
 /** Next transcript item id (module-wide, monotonically increasing). */
 export const nextId = (): number => ++idSeq;

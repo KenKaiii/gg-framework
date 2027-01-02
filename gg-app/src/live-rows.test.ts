@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Item } from "./App";
 import { createLiveTextStore } from "./live-text";
+import { prependRows } from "./history-pages";
 import { keepShownRows, withLiveRows } from "./live-rows";
 import type { SubAgentLine } from "./SubAgentFeed";
+
+vi.mock("./agent", () => ({ listHistory: vi.fn() }));
 
 const reply = (id: number, text: string): Item => ({ kind: "assistant", id, text });
 const tools = (id: number, ...calls: string[]): Item => ({
@@ -100,6 +103,18 @@ describe("sub-agents across a load", () => {
     const shown = [group(1, agent("a", "idle", 6), agent("b", "idle", 3))];
     expect(withLiveRows(loaded, shown, store, 4)).toEqual([
       group(10, agent("a", "idle", 6), agent("b", "running", 9)),
+    ]);
+  });
+
+  it("moves a worker back to its original page without losing newer updates or other agents", () => {
+    const old = [group(-2, agent("a", "running", 2), agent("b", "idle", 8))];
+    const live = [
+      group(4, agent("a", "idle", 3), agent("c", "starting", 4)),
+      group(5, agent("b", "running", 7)),
+    ];
+    expect(prependRows(old, live)).toEqual([
+      group(-2, agent("a", "idle", 3), agent("b", "idle", 8)),
+      group(4, agent("c", "starting", 4)),
     ]);
   });
 
