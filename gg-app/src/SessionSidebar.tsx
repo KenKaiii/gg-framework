@@ -553,8 +553,7 @@ export const SessionSidebar = memo(function SessionSidebar({
   useSidebarFrost(navRef, scrollRef, footRef, Boolean(footer));
   useJumpKeys(navRef);
   // Rows glide to their new places instead of jumping; a search just filters.
-  // A list's first rows landing (in place of its loading skeleton) fade in as
-  // one, like another mode's list: never row by row.
+  // The first rows replace the skeleton in place, not as individual arrivals.
   const listLoading = home || view === "code" ? loading : !modeList || modeList.loading;
   const listKey = `${home ? "home" : view}:${listLoading ? "loading" : "ready"}`;
   const searching = query.trim() !== "";
@@ -1659,7 +1658,9 @@ export const SessionSidebar = memo(function SessionSidebar({
                             lead={mode === "code" ? project : undefined}
                             face={channel?.lead.critter}
                             onClick={() =>
-                              channel ? onChannel?.(channel) : onSession(session, project)
+                              channel && !session.windowLabel
+                                ? onChannel?.(channel)
+                                : onSession(session, project)
                             }
                             onIntent={
                               channel || !onSessionIntent

@@ -1,6 +1,6 @@
 {
   "name": "@kenkaiiii/gg-engine",
-  "version": "8.9.0",
+  "version": "9.0.1",
   "type": "module",
   "description": "The coding-agent engine behind GG Coder: agent sessions, tools, skills, MCP, compaction and safety guards. No UI.",
   "author": "Ken Kai",
@@ -72,7 +72,7 @@
     "playwright": "^1.65.2",
     "turndown": "^7.2.5",
     "turndown-plugin-gfm": "^1.0.2",
-    "unpdf": "^2.2.3"
+    "unpdf": "^3.1.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

@@ -5,7 +5,6 @@ import {
   listProjects,
   listSessionPage,
   listSessions,
-  waitForReady,
   type GoalSummary,
   listBackgroundSessions,
   setTrayBackground,
@@ -854,8 +853,8 @@ export function useBackgroundSessions(windows: readonly WindowSession[]): Backgr
 }
 
 /** Every window's live entry, kept current by the `window-sessions` broadcast. */
-export function useWindowSessions(): WindowSession[] {
-  const [windows, setWindows] = useState<WindowSession[]>([]);
+export function useWindowSessions(): WindowSession[] | null {
+  const [windows, setWindows] = useState<WindowSession[] | null>(null);
   useEffect(() => {
     let alive = true;
     let unlisten: (() => void) | null = null;
@@ -940,7 +939,7 @@ function continuedReports(
 function readProjectPages(
   projects: readonly DiscoveredProject[],
   options: (path: string) => { limit: number; query?: string },
-  publish: (pages: ReadonlyMap<string, SessionPage>) => void,
+  publish: (pages: ReadonlyMap<string, SessionPage>, complete: boolean) => void,
 ): () => void {
   let cancelled = false;
   let remaining = projects.length;
@@ -949,7 +948,7 @@ function readProjectPages(
   const flush = () => {
     clearTimeout(timer);
     timer = undefined;
-    publish(batch);
+    publish(batch, remaining === 0);
     batch = new Map();
   };
   if (!remaining) flush();
@@ -969,6 +968,8 @@ function readProjectPages(
   };
 }
 
+const NO_WINDOWS: WindowSession[] = [];
+
 interface SidebarSessions {
   windows: WindowSession[];
   background: readonly BackgroundSession[];
@@ -987,10 +988,13 @@ export function useSidebarProjects(
 ): SidebarSessions & {
   projects: SidebarProject[];
   homeProjects: SidebarProject[];
+  homeReady: boolean;
   loading: boolean;
   reload: () => void;
 } {
-  const windows = useWindowSessions();
+  const reported = useWindowSessions();
+  const windows = reported ?? NO_WINDOWS;
+  const [pagesReady, setPagesReady] = useState(false);
   const background = useBackgroundSessions(windows);
   const settled = useSettledSessions(background);
   useUnreadTracking(windows, background, windowLabel);
@@ -1020,7 +1024,9 @@ export function useSidebarProjects(
         cancelPages = readProjectPages(
           top,
           (path) => ({ limit: prefetchLimit(depths, path) }),
-          (pages) => {
+          (pages, complete) => {
+            // Publish partial lists immediately, but don't let the fastest disk pick Home's session.
+            if (complete) setPagesReady(true);
             setLists((prev) => {
               const sessions = new Map<string, RecentSession[]>();
               const known = new Set<string>();
@@ -1039,11 +1045,13 @@ export function useSidebarProjects(
           },
         );
       } catch {
-        if (!cancelled)
+        if (!cancelled) {
+          setPagesReady(true);
           setLists(
             (prev) =>
               prev ?? { projects: [], sessions: new Map(), known: new Set(), more: new Set() },
           );
+        }
       }
     })();
     return () => {
@@ -1140,7 +1148,17 @@ export function useSidebarProjects(
       settled,
     );
   }, [lists, windows, marks, background, settled, continued, depths, search, homeProjects]);
-  return { projects, homeProjects, windows, background, settled, loading: lists === null, reload };
+  const homeReady = pagesReady && reported !== null;
+  return {
+    projects,
+    homeProjects,
+    homeReady,
+    windows,
+    background,
+    settled,
+    loading: lists === null,
+    reload,
+  };
 }
 
 /** Pure: how many of a project's sessions to read: what it shows, plus the next "Show more". */
@@ -1359,9 +1377,15 @@ export function mergeGoals(
 export function useModeList(
   view: SidebarView,
   { windows, background, settled }: SidebarSessions,
-  refreshSignal = 0,
+  refreshSignal: number | null = 0,
   home = false,
-): { rows: ModeRow[]; homeRows: ModeRow[]; loading: boolean; error: string | null } {
+): {
+  rows: ModeRow[];
+  homeRows: ModeRow[];
+  homeReady: boolean;
+  loading: boolean;
+  error: string | null;
+} {
   // Every mode's last list, so switching back to a mode shows its rows at once
   // and refreshes quietly, instead of a skeleton every time.
   const [lists, setLists] = useState<Partial<Record<SidebarView, ModeLists>>>({});
@@ -1374,12 +1398,13 @@ export function useModeList(
 
   useEffect(() => {
     active.current = view;
-    if (view === "code") return;
-    let cancelled = false;
     setError(null);
+    if (view === "code" || refreshSignal === null) return;
+    let cancelled = false;
     void loadModeLists(view).then(
       (loaded) => {
-        if (!cancelled) setLists((prev) => ({ ...prev, [view]: loaded }));
+        if (!cancelled)
+          setLists((prev) => (sameJson(prev[view], loaded) ? prev : { ...prev, [view]: loaded }));
       },
       (e: unknown) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -1393,25 +1418,32 @@ export function useModeList(
   // Reuse the first prefetch on Home, then refresh quietly on each return.
   const homeSignal = home ? `${refreshSignal}:${backgroundKey(background)}` : null;
   const prefetched = useRef(false);
+  const [homeReady, setHomeReady] = useState(false);
   useEffect(() => {
     if (homeSignal === null && prefetched.current) return;
     let cancelled = false;
-    for (const other of PREFETCH_VIEWS) {
-      if (other === active.current) continue;
-      void loadModeLists(other).then(
-        (loaded) => {
-          if (!cancelled && other !== active.current) {
-            prefetched.current = true;
-            setLists((prev) =>
-              homeSignal === null && prev[other] ? prev : { ...prev, [other]: loaded },
-            );
-          }
-        },
-        () => {
-          // One unavailable mode must not hide the others or block Home.
-        },
-      );
-    }
+    const pending = PREFETCH_VIEWS.filter((other) => other !== active.current);
+    void Promise.all(
+      pending.map((other) =>
+        loadModeLists(other).then(
+          (loaded) => {
+            if (!cancelled && other !== active.current) {
+              prefetched.current = true;
+              setLists((prev) =>
+                (homeSignal === null && prev[other]) || sameJson(prev[other], loaded)
+                  ? prev
+                  : { ...prev, [other]: loaded },
+              );
+            }
+          },
+          () => {
+            // One unavailable mode must not hide the others or block Home.
+          },
+        ),
+      ),
+    ).then(() => {
+      if (!cancelled && pending.length === PREFETCH_VIEWS.length) setHomeReady(true);
+    });
     return () => {
       cancelled = true;
     };
@@ -1449,7 +1481,10 @@ export function useModeList(
   );
   const loading = view !== "code" && error === null && !current;
   // One object while nothing in it changed: the sidebar re-renders on a new one.
-  return useMemo(() => ({ rows, homeRows, loading, error }), [rows, homeRows, loading, error]);
+  return useMemo(
+    () => ({ rows, homeRows, homeReady, loading, error }),
+    [rows, homeRows, homeReady, loading, error],
+  );
 }
 
 const NO_ROWS: ModeRow[] = [];
@@ -1463,7 +1498,6 @@ const PREFETCH_VIEWS: readonly SidebarView[] = ["chat", "goal", "motion"];
 
 /** One mode's sidebar list from the agent: goals, or the chat/motion folder's sessions. */
 async function loadModeLists(view: SidebarView): Promise<ModeLists> {
-  await waitForReady();
   const marked = unreadKeys();
   if (view === "goal") {
     const goals = await listGoals();

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Whether Yaa and the ASCII headings animate on start pages. On by default.
+ * Whether Yaa and the heading on GG Home animate. On by default.
  *
  * Kept as a small external store so every mounted reader updates at once,
  * including other windows (via the `storage` event).

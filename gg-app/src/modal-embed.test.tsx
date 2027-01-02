@@ -6,9 +6,7 @@ import { withViewTransition } from "./view-transition";
 
 // Pill comes from settings-ui, whose ./agent import needs the Tauri runtime.
 vi.mock("./agent", () => ({ openUrl: vi.fn() }));
-vi.mock("./view-transition", () => ({
-  withViewTransition: vi.fn((update: () => void) => update()),
-}));
+vi.mock("./view-transition", { spy: true });
 import { EmbeddedModal, ModalDismissButton } from "./modal-embed";
 
 afterEach(() => {
@@ -52,7 +50,7 @@ describe("Modal embedding", () => {
     expect(screen.getByRole("dialog", { name: "Panel" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalledOnce();
-    expect(withViewTransition).toHaveBeenCalledOnce();
+    expect(withViewTransition).not.toHaveBeenCalled();
   });
 
   it("renders as a page section inside EmbeddedModal, without dismiss controls", () => {

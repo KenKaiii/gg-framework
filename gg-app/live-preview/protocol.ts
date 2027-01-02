@@ -57,10 +57,23 @@ export type PageToFrame =
 export type FrameToPage =
   | ({ type: "gg-live:marks" } & PinView)
   | { type: "gg-live:ready" }
-  | { type: "gg-live:size"; width: number; height: number }
+  | { type: "gg-live:hide" }
+  | { type: "gg-live:size"; width: number; height: number; left?: number; top?: number }
   | { type: "gg-live:picking"; on: boolean }
   | { type: "gg-live:clear-pick" }
   | { type: "gg-live:open"; open: boolean };
+
+export function chatShortcut(e: KeyboardEvent): boolean {
+  return (
+    e.altKey &&
+    e.shiftKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.repeat &&
+    !e.isComposing &&
+    e.code === "KeyG"
+  );
+}
 
 export interface Viewport {
   width: number;
@@ -211,12 +224,18 @@ export function parseFrameMessage(data: unknown): FrameToPage | null {
       return view && { type: data.type, ...view };
     }
     case "gg-live:ready":
+    case "gg-live:hide":
     case "gg-live:clear-pick":
       return { type: data.type };
     case "gg-live:size": {
       const width = num(data.width);
       const height = num(data.height);
-      return width === null || height === null ? null : { type: data.type, width, height };
+      if (width === null || height === null) return null;
+      if (data.left === undefined && data.top === undefined)
+        return { type: data.type, width, height };
+      const left = num(data.left),
+        top = num(data.top);
+      return left === null || top === null ? null : { type: data.type, width, height, left, top };
     }
     case "gg-live:picking":
       return { type: data.type, on: data.on === true };

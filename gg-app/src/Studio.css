@@ -668,6 +668,16 @@
   padding: var(--space-2) var(--space-5);
   font-size: var(--fs-base);
   color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+/* Align the first line with a heading on its own, or a session row under a heading. */
+.side-scroll > .side-note {
+  margin-top: var(--space-8);
+  padding-block: calc((var(--space-12) - 1lh) / 2);
+}
+.side-block .side-note {
+  line-height: 1.25;
+  padding-block: calc((30px - 1lh) / 2);
 }
 .proj-row {
   gap: var(--space-5);
@@ -2285,11 +2295,8 @@ html.pin-grabbing * {
   user-select: none;
 }
 
-/* Anchor every hero to the panel, not to the variable cards or dock below it. */
 .studio-home,
-.studio-main > .home2,
-.play-page > .home2,
-.studio-win[data-overlay-head] .studio-main .transcript:has(> .home2) {
+.home2 {
   padding-top: var(--title-row);
   scroll-padding-top: var(--title-row);
   padding-inline: var(--rail);
@@ -2301,64 +2308,11 @@ html.pin-grabbing * {
   flex-direction: column;
   flex: 1;
   min-height: 0;
-}
-/* Keep the dock reservation inside the page: the chat's bottom pin must
-   never scroll the hero to make room for a growing draft. */
-.studio-main .transcript:has(> .home2) {
-  padding-bottom: 0;
-}
-.transcript > .home2 {
   height: 100%;
-  overflow: clip;
-  padding-bottom: var(--dock-h, 0px);
+  text-align: center;
+  padding-bottom: var(--title-row);
 }
-.transcript > .home2 > .hero {
-  padding-bottom: var(--space-6);
-}
-.transcript > .home2 .bottom {
-  margin-top: var(--sugg-gap, auto);
-}
-.home2[data-crowded] .yaa,
-.home2[data-tight] .hero-text,
-.home2 .bottom[inert] .sugg-item {
-  opacity: 0;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .transcript > .home2 .bottom {
-    transition: margin-top var(--t-composer);
-  }
-  .transcript > .home2 :is(.hero-text, .yaa),
-  .home2 .sugg-item {
-    transition: opacity var(--dur-row) var(--ease-out);
-  }
-  .home2 .sugg-item {
-    transition-property: opacity, translate;
-    transition-delay: 40ms;
-  }
-  .home2 .sugg-item:nth-child(2) {
-    transition-delay: 70ms;
-  }
-  .home2 .sugg-item:nth-child(3) {
-    transition-delay: 100ms;
-  }
-  .home2 .bottom[inert] .sugg-item {
-    translate: 0 var(--space-3);
-    transition-duration: var(--dur-exit);
-    transition-delay: 0s;
-  }
-  @starting-style {
-    .home2 .sugg-item {
-      opacity: 0;
-      translate: 0 var(--space-3);
-    }
-  }
-}
-/* The empty turn lane under it would make the page scroll, and WebKit's scroll
-   anchoring then bounced the hero whenever the dock changed height. */
-.transcript > .home2 ~ .turn-lane:empty {
-  height: 0;
-}
-:is(.home2, .studio-home) > .hero {
+.studio-home > .hero {
   container-type: inline-size;
   flex: none;
   width: var(--column);
@@ -2369,19 +2323,41 @@ html.pin-grabbing * {
   align-items: center;
   gap: var(--space-2);
 }
-.mode-start {
-  height: 100%;
-  text-align: center;
-  padding-bottom: var(--space-8);
-}
 .mode-start-actions {
+  position: relative;
   flex: none;
+  width: var(--column);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: var(--space-8);
-  margin-inline: auto;
-  color: var(--text-muted);
+  margin: auto;
+  color: var(--text-secondary);
   font-size: var(--fs-md);
+}
+/* Wrapped suggestions do not move the project button off center. */
+.mode-start-actions:has(.start-deck) {
+  flex: 1;
+  grid-template-rows: 1fr auto 1fr;
+  align-items: start;
+}
+.start-greeting {
+  font: 500 clamp(var(--fs-3xl), 2.3vw, calc(var(--fs-3xl) * 1.5)) / 1.2 var(--sans);
+  letter-spacing: -0.035em;
+  color: var(--bright);
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.mode-start-actions .start-greeting {
+  align-self: end;
+  margin-bottom: var(--space-4);
+}
+.mode-start-actions .start-deck {
+  grid-row: 2;
+}
+.mode-start-actions .start-deck + .bottom {
+  grid-row: 3;
 }
 .mode-start-actions p {
   margin: 0;
@@ -2431,21 +2407,14 @@ html.pin-grabbing * {
   /* Neighbouring █ glyphs can leave hairline seams at fractional advances. */
   text-shadow: 0.5px 0 currentColor;
 }
-.home2 .bottom {
-  flex: none;
-  width: var(--column);
-  margin: auto auto 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
 .home-version {
   font-variant-numeric: tabular-nums;
 }
 .sugg {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-5);
 }
 .sugg-item {
   display: flex;
@@ -2454,15 +2423,16 @@ html.pin-grabbing * {
 .card {
   flex: 1 1 auto;
   display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
+  align-items: center;
+  gap: var(--space-4);
   min-width: 0;
-  padding: var(--space-6) var(--space-6) var(--space-7);
+  padding: var(--space-4) var(--space-5);
   border: 0;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--text-secondary);
-  font-size: var(--fs-md);
+  font-size: var(--fs-base);
+  overflow-wrap: anywhere;
   line-height: 1.43;
   text-align: left;
   cursor: pointer;
@@ -2482,16 +2452,46 @@ html.pin-grabbing * {
   color: var(--bright);
 }
 @media (max-width: 760px) {
-  .sugg {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .sugg-item:nth-child(n + 2) {
     display: none;
   }
 }
-/* A fresh window's start key, in the message box's shape. */
-/* A fresh window's start key: the message box's own shape (the deck's box and
-   its row's insets), so opening a project changes only the words in it. */
+/* Center the 156px empty deck; grow upward only when the draft runs out of room. */
+.studio-main > .dock[data-session-start] {
+  min-height: min(calc(100% - var(--title-row)), calc(50% + 78px));
+}
+.studio-main > .dock[data-session-start]::before,
+.studio-main > .dock[data-session-start]::after,
+.dock[data-session-start] > .digital-sand {
+  display: none;
+}
+.dock[data-session-start] > .start-greeting {
+  position: absolute;
+  inset-inline: var(--gutter);
+  bottom: calc(100% + var(--space-8));
+  pointer-events: none;
+}
+.dock[data-session-start]:has(> .bottom[inert]) > .start-greeting {
+  display: none;
+}
+.dock[data-session-start] .deck .deck-compose .inputwrap {
+  padding: var(--space-6);
+}
+.dock[data-session-start] .input-stack {
+  order: -1;
+  flex-basis: 100%;
+  min-height: 48px;
+  margin-inline: var(--space-2);
+}
+.dock[data-session-start] .deck .slash-menu {
+  max-height: max(96px, 50vh - 144px);
+}
+.dock[data-session-start] > .bottom {
+  margin: var(--space-3) var(--gutter) var(--space-6);
+}
+.dock[data-session-start] > .bottom[inert] {
+  display: none;
+}
 .start-deck {
   display: flex;
   align-items: center;
@@ -2513,17 +2513,6 @@ html.pin-grabbing * {
 }
 .start-deck:hover {
   color: var(--text);
-}
-/* As the deck's Send while there's nothing to send. */
-.start-deck .send {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--key);
-  color: var(--text-dim);
 }
 .start-deck:focus-visible {
   outline: 2px solid var(--bright);
@@ -2638,11 +2627,6 @@ html.pin-grabbing * {
   --tree-line: color-mix(in srgb, var(--look-ink) 32%, var(--glass-solid));
   --key: var(--wash);
   --user-bg: color-mix(in srgb, var(--accent-ink) 13%, transparent);
-}
-
-.studio-main > .home2:not(.mode-start) {
-  /* Match the deck footer so the start key sits where the message box will. */
-  padding-bottom: calc(32px + var(--space-3));
 }
 
 /* ── The deck's insides: no dashed rules, sentence-case labels ── */

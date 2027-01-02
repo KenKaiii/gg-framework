@@ -27,6 +27,7 @@ import { PrCard, type PrReply } from "./PrCard";
 import type { NextStepsSource, PrRef, QueuedNextEdit, TurnReview } from "./agent";
 import { TextArea } from "./settings-ui";
 import { Modal } from "./Modal";
+import { modalDismissHandler } from "./modal-exit";
 import { appendReferencedFiles } from "./ReferencedFiles";
 import { appendSkills } from "./SkillChips";
 import type { ShellActions } from "./useShellRuns";
@@ -560,14 +561,18 @@ function NextTurnTag({
             <Modal title="Edit queued message" onClose={() => setDraft(null)}>
               <TextArea
                 aria-label="Queued message"
-                autoFocus
+                data-modal-initial-focus
                 rows={5}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
               />
               <div className="deck-prow">
                 <span className="deck-spacer" />
-                <button type="button" className="key key-sm" onClick={() => setDraft(null)}>
+                <button
+                  type="button"
+                  className="key key-sm"
+                  onClick={modalDismissHandler(() => setDraft(null))}
+                >
                   Cancel
                 </button>
                 <button

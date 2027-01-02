@@ -52,7 +52,7 @@ export function RenameSessionModal({
           wide
           value={value}
           maxLength={TITLE_MAX}
-          autoFocus
+          data-modal-initial-focus
           onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {

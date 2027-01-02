@@ -74,7 +74,7 @@ export function NewProjectModal({ onClose, onCreated }: Props): React.ReactEleme
           value={name}
           placeholder="my-project"
           aria-describedby={hintId}
-          autoFocus
+          data-modal-initial-focus
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") void create();

@@ -1,5 +1,8 @@
-import type { PlayChannelState, SessionStatus } from "./agent";
+import type { PlayChannelState, SessionStatus, WindowSession } from "./agent";
+import type { LastModeSession } from "./session-navigation";
 import type { StartMode } from "./IconRail";
+import { arrangeList } from "./list-order";
+import { sameConversation, type Conversation } from "./transcript-cache";
 import { sessionKey } from "./session-marks";
 import { matchesSession } from "./session-search";
 import { sessionView } from "./sidebar-routing";
@@ -10,20 +13,32 @@ type Recent = {
   at: number;
   title: string;
   status: SessionStatus;
-} & ({ mode: "play"; channel: PlayChannelState } | { mode: SidebarView; row: ModeRow });
+} & (
+  | { mode: "play"; channel: PlayChannelState; windowLabel: string | null }
+  | { mode: SidebarView; row: ModeRow }
+);
 
 export function homeWork(
   projects: readonly SidebarProject[],
   modes: readonly ModeRow[],
   channels: readonly PlayChannelState[],
+  otherWindows: readonly WindowSession[] = [],
 ): Recent[] {
   const items = new Map<string, Recent>();
   for (const channel of channels) {
     const key = `play:${channel.id}`;
+    const owner = otherWindows.find(
+      (w) =>
+        (w.cwd && sessionKey(w.cwd) === sessionKey(channel.dir)) ||
+        (w.sessionPath &&
+          channel.leadSessionPath &&
+          sameConversation({ path: w.sessionPath }, { path: channel.leadSessionPath })),
+    );
     items.set(key, {
       key,
       mode: "play",
       channel,
+      windowLabel: owner?.label ?? null,
       title: channel.name,
       at: channel.lastActiveMs || Date.parse(channel.createdAt) || 0,
       status: channel.status === "asking" ? "ask" : channel.status === "working" ? "run" : "idle",
@@ -67,6 +82,60 @@ const HOME_MODES: readonly (readonly [StartMode, string])[] = [
 ];
 /** Home's sections in their usual order, as list-order.ts keys them. */
 export const HOME_MODE_KEYS: readonly string[] = HOME_MODES.map(([mode]) => mode);
+export type HomeSelection =
+  { channel: string } | { goal: string } | (Conversation & { code?: LastModeSession });
+
+export function homeSelection({ session, project }: ModeRow): HomeSelection {
+  if (session.goal) return { goal: project.path };
+  const pick = { path: session.path!, conversationId: session.conversationId };
+  if (session.mode !== "code" || (session.source && session.source !== "ggcoder")) return pick;
+  // A search can reach beyond the project's recent page. Keep its route, not the entire list.
+  return {
+    ...pick,
+    code: {
+      mode: "code",
+      sessionPath: pick.path,
+      conversationId: pick.conversationId,
+      cwd: project.path,
+      title: session.title,
+      sessionLabel: session.sessionLabel,
+      chatAgent: session.chatAgent,
+    },
+  };
+}
+
+// Search results can be outside the three visible rows. Match before taking that slice.
+export function homeTarget(
+  work: readonly Recent[],
+  order: readonly string[],
+  last: HomeSelection | null,
+  restoreCode?: (last: LastModeSession) => ModeRow | null,
+): Recent | undefined {
+  const available = work.filter((item) =>
+    item.mode === "play"
+      ? !item.windowLabel
+      : !item.row.session.windowLabel || item.row.session.here,
+  );
+  if (last) {
+    const previous = available.find((item) => {
+      if (item.mode === "play") return "channel" in last && item.channel.id === last.channel;
+      const pick = homeSelection(item.row);
+      if ("goal" in pick) return "goal" in last && pick.goal === last.goal;
+      return "path" in pick && "path" in last && sameConversation(pick, last);
+    });
+    if (previous) return previous;
+    if ("code" in last && last.code) {
+      const row = restoreCode?.(last.code);
+      if (row) return homeWork([], [row], [])[0];
+    }
+  }
+  for (const mode of arrangeList(HOME_MODE_KEYS, order)) {
+    const first = available.find((item) => item.mode === mode);
+    if (first) return first;
+  }
+  return undefined;
+}
+
 /** How many of each mode's latest Home lists. */
 const HOME_PER_MODE = 3;
 
@@ -125,7 +194,7 @@ export function homeGroups(
           title: `#${channel.name}`,
           path: null,
           status: item.status,
-          windowLabel: null,
+          windowLabel: item.windowLabel,
           here: channel.id === hereChannel,
           mode: "code",
           when: agoLabel(item.at, now),

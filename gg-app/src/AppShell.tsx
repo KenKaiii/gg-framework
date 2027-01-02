@@ -26,8 +26,6 @@ import { useSidebarWidth } from "./sidebar-width";
 import { RowsSkeleton } from "./Skeleton";
 import { useDust } from "./useDust";
 import { createShellMotion } from "./shell-motion";
-import { LIST_FADE_MS } from "./sidebar-glide";
-import { prefersReducedMotion } from "./transcript-motion";
 
 export interface AppShellProps {
   readonly layout: ShellLayout;
@@ -287,16 +285,7 @@ function StudioWindow({
     if (winRef.current) motion.play(winRef.current);
   }, [motion, shape, hasAside, onAsideOverlay, asideOverlay]);
   useEffect(() => motion.cancel, [motion]);
-  // Settings' pages or Play's channels in the list's place: they fade in, as another mode's list does.
   const sideKind = side ? "settings" : list ? "play" : "sessions";
-  const shownKind = useRef(sideKind);
-  useLayoutEffect(() => {
-    if (shownKind.current === sideKind) return;
-    shownKind.current = sideKind;
-    const el = sideHost.firstElementChild;
-    if (typeof el?.animate === "function" && !prefersReducedMotion())
-      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: LIST_FADE_MS });
-  }, [sideKind, sideHost]);
   const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
   const [trailSlot, setTrailSlot] = useState<HTMLElement | null>(null);
   const slots = useMemo(

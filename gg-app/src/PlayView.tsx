@@ -5,8 +5,7 @@ import { getPlayState, type PlayChannelState, type PlayCoderState, type PlayStat
 import { DotCritter, moodFor } from "./DotCritter";
 import { coderCritter } from "./play-faces";
 import { folderName, type PlayPlace } from "./PlaySidebar";
-import { ModeStart } from "./HomeView";
-import { HomeYaa } from "./Yaa";
+import { HomeView } from "./HomeView";
 import { PlayReadProgress } from "./PlayReadProgress";
 
 /** Which Play thread a window's session is: a channel's captain, one of its coders, or neither. */
@@ -156,7 +155,7 @@ export function PlayView({
   readonly onNewChannel?: () => void;
 }): React.ReactElement {
   return (
-    <ModeStart mode="play">
+    <HomeView heading="Play" greeting={!error && onNewChannel ? "play" : undefined}>
       {error ? (
         <>
           <p role="alert">Couldn't open Play: {error}</p>
@@ -175,7 +174,7 @@ export function PlayView({
       ) : (
         <p role="status">Opening Play…</p>
       )}
-    </ModeStart>
+    </HomeView>
   );
 }
 
@@ -226,7 +225,7 @@ export function PlayChannelEmpty({
   if (!channel.folders.length) {
     return (
       <div className="play-page">
-        <ModeStart mode="play">
+        <HomeView heading={`#${channel.name}`} greeting="play">
           <p>
             <b>{channel.lead.name}</b>, captain of #{channel.name}
           </p>
@@ -235,7 +234,7 @@ export function PlayChannelEmpty({
             <Icon name="add" />
             Add projects
           </Pill>
-        </ModeStart>
+        </HomeView>
       </div>
     );
   }
@@ -244,7 +243,7 @@ export function PlayChannelEmpty({
     <div className="play-page">
       <div className="play-view" data-done={done || undefined} style={tint}>
         <span className="play-view-face">
-          <HomeYaa />
+          <DotCritter critter={channel.lead.critter} size={40} mood={done ? "idle" : "working"} />
           {done && <SparkBurst />}
         </span>
         <div className="play-view-msg">

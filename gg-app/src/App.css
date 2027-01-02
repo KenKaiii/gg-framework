@@ -296,7 +296,7 @@
   /* Surfaces that appear on demand (modals, menus, popovers) share one entrance. */
   --dur-enter: 160ms;
   /* Leaving is quicker than arriving: the user already decided, so get out of
-     the way. Used by the view-transition exits (modal, dropdown); AskPanel's
+     the way. Used by the dropdown snapshot exit; AskPanel's
      EXIT_MS mirrors it. */
   --dur-exit: 120ms;
   /* Popovers and menus (see "Popovers") grow in from their trigger and
@@ -973,6 +973,21 @@
   .studio-main > .picker > .picker-head,
   .studio-main > .picker > .picker-list {
     animation-name: fade-in;
+  }
+}
+/* Start screens read top down: greeting immediately, control, then templates. */
+.studio-main > .dock > .deck[data-start-entrance],
+.mode-start-actions > .start-greeting ~ :not(.bottom) {
+  animation: dissolve-in var(--dur-enter) var(--ease-out) backwards;
+}
+:is(.dock[data-session-start], .mode-start-actions) > .bottom {
+  animation: fade-in var(--dur-enter) var(--ease-out) 80ms backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-main > .dock > .deck[data-start-entrance],
+  .mode-start-actions > .start-greeting ~ :not(.bottom),
+  :is(.dock[data-session-start], .mode-start-actions) > .bottom {
+    animation: none;
   }
 }
 @keyframes fade-out {
@@ -2193,11 +2208,7 @@ select {
    Modals, menus and popovers arrive the same way: a short fade with a few
    pixels of travel from the side they open toward. `backwards` (not `both`)
    so no transform lingers after the entrance: a transformed ancestor would
-   become the containing block for fixed-position children. Exits (modal,
-   dropdown) run through the View Transitions API (see view-transition.ts):
-   the real UI is already updated underneath and only a snapshot fades out,
-   kept to --dur-exit so the ghost is gone before the eye settles on what's
-   behind it. */
+   become the containing block for fixed-position children. */
 @keyframes surface-in {
   from {
     opacity: 0;
@@ -2260,12 +2271,7 @@ select {
   }
 }
 
-/* ── Exits (View Transitions) ──
-   Non-local menus use unique snapshots, never a conversation/root crossfade.
-   Dialogs retain their existing named dismissal snapshot. */
-.modal {
-  view-transition-name: gg-modal;
-}
+/* ── Exits ── */
 /* The inert menu can play in its own containing block without a capture. */
 .floating-surface {
   display: contents;
@@ -2304,8 +2310,7 @@ body > .floating-surface[inert][data-local-transitions] {
   view-transition-class: gg-floating;
   pointer-events: none;
 }
-:root[data-local-transitions],
-:root[data-local-transitions] .modal {
+:root[data-local-transitions] {
   view-transition-name: none;
 }
 ::view-transition {
@@ -2317,29 +2322,27 @@ body > .floating-surface[inert][data-local-transitions] {
     transform: translateY(var(--exit-y, 4px)) scale(0.97);
   }
 }
-/* The root crossfade a dialog's dismissal plays under its own exit. Screen
-   changes don't crossfade (showScreen in view-transition.ts: WebKit drew the
-   page snapshot with magenta lines). Local menu exits exclude the root above. */
-::view-transition-group(root),
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: var(--dur-enter);
-  animation-timing-function: var(--ease-out);
+/* Keep the dialog blur live and fade the scrim without capturing the whole window. */
+@keyframes scrim-out {
+  to {
+    background-color: transparent;
+  }
 }
-::view-transition-old(gg-modal),
+.modal-backdrop[data-exiting] {
+  animation: scrim-out var(--dur-enter) linear both;
+}
+.modal-backdrop[data-exiting] > .modal {
+  animation: surface-out var(--dur-enter) var(--ease-in-out) both;
+}
 ::view-transition-old(*.gg-floating) {
   animation: surface-out var(--dur-exit) var(--ease-in) both;
-}
-::view-transition-old(*.gg-floating) {
   --exit-y: -4px;
 }
 /* Surfaces that close have no "new" state; anything unexpected there should
    appear instantly rather than morph. */
-::view-transition-new(gg-modal),
 ::view-transition-new(*.gg-floating) {
   animation: none;
 }
-::view-transition-group(gg-modal),
 ::view-transition-group(*.gg-floating) {
   animation-duration: var(--dur-exit);
 }

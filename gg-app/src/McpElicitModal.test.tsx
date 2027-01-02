@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
+import { holdModalExit } from "./modal-exit.test-support";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { SidecarEvent } from "./agent";
 import { McpElicitModal } from "./McpElicitModal";
 import { withViewTransition } from "./view-transition";
 
-vi.mock("./view-transition", () => ({
-  withViewTransition: vi.fn((update: () => void) => update()),
-}));
+vi.mock("./view-transition", { spy: true });
 
 const mcpElicitMock = vi.hoisted(() => vi.fn(async () => {}));
 const listeners = vi.hoisted(() => new Set<(e: SidecarEvent) => void>());
@@ -68,9 +67,12 @@ describe("McpElicitModal", () => {
         message: "Fictional request",
         requestedSchema: askSchema,
       });
+      const dialog = screen.getByRole("dialog");
+      const { animations, finish } = holdModalExit(dialog);
       if (path === "Escape") fireEvent.keyDown(document, { key: "Escape" });
       else fireEvent.click(screen.getByRole("button", { name: path }));
       expect(mcpElicitMock).toHaveBeenCalledExactlyOnceWith("pending", "cancel", undefined);
+      expect(animations).not.toHaveBeenCalled();
       expect(withViewTransition).not.toHaveBeenCalled();
       expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(
         true,
@@ -78,7 +80,11 @@ describe("McpElicitModal", () => {
       fireEvent.keyDown(document, { key: "Escape" });
       expect(mcpElicitMock).toHaveBeenCalledOnce();
       await act(async () => resolve());
-      expect(withViewTransition).toHaveBeenCalledOnce();
+      expect(animations).toHaveBeenCalledOnce();
+      expect(withViewTransition).not.toHaveBeenCalled();
+      expect(dialog.inert).toBe(true);
+      expect(dialog.isConnected).toBe(true);
+      await act(async () => finish());
       expect(screen.queryByRole("dialog")).toBeNull();
     },
   );

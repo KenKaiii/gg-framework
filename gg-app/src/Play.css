@@ -789,6 +789,7 @@
 
 /* A channel while its projects are being read. */
 .play-view {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
